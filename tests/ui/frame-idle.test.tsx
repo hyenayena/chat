@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
-import React, {createElement} from 'react';
+import React, {createElement, useState} from 'react';
 void React;
 import {makeScrub} from '../../src/contract/scrub.js';
 import {frameClock, setMotionPref, stripStyles} from '../../src/kit.js';
@@ -98,6 +98,45 @@ test('ShellActivity without calls starts no timer', async () => {
 	const before = frameClock.tick();
 	await wait(200);
 	assert.equal(frameClock.tick(), before);
+});
+
+function mountBar(props: (used: number) => never) {
+	let set: (used: number) => void = () => {};
+	function Host() {
+		const [used, setUsed] = useState(40_000);
+		set = setUsed;
+		return createElement(ChatStatusBar, props(used));
+	}
+	const h = mountHarness(createElement(Host));
+	cleanup.push(() => h.unmount());
+	return {h, set: (used: number) => set(used)};
+}
+
+test('an idle status bar eases a context change on the frame clock and then goes quiet', async () => {
+	const props = (used: number) => ({phase: 'idle', status: null, pending: 0, since: 0, columns: 80, context: {used, limit: 200_000}}) as never;
+	const {h, set} = mountBar(props);
+	await h.settle(100);
+	assert.equal(frameClock.size(), 0);
+	set(160_000);
+	await h.settle(30);
+	assert.ok(frameClock.size() >= 1);
+	await h.settle(600);
+	assert.equal(frameClock.size(), 0);
+	assert.match(stripStyles(h.lastFrame()), /80%/);
+	const before = frameClock.tick();
+	await wait(250);
+	assert.equal(frameClock.tick(), before);
+});
+
+test('reduced motion: a context change subscribes nothing', async () => {
+	setMotionPref(true);
+	const props = (used: number) => ({phase: 'idle', status: null, pending: 0, since: 0, columns: 80, context: {used, limit: 200_000}}) as never;
+	const {h, set} = mountBar(props);
+	await h.settle(100);
+	set(160_000);
+	await h.settle(50);
+	assert.equal(frameClock.size(), 0);
+	assert.match(stripStyles(h.lastFrame()), /80%/);
 });
 
 test('the status bar stops animating when reduced motion is switched on live', async () => {

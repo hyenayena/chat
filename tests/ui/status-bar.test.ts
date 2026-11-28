@@ -63,6 +63,15 @@ test('context: tones by fraction, percent clamps, tokens only without a limit', 
 	assert.ok(hot.includes(`${ESC}[`) && hot.includes('95%'));
 });
 
+test('contextShown drives the meter and percentage, the tone follows toneAt', () => {
+	const ctx = {used: 190_000, limit: 200_000};
+	const o = {frame: '', depth: 'none' as ColorDepth};
+	assert.deepEqual(contextSegment(ctx, o, {fraction: 0.5, toneAt: 0.5})!.forms.map(stripStyles), ['ctx ▰▰▰▱▱▱ 50%', 'ctx 50%']);
+	const at = (toneAt: number) => withColorDepth('truecolor', () => contextSegment(ctx, {frame: '', depth: 'truecolor'}, {fraction: 0.5, toneAt})!.forms[0]!);
+	assert.notEqual(at(0.3), at(0.95));
+	assert.equal(at(0.3), at(0.1));
+});
+
 test('shortModel drops the prefix and the date, keeps [1m]', () => {
 	assert.equal(shortModel('claude-opus-4-5-20251101'), 'opus-4-5');
 	assert.equal(shortModel('claude-sonnet-4-5[1m]'), 'sonnet-4-5[1m]');

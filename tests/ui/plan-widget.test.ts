@@ -136,3 +136,8 @@ test('plan tool rows: one-liners and the TodoWrite summary', () => {
 	const block = stripStyles(formatToolBlock({name: 'TodoWrite', input: {todos}, isError: false, text: 'Todos have been modified'}, id));
 	assert.match(block, /TodoWrite 2 items +· 1\/2 done/);
 });
+
+test('look.meter overrides the fill of the meter', () => {
+	assert.match(rows(view(), look({meter: 0.75, rows: ROW_BREAKPOINTS.tall - 1}))[0]!, /1\/4 ▰▰▰▱/);
+	assert.match(rows(view(), look({rows: ROW_BREAKPOINTS.tall - 1}))[0]!, /1\/4 ▰▱▱▱/);
+});

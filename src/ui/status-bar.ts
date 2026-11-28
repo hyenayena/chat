@@ -23,6 +23,7 @@ export type StatusInput = {
 	model?: string;
 	route?: string;
 	context?: ContextInfo;
+	contextShown?: {fraction: number; toneAt: number};
 	account?: string;
 	pin?: string;
 	limit?: string;
@@ -66,12 +67,12 @@ export function contextTone(fraction: number): ThemeTone {
 	return 'muted';
 }
 
-export function contextSegment(context: ContextInfo | undefined, o: StatusOptions): BarSegment | undefined {
+export function contextSegment(context: ContextInfo | undefined, o: StatusOptions, shown?: {fraction: number; toneAt: number}): BarSegment | undefined {
 	if (!context) return undefined;
 	const depth = o.depth ?? colorDepth();
 	if (context.limit === undefined || context.limit <= 0) return {forms: [`${paintTone('ctx', 'muted', depth)} ${formatTokens(context.used)}`]};
-	const fraction = context.used / context.limit;
-	const tone = contextTone(fraction);
+	const fraction = shown?.fraction ?? context.used / context.limit;
+	const tone = contextTone(shown?.toneAt ?? fraction);
 	const pct = `${Math.min(100, Math.round(fraction * 100))}%`;
 	const label = paintTone('ctx', 'muted', depth);
 	const meter = meterBar(fraction, METER_CELLS, {tone, emptyTone: 'frame', ascii: o.ascii === true, depth});
@@ -158,7 +159,7 @@ export function chatStatusRow(input: StatusInput, width: number, o: StatusOption
 		activitySegment(input, opts),
 		modeSegment(input, depth),
 		modelSegment(input),
-		contextSegment(input.context, opts),
+		contextSegment(input.context, opts, input.contextShown),
 		accountSegment(input, depth),
 		agentsSegment(input, opts),
 		projectSegment(input, opts),

@@ -19,7 +19,7 @@ export type PlanView = {
 	flash?: PlanFlash;
 };
 
-export type PlanLook = {columns: number; rows: number; maxRows: number; scrub: Scrub; spinner?: string; now: number};
+export type PlanLook = {columns: number; rows: number; maxRows: number; scrub: Scrub; spinner?: string; now: number; meter?: number};
 
 const TITLE = 'Plan';
 
@@ -49,6 +49,7 @@ export function planWidgetRows(view: PlanView, look: PlanLook): string[] {
 		...(view.running && look.spinner !== undefined && {spinner: look.spinner}),
 		...(live !== undefined && {flash: look.scrub(live.text)}),
 		doneLabel: 'done',
+		...(look.meter !== undefined && {meter: look.meter}),
 	};
 	const room = Math.min(PLAN.expandedMax, Math.floor(look.maxRows));
 	if (view.expanded && room >= 2) return checklistRows({...base, mode: 'full', maxRows: room});

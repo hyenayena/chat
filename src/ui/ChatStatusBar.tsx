@@ -1,6 +1,6 @@
 import React, {useMemo, useRef} from 'react';
 import {Text} from 'ink';
-import {useFrame, useReducedMotion, useSpinner} from './kit.js';
+import {useFrame, useReducedMotion, useSettled, useSpinner, useTween} from './kit.js';
 import {pickWorkingVerb} from './present.js';
 import {SHIMMER_STEP_MS, chatStatusRow, type StatusInput} from './status-bar.js';
 
@@ -20,9 +20,12 @@ export function ChatStatusBar({pending, since, beat = 0, lastEventAt, columns, n
 	const ft = useFrame(running, reduced ? 1000 : SHIMMER_STEP_MS);
 	const verbRef = useRef<string | undefined>(undefined);
 	const verb = useMemo(() => (verbRef.current = pickWorkingVerb(Math.random, verbRef.current)), [since, beat]);
+	const fraction = input.context?.limit !== undefined && input.context.limit > 0 ? input.context.used / input.context.limit : undefined;
+	const shown = useTween(fraction ?? 0);
+	const toneAt = useSettled(fraction ?? 0, shown === (fraction ?? 0));
 	const t = now();
 	const row = chatStatusRow(
-		{...input, awaiting: pending > 0, elapsedMs: Math.max(0, t - since), quietMs: lastEventAt === undefined || pending > 0 ? 0 : Math.max(0, t - lastEventAt), verb},
+		{...input, ...(fraction !== undefined && {contextShown: {fraction: shown, toneAt}}), awaiting: pending > 0, elapsedMs: Math.max(0, t - since), quietMs: lastEventAt === undefined || pending > 0 ? 0 : Math.max(0, t - lastEventAt), verb},
 		Math.max(1, columns - 1),
 		{frame, ...(running && !reduced && {glint: Math.floor(ft / SHIMMER_STEP_MS)})},
 	);

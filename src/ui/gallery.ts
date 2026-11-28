@@ -1,4 +1,4 @@
-import {COLUMN_BREAKPOINTS, columnTier, fixedRowBudget, paintTone, ROW_BREAKPOINTS, rowTier, SIDE_BY_SIDE_MIN_WIDTH, sliceStyledCells, spinnerFrame, styledCells, type ColumnTier, type GallerySection} from '../kit.js';
+import {COLUMN_BREAKPOINTS, createTween, columnTier, fixedRowBudget, paintTone, ROW_BREAKPOINTS, rowTier, SIDE_BY_SIDE_MIN_WIDTH, sliceStyledCells, spinnerFrame, styledCells, type ColumnTier, type GallerySection} from '../kit.js';
 import {PLAN} from './plan-widget.js';
 
 const scrub = (s: string): string => s;
@@ -155,10 +155,13 @@ const sampleSummary = {
 	outputTokens: 18_400,
 };
 
+const EASE_FRAMES = 10;
+const EASE_FRAME_MS = 50;
+
 export const statusGallerySection: GallerySection = {
 	name: 'status',
 	title: 'Status bar and turn summary',
-	description: 'The status bar in the compact, normal and wide column tiers (idle, running, awaiting approval, high context) and the summary row after a turn',
+	description: 'The status bar in the compact, normal and wide column tiers (idle, running, awaiting approval, high context), the eased context meter and the summary row after a turn',
 	load: async () => {
 		const [bar, summary] = await Promise.all([import('./status-bar.js'), import('./turn-summary.js')]);
 		const base = {
@@ -191,6 +194,24 @@ export const statusGallerySection: GallerySection = {
 			for (const [name, input] of states) {
 				rows.push(name);
 				for (const [, w] of tierSamples(width)) rows.push(bar.chatStatusRow(input, w - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii}));
+			}
+			rows.push('context meter easing');
+			const tween = createTween(0.48, {reduced: () => false});
+			const limit = 200_000;
+			let toneAt = 0.48;
+			for (let frame = 0; frame < EASE_FRAMES; frame++) {
+				const t = frame * EASE_FRAME_MS;
+				if (frame === 0) tween.retarget(0.72, t);
+				if (frame === 3) tween.retarget(0.9, t);
+				if (tween.settled(t)) toneAt = tween.target;
+				const label = `${String(t).padStart(3)} ms `;
+				const used = Math.round(tween.target * limit);
+				const row = bar.chatStatusRow(
+					{...base, context: {used, limit}, contextShown: {fraction: tween.value(t), toneAt}},
+					Math.min(width, 80) - 1 - label.length,
+					{frame: spinnerFrame(0, {ascii}), depth, ascii},
+				);
+				rows.push(`${paintTone(label, 'muted', depth)}${row}`);
 			}
 			rows.push('turn summary');
 			for (const outcome of outcomes) rows.push(summary.turnSummaryRow(sampleSummary, outcome, width - 1, {depth, ascii}));

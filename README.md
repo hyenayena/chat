@@ -2,7 +2,7 @@
 
 Provider-neutral chat for yena: the chat contract (the events a chat engine emits, the session controller a UI drives, the permission requests a provider raises) and the chat UI (the views, moved from `claude` in CHAT-2).
 
-It is a yena plugin (`runtime: "node"`, `entry: src/index.ts`, `install: bin/install`, version 0.7.9): it registers the gallery sections and adds the `chat` and `fix` commands. It depends on core only and has no credentials; its data directory holds `prefs.json` and `exports/`. Its one npm dependency is highlight.js 11.12.0 (exact pin; see Development).
+It is a yena plugin (`runtime: "node"`, `entry: src/index.ts`, `install: bin/install`, version 0.7.15): it registers the gallery sections and adds the `chat` and `fix` commands. It depends on core only and has no credentials; its data directory holds `prefs.json` and `exports/`. Its one npm dependency is highlight.js 11.12.0 (exact pin; see Development).
 
 ## Commands (`src/commands.ts`)
 
@@ -108,8 +108,9 @@ The user's chat (`chat:user`) and each module session (`chat:module-<owner>`, la
 
 ## The chat UI (`src/ui/`)
 
-The plugin (`src/index.ts`) registers the gallery sections `chat`, `diff`, `tools`, `status`, `plan`, `layout`, `markdown` and `stream` (`registerGallerySection`, first registration wins). A section that does not register logs `gallery section skipped`; the plugin still works.
-The views are provider-neutral: the chat, its transcript, the markdown and tool and file cards, the prompts, the agent panel, the plan widget, the status bar and the input line (with vim mode). Claude's engine and runner stay in `claude`, the provider that opens sessions for these views (see `claude/chat.md` in the architecture folder).
+The plugin (`src/index.ts`) registers the gallery sections `chat`, `diff`, `tools`, `status`, `plan`, `layout`, `markdown` and `stream` (`registerGallerySection`, first registration wins). A section that does not register logs `gallery section skipped`; the plugin still works. The `status` section also has a `context meter easing` block: ten frames 50 ms apart from the pure tween (48% to 72%, then a retarget to 90%), the tone switching only at the end.
+The views are provider-neutral: the chat, its transcript, the markdown and tool and file cards, the prompts, the agent panel, the plan widget, the status bar and the input line (with vim mode).
+The status bar's context meter eases to a new value over about 300 ms (the percentage follows it; the tone changes when the tween settles), and the plan widget's meter eases the same way (chat 0.7.15, core `useTween`). Claude's engine and runner stay in `claude`, the provider that opens sessions for these views (see `claude/chat.md` in the architecture folder).
 
 Next to core's console (`control.host` present) the chat reads keys only while focused, lays out in the width the host gives, ignores the console toggle (`§` or Ctrl+T, via `host.isHostKey(input, key)`), ignores core's host keys (Shift+←/→ move the focus, Ctrl+T toggles the console); Tab with no `@`/`/` suggestion list open opens or closes the console (`host.togglePanel()`), with a list it completes, Shift+Tab cycles the mode, plain → never leaves the draft, and Esc never leaves it (only Ctrl+C does) and never opens the console: Esc clears the draft or interrupts, and does nothing while an interrupt is pending.
 
