@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {stringCells, stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {highlightTone, stringCells, stripStyles, styledCells, toneSgr, withColorDepth, type ColorDepth} from '../../src/kit.js';
 import {resetHighlighterForTests, preloadHighlighter} from '../../src/ui/highlight.js';
 import {bashExit, errorReason, foldSummary, formatToolCard, formatToolGroup, runningToolRow, type ToolLike} from '../../src/ui/tool-card.js';
 import {SGR} from '../helpers/sgr16.js';
@@ -197,4 +197,23 @@ test('no card has a blank row inside, whatever blank lines the output holds', ()
 		assert.ok(card.name !== 'Bash' || rows.length > 1, JSON.stringify(rows));
 		assert.ok(rows.every(r => r.trim() !== ''), `${card.name}: ${JSON.stringify(rows)}`);
 	}
+});
+
+test('lift recolours only the mark and nothing changes without it', () => {
+	withColorDepth('truecolor', () => {
+		const items = [read('/a.ts'), read('/b.ts')];
+		const base = formatToolGroup(items, id, 80);
+		for (const lift of [0, 1, 2]) {
+			const lifted = formatToolGroup(items, id, 80, lift);
+			assert.equal(stripStyles(lifted), stripStyles(base));
+			assert.ok(lifted.includes(highlightTone('ok', lift)));
+			assert.equal(lifted.replace(highlightTone('ok', lift), toneSgr('ok')), base);
+		}
+		assert.equal(formatToolGroup(items, id, 80, undefined), base);
+		assert.equal(formatToolGroup(items, id, 80, 3).replace(highlightTone('ok', 3), toneSgr('ok')), base);
+		assert.ok(formatToolCard(read('/a.ts'), id, 80, 1).includes(highlightTone('ok', 1)));
+		const failed = read('/a.ts', {isError: true, text: 'boom'});
+		assert.ok(formatToolCard(failed, id, 80, 0).includes(highlightTone('error', 0)));
+		assert.equal(formatToolCard(failed, id, 80), formatToolCard(failed, id, 80, undefined));
+	});
 });

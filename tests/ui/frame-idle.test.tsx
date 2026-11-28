@@ -3,7 +3,13 @@ import {afterEach, test} from 'node:test';
 import React, {createElement, useState} from 'react';
 void React;
 import {makeScrub} from '../../src/contract/scrub.js';
-import {frameClock, setMotionPref, stripStyles} from '../../src/kit.js';
+import {frameClock, setMotionPref, stripStyles, withColorDepth} from '../../src/kit.js';
+import {AgentPanel} from '../../src/ui/AgentPanel.js';
+import {initialAgents, reduceAgents} from '../../src/ui/agents.js';
+import {PlanWidget} from '../../src/ui/PlanWidget.js';
+import {createAgentStore} from '../../src/ui/agent-store.js';
+import {createStore} from '../../src/ui/store.js';
+import {LiveTools} from '../../src/ui/LiveTools.js';
 import {ChatStatusBar} from '../../src/ui/ChatStatusBar.js';
 import {ChatView} from '../../src/ui/ChatView.js';
 import {ShellActivity} from '../../src/ui/ShellActivity.js';
@@ -149,4 +155,44 @@ test('the status bar stops animating when reduced motion is switched on live', a
 	const frozen = stripStyles(h.lastFrame());
 	await h.settle(300);
 	assert.equal(stripStyles(h.lastFrame()), frozen);
+});
+
+const planView = {items: [{id: '1', content: 'Write tests', status: 'pending' as const}], running: false, stale: false, expanded: false};
+const finishedAgents = () =>
+	[
+		{type: 'ui', event: {kind: 'tool-use', toolUseId: 'a1', name: 'Agent', input: {subagent_type: 'coder'}}},
+		{type: 'ui', event: {kind: 'tool-result', toolUseId: 'a1', isError: false, text: 'done'}},
+	].reduce((s, e) => reduceAgents(s, e as never), initialAgents());
+
+function mountEntering() {
+	const plan = mountHarness(createElement(PlanWidget, {store: createStore(planView), scrub: (s: string) => s, rows: 30, maxRows: 10}));
+	const agents = mountHarness(createElement(AgentPanel, {store: createAgentStore(finishedAgents()), scrub: (s: string) => s, rows: 40, maxRows: 16}));
+	cleanup.push(() => plan.unmount(), () => agents.unmount());
+	return {plan, agents};
+}
+
+test('an agent box and a plan appearing subscribe while entering and leave the clock quiet', () => withColorDepth('truecolor', async () => {
+	const t = mountEntering();
+	await t.plan.settle(20);
+	assert.ok(frameClock.size() >= 1);
+	await t.plan.settle(300);
+	assert.equal(frameClock.size(), 0);
+	const before = frameClock.tick();
+	await wait(150);
+	assert.equal(frameClock.tick(), before);
+}));
+
+test('a tool start subscribes while entering', () => withColorDepth('truecolor', async () => {
+	const tools = [{id: 't1', name: 'Read', input: {file_path: 'a.ts'}, elapsedSeconds: 0, startedAt: 0}];
+	const h = mountHarness(createElement(LiveTools, {tools, fold: [], scrub: (s: string) => s, maxRows: 4, width: 39, now: 1000}));
+	cleanup.push(() => h.unmount());
+	await h.settle(20);
+	assert.ok(frameClock.size() >= 1);
+}));
+
+test('reduced motion: an agent box and a plan never subscribe', async () => {
+	setMotionPref(true);
+	const t = mountEntering();
+	await t.plan.settle(100);
+	assert.equal(frameClock.size(), 0);
 });

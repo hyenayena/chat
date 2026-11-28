@@ -6,6 +6,7 @@ import {setActivityEvents} from './activity.js';
 import {setModuleSessionLog} from './module-sessions.js';
 import {chatGallerySection, diffGallerySection, layoutGallerySection, planGallerySection, statusGallerySection, streamGallerySection, toolsGallerySection} from './ui/gallery.js';
 import {markdownGallerySection} from './ui/markdown-gallery.js';
+import {motionGallerySection} from './ui/motion-gallery.js';
 
 // The gallery is optional: an older core has no registry, and a failure here must not stop the plugin.
 function registerGallery(log: Logger): void {
@@ -14,7 +15,7 @@ function registerGallery(log: Logger): void {
 			log.warn('gallery section skipped');
 			return;
 		}
-		for (const section of [chatGallerySection, diffGallerySection, toolsGallerySection, statusGallerySection, planGallerySection, layoutGallerySection, markdownGallerySection, streamGallerySection]) {
+		for (const section of [chatGallerySection, diffGallerySection, toolsGallerySection, statusGallerySection, planGallerySection, layoutGallerySection, markdownGallerySection, streamGallerySection, motionGallerySection]) {
 			if (!kit.registerGallerySection(section)) log.warn('gallery section skipped', {section: section.name});
 		}
 	} catch (err) {

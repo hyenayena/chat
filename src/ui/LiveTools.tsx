@@ -1,7 +1,7 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {inkTone} from '../kit.js';
-import {useSpinner} from './kit.js';
+import {HIGHLIGHT_STEPS, fadeStyled, inkTone} from '../kit.js';
+import {useEntering, useEnteringKeys, useSpinner} from './kit.js';
 import {formatToolGroup, runningToolRow} from './tool-card.js';
 import type {Scrub} from './tool-args.js';
 import {LIVE, type RunningTool, type ToolOut} from './transcript.js';
@@ -24,13 +24,15 @@ export function LiveTools({
 	const folded = fold.length > 0 ? 1 : 0;
 	const active = tools.length > 0 || folded > 0;
 	const frame = useSpinner(active);
+	const entering = useEnteringKeys(tools.map(t => t.id));
+	const lift = useEntering(fold.length > 0 ? `fold:${fold.length}` : undefined, HIGHLIGHT_STEPS);
 
 	const {shown, more} = toolLayout(tools.length + folded, maxRows);
 	if (!active || maxRows <= 0) return null;
 	const clock = now ?? Date.now();
 	const rows = [
-		...(folded > 0 ? [{key: 'fold', text: formatToolGroup(fold, scrub, width).split('\n')[0] ?? ''}] : []),
-		...tools.map(tool => ({key: tool.id, text: runningToolRow(tool, scrub, width, frame, clock)})),
+		...(folded > 0 ? [{key: 'fold', text: formatToolGroup(fold, scrub, width, lift).split('\n')[0] ?? ''}] : []),
+		...tools.map(tool => ({key: tool.id, text: fadeStyled(runningToolRow(tool, scrub, width, frame, clock), entering.get(tool.id))})),
 	].slice(0, shown);
 	return (
 		<Box flexDirection="column">

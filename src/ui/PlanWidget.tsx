@@ -1,8 +1,8 @@
 import React, {useSyncExternalStore} from 'react';
 import {Box, Text} from 'ink';
-import {pressedRow} from '../kit.js';
+import {fadeStyled, pressedRow} from '../kit.js';
 import type {ViewHost} from '../../../../src/api.js';
-import {useFrameDeadline, useSpinner, useTween, useViewHost, useTerminalSize} from './kit.js';
+import {useEntering, useFrameDeadline, useSpinner, useTween, useViewHost, useTerminalSize} from './kit.js';
 import {PLAN, planVisible, planWidgetRows, type PlanView} from './plan-widget.js';
 import type {Scrub} from './tool-args.js';
 import type {Store} from './store.js';
@@ -14,6 +14,7 @@ export function PlanWidget({store, host, scrub, rows, maxRows, pressed}: PlanWid
 	const {columns} = useViewHost(host);
 	const terminal = useTerminalSize();
 	const animated = planVisible(view) && view.running && view.items.some(i => i.status === 'in_progress');
+	const step = useEntering(planVisible(view) ? 'plan' : undefined);
 	const spinner = useSpinner(animated);
 	useFrameDeadline(view.flash?.until);
 	const meter = useTween(view.items.length === 0 ? 0 : view.items.filter(i => i.status === 'completed').length / view.items.length);
@@ -23,7 +24,7 @@ export function PlanWidget({store, host, scrub, rows, maxRows, pressed}: PlanWid
 		<Box flexDirection="column">
 			{lines.map((line, i) => (
 				<Text key={i} wrap="truncate">
-					{pressed === true && i === 0 ? pressedRow(line) : line}
+					{pressed === true && i === 0 ? pressedRow(line) : fadeStyled(line, step)}
 				</Text>
 			))}
 		</Box>

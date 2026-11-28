@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {gallerySections, registerGallerySection, styledCells, stripStyles, withColorDepth, type ColorDepth} from '../../src/kit.js';
 import {chatGallerySection, diffGallerySection, layoutGallerySection, planGallerySection, statusGallerySection, streamGallerySection, toolsGallerySection} from '../../src/ui/gallery.js';
+import {motionGallerySection} from '../../src/ui/motion-gallery.js';
 
 const ESC = String.fromCharCode(27);
 
@@ -119,7 +120,7 @@ test('the plan section renders within the width in every mode, with notes', asyn
 
 test('every chat section stays within width - 1 at 50, 100 and 160 columns and has no stray blank row', async () => {
 	const {markdownGallerySection} = await import('../../src/ui/markdown-gallery.js');
-	const sections = [chatGallerySection, diffGallerySection, toolsGallerySection, statusGallerySection, planGallerySection, markdownGallerySection, layoutGallerySection];
+	const sections = [chatGallerySection, diffGallerySection, toolsGallerySection, statusGallerySection, planGallerySection, markdownGallerySection, layoutGallerySection, motionGallerySection];
 	for (const section of sections) {
 		const render = await section.load();
 		const tall = section.name === 'plan' || section.name === 'layout' ? [12, 24, 40] : [24];
@@ -158,4 +159,23 @@ test('the stream section renders at 39, 79 and 159 columns within the width', as
 			for (const row of rows) assert.ok(styledCells(row) <= width - 1, `${width} ${depth}: ${stripStyles(row)}`);
 		}
 	}
+});
+
+test('the motion section renders at every depth and 39, 79 and 159 columns within the width', async () => {
+	const render = await motionGallerySection.load();
+	for (const width of [39, 79, 159]) {
+		for (const depth of ['truecolor', '256', '16', 'none'] as ColorDepth[]) {
+			const rows = withColorDepth(depth, () => render({width, rows: 24, depth, ascii: false}));
+			assert.ok(rows.length > 20, `${width} ${depth}: ${rows.length}`);
+			for (const row of rows) assert.ok(styledCells(row) <= width - 1, `${width} ${depth}: ${stripStyles(row)}`);
+			assert.ok(rows.every(row => stripStyles(row).trim() !== ''), `${width} ${depth}: blank row`);
+		}
+	}
+	const text = withColorDepth('none', () => render({width: 79, rows: 24, depth: 'none', ascii: false})).map(stripStyles).join('\n');
+	for (const part of ['running tool row', 'finished fold', 'agent box', 'plan widget', 'permission card', 'press flash', '  0 ms ', ' 50 ms ', '100 ms ', '150 ms ']) assert.ok(text.includes(part), part);
+});
+
+test('the motion section is registered by the plugin list', () => {
+	assert.equal(motionGallerySection.name, 'motion');
+	assert.equal(motionGallerySection.title, 'Motion');
 });

@@ -1,4 +1,4 @@
-import {colorDepth, formatElapsed, glyph, paintTokens, ruledRows, statusRow, stringCells, truncateCells, wrapRows, type GlyphName, type ThemeTone} from '../kit.js';
+import {colorDepth, formatElapsed, glyph, highlightTone, paintTokens, ruledRows, statusRow, stringCells, truncateCells, wrapRows, type GlyphName, type ThemeTone} from '../kit.js';
 import {FILE_TOOLS, formatFileCard} from './file-card.js';
 import {highlighterFor} from './highlight.js';
 import {sgr} from './sgr.js';
@@ -29,8 +29,9 @@ const paintRows = (style: string, text: string): string =>
 
 type MarkKind = 'ok' | 'error' | 'refused';
 
-function markOf(kind: MarkKind): string {
+function markOf(kind: MarkKind, lift?: number): string {
 	const sg = sgr();
+	if (lift !== undefined) return `${highlightTone(kind === 'ok' ? 'ok' : kind === 'error' ? 'error' : 'muted', lift)}${glyph(kind === 'ok' ? 'check' : 'cross')}${sg.reset}`;
 	if (kind === 'ok') return `${sg.ok}${glyph('check')}${sg.reset}`;
 	return `${kind === 'error' ? sg.error : sg.muted}${glyph('cross')}${sg.reset}`;
 }
@@ -77,13 +78,13 @@ function hangingBody(text: string, scrub: Scrub, width: number): string[] {
 	return [paintRows(sgr().muted, resultLines(shown).join('\n'))];
 }
 
-function genericCard(t: ToolLike, scrub: Scrub, width: number): string {
+function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): string {
 	const refusal = refusalSummary(t);
 	const kind: MarkKind = refusal !== undefined ? 'refused' : t.isError ? 'error' : 'ok';
 	const summary = resultSummary(t);
 	const right = durationText(t.durationMs);
 	const header = statusRow({
-		mark: markOf(kind),
+		mark: markOf(kind, lift),
 		glyph: glyphOf(toolFamily(t.name)),
 		title: genericTitle(t.name, t.input, scrub),
 		...(summary !== undefined && {detail: `· ${summary}`}),
@@ -100,7 +101,7 @@ function bashTitle(command: string): string {
 	return tokens === undefined ? command : paintTokens(tokens, colorDepth());
 }
 
-function bashCard(t: ToolLike, scrub: Scrub, width: number): string {
+function bashCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): string {
 	const refusal = refusalSummary(t);
 	const kind: MarkKind = refusal !== undefined ? 'refused' : t.isError ? 'error' : 'ok';
 	const lines = scrub(inputField(t.input, 'command'))
@@ -116,7 +117,7 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number): string {
 	const right = [failed ? `exit ${exit.code}` : undefined, background ? 'in background' : undefined, duration].filter((p): p is string => p !== undefined).join(' · ');
 	const tone: ThemeTone = failed ? 'error' : 'muted';
 	const header = statusRow({
-		mark: markOf(kind),
+		mark: markOf(kind, lift),
 		glyph: glyphOf('shell'),
 		title: bashTitle(first),
 		...(refusal !== undefined ? {detail: `· ${refusal}`} : extra > 0 ? {detail: `+${extra} lines`} : {}),
@@ -135,13 +136,13 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number): string {
 	return rows.join('\n');
 }
 
-export function formatToolCard(t: ToolLike, scrub: Scrub, width = 100): string {
+export function formatToolCard(t: ToolLike, scrub: Scrub, width = 100, lift?: number): string {
 	const w = Math.max(1, Math.floor(width));
 	if (refusalSummary(t) === undefined && !t.isError && (FILE_TOOLS as readonly string[]).includes(t.name)) {
 		const card = formatFileCard(t, scrub, w, t.durationMs !== undefined ? {durationMs: t.durationMs} : {});
 		if (card !== '') return card;
 	}
-	return t.name === 'Bash' ? bashCard(t, scrub, w) : genericCard(t, scrub, w);
+	return t.name === 'Bash' ? bashCard(t, scrub, w, lift) : genericCard(t, scrub, w, lift);
 }
 
 const base = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path;
@@ -216,8 +217,8 @@ function spanMs(items: readonly ToolLike[]): number | undefined {
 	return end >= start ? end - start : undefined;
 }
 
-export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width = 100): string {
-	if (items.length === 1) return formatToolCard(items[0]!, scrub, width);
+export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width = 100, lift?: number): string {
+	if (items.length === 1) return formatToolCard(items[0]!, scrub, width, lift);
 	const w = Math.max(1, Math.floor(width));
 	const sg = sgr();
 	const sum = foldSummary(items, scrub);
@@ -226,7 +227,7 @@ export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width 
 	const budget = w - headCells - 2 - (right === undefined ? 0 : 2 + stringCells(right));
 	const names = budget >= NAMES_MIN_CELLS ? truncateCells(sum.names.join(', '), budget) : '';
 	return statusRow({
-		mark: markOf('ok'),
+		mark: markOf('ok', lift),
 		glyph: `${sg.muted}${glyph(sum.glyph)}${sg.reset}`,
 		title: `${sg.bold}${sum.title}${sg.boldOff}`,
 		...(names !== '' && {detail: names}),

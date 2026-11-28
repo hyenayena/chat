@@ -206,3 +206,16 @@ test('pressed inverts only the top border row of that box', () => {
 	assert.equal(layout.rows.slice(1).some(r => r.some(s => s.inverse === true)), false, 'no other row is inverse');
 	assert.equal(plainLayout.rows.some(r => r.some(s => s.inverse === true)), false);
 });
+
+test('entering fades only that box and every row stays columns - 1', () => {
+	const s = agents(2);
+	const plain = layoutPanel(s, {columns: 80, rows: 40, maxRows: share(40), scrub});
+	const faded = layoutPanel(s, {columns: 80, rows: 40, maxRows: share(40), scrub, entering: new Map([[s.order[0]!, 1]])});
+	assert.deepEqual(faded.rows.map(text), plain.rows.map(text));
+	for (const row of faded.rows) assert.equal(cells(row), 79);
+	const spans = faded.rows.flat();
+	assert.ok(spans.some(x => x.fade === 1));
+	assert.ok(spans.some(x => x.fade === undefined));
+	assert.ok(plain.rows.flat().every(x => x.fade === undefined));
+	assert.ok(layoutPanel(s, {columns: 80, rows: 40, maxRows: share(40), scrub, entering: new Map()}).rows.flat().every(x => x.fade === undefined));
+});

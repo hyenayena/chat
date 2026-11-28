@@ -11,12 +11,15 @@ import {
 	type Tone,
 	type ToolPromptState,
 } from './prompt-state.js';
-import {truncateCells, wrapRows} from '../kit.js';
-import {Frame, LabeledInput, labeledInputRows} from './kit.js';
+import {inkTone, truncateCells, wrapRows} from '../kit.js';
+import {Frame, LabeledInput, labeledInputRows, useEntering} from './kit.js';
 
 const REASON = 'Reason: ';
 const MAX_REASON_ROWS = 3;
 const MAX_HEADER_ROWS = 3;
+const WARN = {color: 'yellow', bold: true} as const;
+const CYAN = {color: 'cyan'} as const;
+const DIM = {dimColor: true} as const;
 
 const PAGER_TONE: Record<Tone, {color?: string; dim?: boolean}> = {
 	plain: {},
@@ -59,6 +62,8 @@ export function headerPrefix(position: number, total: number, approvals: number)
 
 export function PermissionPrompt(props: PermissionPromptProps) {
 	const {request, state, layout, reveal} = props;
+	const step = useEntering(request.id);
+	const enter = step !== undefined ? inkTone('muted') : undefined;
 	const choices = choicesFor(request, props.noun);
 	const restricted = isRestricted(request);
 	const all = React.useMemo(() => toolBodyRows(request, reveal, layout.width), [request, reveal, layout.width]);
@@ -66,7 +71,7 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 	const header = `${headerPrefix(props.position, props.total, props.approvals)}${toolHeader(request, reveal)}`;
 	if (layout.tier === 'minimal') {
 		return (
-			<Text color="yellow" bold wrap="truncate">
+			<Text {...(enter ?? WARN)} wrap="truncate">
 				{truncateCells('Permission needed – enlarge the terminal to review (n to deny)', layout.rowWidth)}
 			</Text>
 		);
@@ -89,7 +94,7 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 		const range = `${Math.min(all.length, from + 1)}-${from + slice.length} of ${all.length}`;
 		return (
 			<Box flexDirection="column">
-				<Text color="yellow" bold wrap="truncate">
+				<Text {...(enter ?? WARN)} wrap="truncate">
 					{`Full view · rows ${range} · ↑/↓ PgUp/PgDn Home/End · Esc returns`}
 				</Text>
 				{slice.map((row, i) => (
@@ -114,11 +119,11 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 		if (resolves !== undefined && !roomForRow) footerText = `${keys.join(' ')} │ ${resolves}`;
 		return (
 			<Box flexDirection="column">
-				<Text color="yellow" bold wrap="truncate">
+				<Text {...(enter ?? WARN)} wrap="truncate">
 					{truncateCells(`${prefix}${title}`, layout.rowWidth)}
 				</Text>
 				{roomForRow && (
-					<Text dimColor={resolves === undefined} color={resolves === undefined ? undefined : 'yellow'} wrap="truncate">
+					<Text {...(enter ?? {dimColor: resolves === undefined, color: resolves === undefined ? undefined : 'yellow'})} wrap="truncate">
 						{truncateCells(resolves === undefined ? '│ (press v to view)' : `│ ${resolves}`, layout.rowWidth)}
 					</Text>
 				)}
@@ -136,15 +141,15 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 		footer = (
 			<>
 				<LabeledInput label={REASON} labelColor="yellow" text={state.reason} columns={layout.width} maxRows={reasonRows} />
-				<Text dimColor wrap="truncate">Enter sends the denial · Esc goes back</Text>
+				<Text {...(enter ?? DIM)} wrap="truncate">Enter sends the denial · Esc goes back</Text>
 			</>
 		);
 	} else if (layout.compactChoices) {
 		const current = choices[state.selected] ?? choices[0];
 		footer = (
 			<Text wrap="truncate">
-				<Text color="cyan">{'❯ '}</Text>
-				{current?.label} <Text dimColor>({current?.hotkey}) · ↑/↓ {state.selected + 1}/{choices.length} · Enter</Text>
+				<Text {...(enter ?? CYAN)}>{'❯ '}</Text>
+				{current?.label} <Text {...(enter ?? DIM)}>({current?.hotkey}) · ↑/↓ {state.selected + 1}/{choices.length} · Enter</Text>
 			</Text>
 		);
 	} else {
@@ -154,16 +159,16 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 					const on = i === state.selected;
 					const shortcut = restricted && (c.id === 'allow' || c.id === 'always') ? ' ' : c.hotkey;
 					return (
-						<Text key={c.id} wrap="truncate" color={on ? 'cyan' : undefined} bold={on}>
+						<Text key={c.id} wrap="truncate" {...(enter ?? {color: on ? 'cyan' : undefined, bold: on})}>
 							{`${on ? '❯' : ' '} ${shortcut}  ${c.label}`}
 						</Text>
 					);
 				})}
 				{request.always === false && (
-					<Text dimColor wrap="truncate">{'    Always-allow is not available for this command'}</Text>
+					<Text {...(enter ?? DIM)} wrap="truncate">{'    Always-allow is not available for this command'}</Text>
 				)}
 				{request.always !== false && restricted && (
-					<Text dimColor wrap="truncate">{'    Always-allow is off for this request'}</Text>
+					<Text {...(enter ?? DIM)} wrap="truncate">{'    Always-allow is off for this request'}</Text>
 				)}
 			</>
 		);
@@ -172,14 +177,14 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 	return (
 		<Box flexDirection="column">
 			{headerRows.map((text, i) => (
-				<Text key={i} color="yellow" bold wrap="truncate">
+				<Text key={i} {...(enter ?? WARN)} wrap="truncate">
 					{text}
 				</Text>
 			))}
-			<Frame rows={body} width={layout.width} />
+			<Frame rows={body} width={layout.width} {...(step !== undefined && {fade: step})} />
 			{footer}
 			{hintRows.map((text, i) => (
-				<Text key={`n${i}`} dimColor={props.notice === undefined} color={props.notice === undefined ? undefined : 'yellow'} wrap="truncate">
+				<Text key={`n${i}`} {...(enter ?? {dimColor: props.notice === undefined, color: props.notice === undefined ? undefined : 'yellow'})} wrap="truncate">
 					{text}
 				</Text>
 			))}

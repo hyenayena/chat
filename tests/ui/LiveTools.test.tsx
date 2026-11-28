@@ -1,7 +1,7 @@
 import React from 'react';
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
-import {stringCells, stripStyles, withColorDepth} from '../../src/kit.js';
+import {afterEach, test} from 'node:test';
+import {frameClock, setMotionPref, stringCells, stripStyles, toneSgr, withColorDepth} from '../../src/kit.js';
 import {LiveTools, toolLayout} from '../../src/ui/LiveTools.js';
 import type {RunningTool, ToolOut} from '../../src/ui/transcript.js';
 import {mountHarness} from './testkit.js';
@@ -45,3 +45,65 @@ test('toolLayout counts the fold row like a tool', () => {
 	assert.equal(toolLayout(3, 5).shown, 3);
 	assert.ok(toolLayout(30, 5).rows <= 5);
 });
+
+afterEach(() => setMotionPref(false));
+
+const D = 'truecolor';
+
+test('a new running row first shows muted, differs in colour only, and settles after two ticks', () => withColorDepth(D, async () => {
+	const h = mountHarness(<LiveTools tools={[tool(1, {startedAt: 0})]} fold={[]} scrub={id} maxRows={4} width={39} now={4000} />, {columns: 40, rows: 24});
+	const first = h.lastFrame();
+	await h.settle(400);
+	const last = h.lastFrame();
+	h.unmount();
+	const text = (frame: string): string => stripStyles(frame).replace(/^[^ ]+/, '');
+	assert.equal(text(first), text(last));
+	assert.ok(first.includes(toneSgr('muted', D)));
+	assert.notEqual(first.replace(/^[^ ]+/, ''), last.replace(/^[^ ]+/, ''));
+}));
+
+test('the fold mark is highlighted first and plain after the highlight steps', () => withColorDepth(D, async () => {
+	const h = mountHarness(<LiveTools tools={[]} fold={[done('/a.ts'), done('/b.ts')]} scrub={id} maxRows={4} width={39} />, {columns: 40, rows: 24});
+	const first = h.lastFrame();
+	await h.settle(500);
+	const last = h.lastFrame();
+	h.unmount();
+	assert.equal(stripStyles(first), stripStyles(last));
+	assert.notEqual(first, last);
+	assert.ok(first.includes('38;2;204;225;188') && !last.includes('38;2;204;225;188'));
+	assert.ok(last.includes(`${toneSgr('ok', D)}✓`));
+}));
+
+test('reduced motion shows neither the fade nor the highlight', () => withColorDepth(D, async () => {
+	setMotionPref(true);
+	const h = mountHarness(<LiveTools tools={[tool(1, {startedAt: 0})]} fold={[done('/a.ts'), done('/b.ts')]} scrub={id} maxRows={4} width={39} now={4000} />, {columns: 40, rows: 24});
+	const first = h.lastFrame();
+	h.unmount();
+	assert.ok(!first.includes('38;2;204;225;188'));
+	assert.ok(first.includes(`${toneSgr('ok', D)}✓`));
+}));
+
+test('a fold alone keeps only the spinner subscriber after the highlight is done', () => withColorDepth(D, async () => {
+	const h = mountHarness(<LiveTools tools={[]} fold={[done('/a.ts'), done('/b.ts')]} scrub={id} maxRows={4} width={39} />, {columns: 40, rows: 24});
+	try {
+		await h.settle(30);
+		assert.equal(frameClock.size(), 2);
+		await h.settle(500);
+		// The spinner stays subscribed while a fold is shown even though its row has no spinner glyph (reported, not changed).
+		assert.equal(frameClock.size(), 1);
+	} finally {
+		h.unmount();
+	}
+	assert.equal(frameClock.size(), 0);
+}));
+
+test('the last running tool finishing releases every subscriber', () => withColorDepth(D, async () => {
+	function Host({tools}: {tools: RunningTool[]}) {
+		return <LiveTools tools={tools} fold={[]} scrub={id} maxRows={4} width={39} now={4000} />;
+	}
+	const h = mountHarness(<Host tools={[tool(1, {startedAt: 0})]} />, {columns: 40, rows: 24});
+	await h.settle(200);
+	assert.equal(frameClock.size(), 1);
+	h.unmount();
+	assert.equal(frameClock.size(), 0);
+}));

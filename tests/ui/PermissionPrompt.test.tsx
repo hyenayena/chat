@@ -6,7 +6,7 @@ import {PermissionPrompt, toolHeader} from '../../src/ui/PermissionPrompt.js';
 import {promptBudget} from '../../src/ui/chat-layout.js';
 import {initQuestionPrompt, initToolPrompt, layoutPrompt, type ToolPromptState} from '../../src/ui/prompt-state.js';
 import {optionWindow, QuestionPrompt} from '../../src/ui/QuestionPrompt.js';
-import {stringCells} from '../../src/kit.js';
+import {frameClock, stringCells, stripStyles} from '../../src/kit.js';
 import {mountHarness, questionReq, toolReq} from './testkit.js';
 
 const reveal = makeReveal(s => s);
@@ -243,4 +243,14 @@ test('optionWindow keeps the cursor option and fills the room around it', () => 
 	assert.deepEqual(optionWindow([3, 1, 1], 1, 3), [1, 2]);
 	assert.deepEqual(optionWindow([5, 1], 0, 2), [0, 0], 'a tall cursor option is still shown');
 	assert.deepEqual(optionWindow([], 0, 3), [0, -1]);
+});
+
+test('a new card first shows the same text, then settles on the frame clock', async () => {
+	const h = mountHarness(tool(), {columns: 80, rows: 24});
+	cleanup.push(() => h.unmount());
+	const first = h.lastFrame();
+	await h.settle(300);
+	const last = h.lastFrame();
+	assert.equal(stripStyles(first), stripStyles(last));
+	assert.equal(frameClock.size(), 0);
 });
