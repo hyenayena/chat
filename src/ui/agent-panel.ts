@@ -2,7 +2,7 @@ import {boxRows, frameAround, glyph, gridLayout, joinBlocks, rowTier, spinnerFra
 import type {AgentBox, AgentEntry, AgentsState} from './agents.js';
 import {shortModel, toolOneLiner, verbFor, type Scrub} from './present.js';
 
-export type PanelLook = {columns: number; rows: number; maxRows: number; scrub: Scrub; spinner?: string};
+export type PanelLook = {columns: number; rows: number; maxRows: number; scrub: Scrub; spinner?: string; pressed?: string};
 
 type Place = {id: string; x0: number; x1: number};
 type Unit = {lines: SpanRow[]; places: Place[]};
@@ -80,6 +80,7 @@ const renderBox = (state: AgentsState, box: AgentBox, width: number, height: num
 		body: running ? bodyOf(box, height, look) : [],
 		...(box.status !== 'running' && {tone: 'dim' as const, badge: box.limit !== undefined ? LIMIT_BADGE : BADGE[box.status]}),
 		...(highlight !== undefined && {highlight}),
+		...(look.pressed === box.id && {pressed: true}),
 	});
 };
 

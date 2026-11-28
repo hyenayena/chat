@@ -181,3 +181,28 @@ test('the box verb is varied, but stable for a box and its history length', () =
 	const verbs = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(id => row(id).match(/╭ ([A-Z][a-z]+)…/)?.[1]));
 	assert.ok(verbs.size > 1);
 });
+
+test('pressed inverts only the top border row of that box', () => {
+	const state = agents(2);
+	const look = {columns: 80, rows: 40, maxRows: share(40), scrub};
+	const plainLayout = layoutPanel(state, look);
+	const layout = layoutPanel(state, {...look, pressed: 'a0'});
+	assert.equal(layout.rows.length, plainLayout.rows.length);
+	assert.equal(all(layout.rows), all(plainLayout.rows));
+	const inverse = (row: SpanRow, x0: number, x1: number): boolean => {
+		let at = 0;
+		const marks: boolean[] = [];
+		for (const s of row) {
+			const n = stringCells(s.text);
+			if (at >= x0 && at + n <= x1) marks.push(s.inverse === true);
+			at += n;
+		}
+		return marks.length > 0 && marks.every(Boolean);
+	};
+	const first = layout.units[0]!.places[0]!;
+	const second = layout.units[0]!.places[1]!;
+	assert.ok(inverse(layout.rows[0]!, first.x0, first.x1), 'the pressed box top row is inverse');
+	assert.equal(inverse(layout.rows[0]!, second.x0, second.x1), false, 'the other box is not');
+	assert.equal(layout.rows.slice(1).some(r => r.some(s => s.inverse === true)), false, 'no other row is inverse');
+	assert.equal(plainLayout.rows.some(r => r.some(s => s.inverse === true)), false);
+});

@@ -7,16 +7,16 @@ import {anyRunning} from './agents.js';
 import {SpanRows, useSpinner, useViewHost, useTerminalSize} from './kit.js';
 import type {Scrub} from './present.js';
 
-export type AgentPanelProps = {store: AgentStore; host?: ViewHost; scrub: Scrub; rows?: number; maxRows?: number};
+export type AgentPanelProps = {store: AgentStore; host?: ViewHost; scrub: Scrub; rows?: number; maxRows?: number; pressed?: string};
 
-export function AgentPanel({store, host, scrub, rows, maxRows}: AgentPanelProps) {
+export function AgentPanel({store, host, scrub, rows, maxRows, pressed}: AgentPanelProps) {
 	const state = useSyncExternalStore(store.subscribe, store.get);
 	const {columns} = useViewHost(host);
 	const terminal = useTerminalSize();
 	const active = anyRunning(state);
 	const spinner = useSpinner(active);
 	const total = rows ?? terminal.rows;
-	const layout = layoutPanel(state, {columns, rows: total, maxRows: maxRows ?? fixedRowBudget(total), scrub, spinner});
+	const layout = layoutPanel(state, {columns, rows: total, maxRows: maxRows ?? fixedRowBudget(total), scrub, spinner, ...(pressed !== undefined && {pressed})});
 	if (layout.height === 0) return null;
 	return <SpanRows rows={layout.rows} />;
 }

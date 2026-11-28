@@ -35,6 +35,7 @@ import {
 	liveTail,
 	routeBarText,
 	queuedLines,
+	sendingLines,
 	typingRow,
 	type Scrub,
 	type TypingCell,
@@ -47,6 +48,7 @@ import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
+import {createPressFlash, type PressFlash} from '../kit.js';
 import {frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, reducedMotion} from '../kit.js';
 import {newStreamPace, streamPaceStep} from './stream-pace.js';
 import {SHELL_LIMITS, type ShellRunner} from '../contract/shell-context.js';
@@ -218,6 +220,14 @@ export function ChatView(props: ChatViewProps) {
 	const closedRef = useRef(false);
 	const queueRef = useRef<string[]>(controller.state === 'running' ? [...(controller.queued ?? [])] : []);
 	const fromModuleRef = useRef<boolean[]>([]);
+	const pressStore = useRef<PressFlash | undefined>(undefined);
+	pressStore.current ??= createPressFlash();
+	const pressRef = pressStore as {current: PressFlash};
+	const sendingRef = useRef<{text: string; steer: boolean}[]>([]);
+	const dropSending = useCallback((text: string): void => {
+		const at = sendingRef.current.findIndex(e => e.text === text);
+		if (at >= 0) sendingRef.current = sendingRef.current.filter((_, i) => i !== at);
+	}, []);
 	const setQueue = useCallback(
 		(next: string[], fromModule: readonly boolean[] = []) => {
 			queueRef.current = next;
@@ -254,6 +264,21 @@ export function ChatView(props: ChatViewProps) {
 	const header = headerLayout(planState, agentsState, lookFor(columns, rows));
 	const [, setTick] = useState(0);
 	const render = useCallback(() => setTick(n => n + 1), []);
+	const trackSend = useCallback(
+		(text: string, steer: boolean, run: () => void): void => {
+			const entry = {text, steer};
+			sendingRef.current = [...sendingRef.current, entry];
+			try {
+				run();
+			} catch (error) {
+				sendingRef.current = sendingRef.current.filter(e => e !== entry);
+				throw error;
+			}
+			if (!steer && (controller.state as string) !== 'running') sendingRef.current = sendingRef.current.filter(e => e !== entry);
+			render();
+		},
+		[controller, render],
+	);
 	const lastWidthRef = useRef(0);
 	const frameReqRef = useRef<(() => void) | undefined>(undefined);
 	const paceRef = useRef(newStreamPace());
@@ -468,12 +493,14 @@ export function ChatView(props: ChatViewProps) {
 			if (event.type === 'sent') {
 				frameTurnRef.current ??= startFrameTurn();
 				const sentStep = reduceTranscript(tRef.current, event);
+				dropSending(event.text);
 				setT(sentStep.state);
 				printOuts(sentStep.out);
 				print(formatUserLine(event.text, scrub));
 				return;
 			}
 			if (event.type === 'steer-failed') {
+				dropSending(event.text);
 				if (tRef.current.phase !== 'idle' && queueRef.current.length < MAX_QUEUED) setQueue([...queueRef.current, event.text], fromModuleRef.current);
 				else {
 					const draft = edRef.current.text;
@@ -490,6 +517,16 @@ export function ChatView(props: ChatViewProps) {
 				sinceRef.current = Date.now();
 				frameTurnRef.current ??= startFrameTurn();
 			}
+			if (event.type === 'turn-end') {
+				const refused = sendingRef.current.filter(e => !e.steer).map(e => e.text);
+				if (refused.length > 0) {
+					sendingRef.current = sendingRef.current.filter(e => e.steer);
+					const back = refused.join('\n\n');
+					const draft = edRef.current.text;
+					edRef.current = editorReduce(emptyEditor, {type: 'insert', text: draft ? `${back}\n${draft}` : back});
+				}
+			}
+			if (event.type === 'state' && (event.state === 'idle' || (event.state as string) === 'closed')) sendingRef.current = [];
 			if (event.type === 'turn-end') {
 				frameTurnRef.current?.end(event.outcome);
 				frameTurnRef.current = undefined;
@@ -511,7 +548,7 @@ export function ChatView(props: ChatViewProps) {
 				}
 			}
 		},
-		[print, printNotice, scrub, reveal, setT, render, setQueue, agents, refreshBranch, reconcileNow, armLimitReset, clock],
+		[print, printNotice, scrub, reveal, setT, render, setQueue, agents, refreshBranch, reconcileNow, armLimitReset, clock, dropSending],
 	);
 
 	const flushQueue = useCallback(() => {
@@ -522,7 +559,7 @@ export function ChatView(props: ChatViewProps) {
 		render();
 		const context = text.startsWith('/') || !typedText ? undefined : peekContext();
 		try {
-			sendWithTime(controller, text, context ? {context} : {}, clock.now());
+			trackSend(text, false, () => sendWithTime(controller, text, context ? {context} : {}, clock.now()));
 		} catch (error) {
 			const draft = edRef.current.text;
 			edRef.current = editorReduce(emptyEditor, {type: 'insert', text: draft ? `${text}\n${draft}` : text});
@@ -532,7 +569,7 @@ export function ChatView(props: ChatViewProps) {
 		}
 		if (context) consumeContext();
 		if ((controller.state as string) === 'running') feed({type: 'state', state: 'running'});
-	}, [controller, print, render, scrub, setQueue, peekContext, consumeContext, clock]);
+	}, [controller, print, render, scrub, setQueue, peekContext, consumeContext, clock, trackSend]);
 
 	const cancelPending = useCallback(() => {
 		if (controller.detachesOnClose) return;
@@ -550,11 +587,12 @@ export function ChatView(props: ChatViewProps) {
 		return () => {
 			unsubscribe();
 			frameTurnRef.current?.drop();
+			pressRef.current.clear();
 			closedRef.current = true;
 			cancelPending();
 			controller.close();
 		};
-	}, [controller, feed, cancelPending]);
+	}, [controller, feed, cancelPending, pressRef]);
 
 	const leave = useCallback(() => {
 		if (closedRef.current) return;
@@ -613,7 +651,8 @@ export function ChatView(props: ChatViewProps) {
 			const steerable = !typed || peekContext() === undefined;
 			if (tRef.current.phase === 'running' && controller.steer && queueRef.current.length === 0 && steerable) {
 				try {
-					controller.steer(text);
+					const steer = controller.steer.bind(controller);
+					trackSend(text, true, () => steer(text));
 					return true;
 				} catch {
 				}
@@ -622,7 +661,7 @@ export function ChatView(props: ChatViewProps) {
 			setQueue([...queueRef.current, text], [...fromModuleRef.current, !typed]);
 			return true;
 		},
-		[controller, setQueue, peekContext],
+		[controller, setQueue, peekContext, trackSend],
 	);
 
 	const submitShell = useCallback(
@@ -683,7 +722,7 @@ export function ChatView(props: ChatViewProps) {
 		setT(setNotice(tRef.current, undefined));
 		const context = message.startsWith('/') ? undefined : peekContext();
 		try {
-			sendWithTime(controller, message, context ? {context} : {}, clock.now());
+			trackSend(message, false, () => sendWithTime(controller, message, context ? {context} : {}, clock.now()));
 		} catch (error) {
 			edRef.current = editorReduce(emptyEditor, {type: 'insert', text});
 			print(formatError(error instanceof Error ? error.message : String(error), scrub));
@@ -692,7 +731,7 @@ export function ChatView(props: ChatViewProps) {
 		}
 		if (context) consumeContext();
 		if (controller.state === 'running') feed({type: 'state', state: 'running'});
-	}, [controller, feed, host, leave, print, printNotice, render, requestMode, scrub, setT, steerOrQueue, submitShell, peekContext, consumeContext, clock]);
+	}, [controller, feed, host, leave, print, printNotice, render, requestMode, scrub, setT, steerOrQueue, submitShell, peekContext, consumeContext, clock, trackSend]);
 
 	const sentInitial = useRef(false);
 	useEffect(() => {
@@ -720,11 +759,11 @@ export function ChatView(props: ChatViewProps) {
 				render();
 				return;
 			}
-			sendWithTime(controller, text, {}, clock.now());
+			trackSend(text, false, () => sendWithTime(controller, text, {}, clock.now()));
 			if (controller.state === 'running') feed({type: 'state', state: 'running'});
 		});
 		return () => onInbox(undefined);
-	}, [onInbox, controller, feed, render, steerOrQueue, clock]);
+	}, [onInbox, controller, feed, render, steerOrQueue, clock, trackSend]);
 
 	const browseHistory = useCallback(
 		(step: -1 | 1) => {
@@ -1022,12 +1061,14 @@ export function ChatView(props: ChatViewProps) {
 		if (raw.kind !== 'press' || raw.button !== 'left') return true;
 		if (controller.pendingPermissions.length > 0 || searchRef.current || pendingModeRef.current) return true;
 		if (raw.y < planRows) {
+			pressRef.current.flash('plan');
 			planStore.set({...planStore.get(), expanded: !planStore.get().expanded});
 			render();
 			return true;
 		}
 		const id = layout.hit(raw.x, raw.y - planRows);
 		if (id === undefined) return true;
+		pressRef.current.flash(`agent:${id}`);
 		if (agents.get().open === id) focusBox({selected: id});
 		else {
 			viewerRef.current = undefined;
@@ -1086,9 +1127,9 @@ export function ChatView(props: ChatViewProps) {
 	useEffect(() => {
 		const setHeader = headerHost(host);
 		if (!setHeader) return;
-		setHeader(createElement(ChatHeader, {plan: planStore, agents, ...(host !== undefined && {host}), scrub}));
+		setHeader(createElement(ChatHeader, {plan: planStore, agents, press: pressRef.current, ...(host !== undefined && {host}), scrub}));
 		return () => setHeader(null);
-	}, [host, agents, planStore, scrub]);
+	}, [host, agents, planStore, scrub, pressRef]);
 
 	const runVimEffect = (effect: VimEffect) => {
 		switch (effect.kind) {
@@ -1317,7 +1358,7 @@ export function ChatView(props: ChatViewProps) {
 	);
 	shownRef.current = {columns, rows, inputRows: 0, vimNormal: false, statusBar: true, waiting: false, belowInput: 0, hintRows: 0, panelHeight: header.height, topRules: 0, typing: [] as TypingCell[]};
 	const headerSlot = headerHost(host) !== undefined;
-	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} agents={agents} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
+	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} agents={agents} press={pressRef.current} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
 
 	if (prompt) {
 		const layout = layoutPrompt(promptBudget(rows, header.height), columns);
@@ -1432,7 +1473,7 @@ export function ChatView(props: ChatViewProps) {
 		inputNeeded: Math.min(LIVE.maxInputRows, inputRowsNeeded(ed.text, columns)),
 		hint: 1,
 		menu: menuHeldRef.current,
-		queued: Math.min(3, queueRef.current.length),
+		queued: Math.min(3, sendingRef.current.length + queueRef.current.length),
 		tools: toolLayout(toolCount, LIVE.maxTools + 1).rows,
 		shell: shellLiveRows(shell.running, shell.pending),
 		tail: zone.tail,
@@ -1445,7 +1486,8 @@ export function ChatView(props: ChatViewProps) {
 	const menuShown = mention ? Math.min(menuRows, mention.matches.length) : command ? Math.min(menuRows, command.matches.length) : 0;
 	const commandLabel = (name: string) => `/${[...(command?.path ?? []), name].join(' ')}`;
 	const nameWidth = command ? Math.max(...command.matches.map(c => commandLabel(c.name).length)) + 1 : 0;
-	const queued = queuedLines(queueRef.current, scrub, live.queued);
+	const sending = sendingLines(sendingRef.current.map(e => e.text), scrub, Math.max(1, columns - 1)).slice(0, live.queued);
+	const queued = queuedLines(queueRef.current, scrub, live.queued - sending.length);
 	const toolRows = toolLayout(toolCount, live.tools).rows;
 	const tail = live.tail > 0 ? rawTail.slice(-live.tail) : [];
 	while (tail.length < live.tail) tail.push('');
@@ -1462,6 +1504,11 @@ export function ChatView(props: ChatViewProps) {
 			))}
 			{toolRows > 0 && <LiveTools tools={tools} fold={t.fold} scrub={scrub} maxRows={toolRows} width={Math.max(1, columns - 1)} />}
 			{live.shell > 0 && <ShellLive running={shell.running} pending={shell.pending} width={Math.max(1, columns - 1)} maxRows={live.shell} scrub={scrub} />}
+			{sending.map((line, i) => (
+				<Text key={`sending-${i}`} wrap="truncate">
+					{line}
+				</Text>
+			))}
 			{queued.map((line, i) => (
 				<Text key={`queued-${i}`} dimColor wrap="truncate">
 					{line}

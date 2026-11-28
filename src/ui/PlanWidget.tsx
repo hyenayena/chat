@@ -1,14 +1,15 @@
 import React, {useSyncExternalStore} from 'react';
 import {Box, Text} from 'ink';
+import {pressedRow} from '../kit.js';
 import type {ViewHost} from '../../../../src/api.js';
 import {useFrameDeadline, useSpinner, useViewHost, useTerminalSize} from './kit.js';
 import {PLAN, planVisible, planWidgetRows, type PlanView} from './plan-widget.js';
 import type {Scrub} from './tool-args.js';
 import type {Store} from './store.js';
 
-export type PlanWidgetProps = {store: Store<PlanView>; host?: ViewHost; scrub: Scrub; rows?: number; maxRows?: number};
+export type PlanWidgetProps = {store: Store<PlanView>; host?: ViewHost; scrub: Scrub; rows?: number; maxRows?: number; pressed?: boolean};
 
-export function PlanWidget({store, host, scrub, rows, maxRows}: PlanWidgetProps) {
+export function PlanWidget({store, host, scrub, rows, maxRows, pressed}: PlanWidgetProps) {
 	const view = useSyncExternalStore(store.subscribe, store.get);
 	const {columns} = useViewHost(host);
 	const terminal = useTerminalSize();
@@ -21,7 +22,7 @@ export function PlanWidget({store, host, scrub, rows, maxRows}: PlanWidgetProps)
 		<Box flexDirection="column">
 			{lines.map((line, i) => (
 				<Text key={i} wrap="truncate">
-					{line}
+					{pressed === true && i === 0 ? pressedRow(line) : line}
 				</Text>
 			))}
 		</Box>

@@ -83,6 +83,7 @@ export interface FakeController extends ChatController {
 		closes: number;
 		modes: ChatMode[];
 		answers: Array<{id: string; decision: PermissionDecision}>;
+		steered: string[];
 	};
 	pendingPermissions: PermissionRequest[];
 	request(req: PermissionRequest): void;
@@ -90,11 +91,16 @@ export interface FakeController extends ChatController {
 	emit(event: ChatEvent): void;
 	ui(event: UiEvent): void;
 	setState(state: ChatState): void;
+	ack(): void;
+	refuse(error: string): void;
+	steerFail(): void;
 }
 
-export function fakeController(): FakeController {
+// With lateAck the controller behaves like a background chat: send and steer answer only after ack().
+export function fakeController(options: {lateAck?: boolean} = {}): FakeController {
+	const unacked: {text: string; steer: boolean}[] = [];
 	const listeners = new Set<(e: ChatEvent) => void>();
-	const calls: FakeController['calls'] = {sent: [], sentOpts: [], interrupts: 0, resets: 0, closes: 0, modes: [], answers: []};
+	const calls: FakeController['calls'] = {sent: [], sentOpts: [], interrupts: 0, resets: 0, closes: 0, modes: [], answers: [], steered: []};
 	let state: ChatState = 'idle';
 	let mode: ChatMode = 'default';
 	const fake: FakeController = {
@@ -135,6 +141,11 @@ export function fakeController(): FakeController {
 		send(text, opts) {
 			calls.sent.push(text);
 			calls.sentOpts.push(opts);
+			if (options.lateAck) {
+				state = 'running';
+				unacked.push({text, steer: false});
+				return;
+			}
 			fake.emit({type: 'sent', text});
 		},
 		async interrupt() {
@@ -165,7 +176,30 @@ export function fakeController(): FakeController {
 			state = next;
 			fake.emit({type: 'state', state: next});
 		},
+		ack() {
+			const next = unacked.shift();
+			if (!next) return;
+			fake.emit({type: 'sent', text: next.text});
+			fake.emit({type: 'state', state: 'running'});
+		},
+		refuse(error) {
+			unacked.length = 0;
+			fake.emit({type: 'turn-end', outcome: 'error', error});
+			fake.setState('idle');
+		},
+		steerFail() {
+			const at = unacked.findIndex(e => e.steer);
+			if (at < 0) return;
+			const [failed] = unacked.splice(at, 1);
+			fake.emit({type: 'steer-failed', text: failed!.text});
+		},
 	};
+	if (options.lateAck) {
+		fake.steer = text => {
+			calls.steered.push(text);
+			unacked.push({text, steer: true});
+		};
+	}
 	return fake;
 }
 

@@ -23,6 +23,7 @@ import {
 	verbFor,
 	pickWorkingVerb,
 	WORKING_VERBS,
+	sendingLines,
 	shortModel,
 	toolOneLiner,
 } from '../../src/ui/present.js';
@@ -498,4 +499,23 @@ test('formatDirection: markdown flattened, 200 characters cap, scrub applied', a
 	assert.equal(stripStyles(long).trim(), `${'x'.repeat(200)}\u2026`);
 	const hidden = withColorDepth('none', () => formatDirection('token secret', s => s.replace(/secret/g, '[x]'), 60));
 	assert.ok(!hidden.includes('secret') && hidden.includes('[x]'));
+});
+
+test('sendingLines: one muted row per text, first line only, scrubbed, fitted to the width', () => {
+	const scrubSecret = makeScrub(s => s.split(SECRET).join('[redacted]'));
+	const [one] = sendingLines(['hello   there'], scrubSecret, 60);
+	assert.equal(stripStyles(one!), '> hello there · sending…');
+	const [multi] = sendingLines(['first\nsecond\nthird'], scrubSecret, 60);
+	assert.equal(stripStyles(multi!), '> first … · sending…');
+	const [secret] = sendingLines([`key ${SECRET}`], scrubSecret, 60);
+	assert.ok(!stripStyles(secret!).includes(SECRET));
+	assert.match(stripStyles(secret!), /\[redacted\]/);
+	for (const width of [1, 5, 14, 20, 40]) {
+		for (const row of sendingLines(['a long message that does not fit anywhere near', 'ok'], scrubSecret, width)) {
+			assert.ok(stringCells(stripStyles(row)) <= width, `${width}: ${stripStyles(row)}`);
+		}
+	}
+	const [cut] = sendingLines(['a long message that does not fit anywhere near'], scrubSecret, 30);
+	assert.ok(stripStyles(cut!).endsWith(' · sending…'), 'the suffix survives the cut');
+	assert.deepEqual(sendingLines([], scrubSecret, 30), []);
 });

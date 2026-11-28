@@ -212,6 +212,20 @@ export function queuedLines(queue: string[], scrub: Scrub, max: number): string[
 	return [...queue.slice(0, max - 1).map(one), `↳ +${queue.length - max + 1} more queued`];
 }
 
+const SENDING_SUFFIX = ' · sending…';
+
+export function sendingLines(texts: readonly string[], scrub: Scrub, width: number): string[] {
+	const muted = sgr().muted;
+	return texts.map(text => {
+		const lines = scrub(text).trim().split('\n');
+		const first = (lines[0] ?? '').replace(/\s+/g, ' ').trim();
+		const body = lines.length > 1 ? `${first} …` : first;
+		const room = width - 2 - stringCells(SENDING_SUFFIX);
+		const row = room > 0 ? `> ${truncateCells(body, room)}${SENDING_SUFFIX}` : truncateCells(`> ${body}${SENDING_SUFFIX}`, width);
+		return paint(muted, row);
+	});
+}
+
 export {RESULT_PREFIX, resultLines, TOOL_RESULT_ROWS} from './tool-card.js';
 
 export const formatToolBlock = formatToolCard;
