@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {gallerySections, registerGallerySection, styledCells, stripStyles, withColorDepth, type ColorDepth} from '../../src/kit.js';
-import {chatGallerySection, diffGallerySection, layoutGallerySection, planGallerySection, statusGallerySection, toolsGallerySection} from '../../src/ui/gallery.js';
+import {chatGallerySection, diffGallerySection, layoutGallerySection, planGallerySection, statusGallerySection, streamGallerySection, toolsGallerySection} from '../../src/ui/gallery.js';
 
 const ESC = String.fromCharCode(27);
 
@@ -147,4 +147,15 @@ test('the layout section fills the frame to the rows it is given', async () => {
 	}
 	assert.equal(registerGallerySection(layoutGallerySection), true);
 	assert.ok(gallerySections().some(s => s.name === 'layout'));
+});
+
+test('the stream section renders at 39, 79 and 159 columns within the width', async () => {
+	const render = await streamGallerySection.load();
+	for (const width of [39, 79, 159]) {
+		for (const depth of ['truecolor', '256', '16', 'none'] as ColorDepth[]) {
+			const rows = withColorDepth(depth, () => render({width, rows: 24, depth, ascii: false}));
+			assert.ok(rows.length > 12);
+			for (const row of rows) assert.ok(styledCells(row) <= width - 1, `${width} ${depth}: ${stripStyles(row)}`);
+		}
+	}
 });

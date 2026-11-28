@@ -9,7 +9,7 @@ import {makeReveal} from '../../src/contract/reveal.js';
 import {armExpiry, BUSY_HINT, ChatView, clearSentHistory, ESC_AGAIN_MS, ESC_CONFIRM_AFTER_MS, escapeInterrupts, MAX_QUEUED, type ChatViewProps} from '../../src/ui/ChatView.js';
 import {createChatElement} from '../../src/ui/mount.js';
 import {WORKING_VERBS} from '../../src/ui/present.js';
-import {liveRowCap, stripStyles} from '../../src/kit.js';
+import {frameClock, liveRowCap, setMotionPref, stripStyles} from '../../src/kit.js';
 import {fakeController, fakePin, mountHarness, questionReq, toolReq, type FakeController} from './testkit.js';
 
 const SECRET = 'sk-ant-oat-TESTVALUE0123456789abcdef';
@@ -169,26 +169,183 @@ test('multi-line bracketed paste is inserted without submitting', async () => {
 });
 
 test('streaming text stays in the live tail; the full block goes to print', async () => {
-	const t = setup();
-	t.controller.setState('running');
-	t.controller.ui({kind: 'text-delta', text: 'streaming now'});
-	await t.settle();
-	assert.match(t.lastFrame(), /streaming now/);
-	t.controller.ui({kind: 'text', messageId: 'm1', text: 'streaming now done'});
-	t.controller.emit({type: 'turn-end', outcome: 'ok'});
-	t.controller.setState('idle');
-	await t.settle();
-	assert.doesNotMatch(t.lastFrame(), /streaming now/);
-	assert.equal(t.printed.filter(p => p.includes('streaming now done')).length, 1);
+	setMotionPref(true);
+	try {
+		const t = setup();
+		t.controller.setState('running');
+		t.controller.ui({kind: 'text-delta', text: 'streaming now'});
+		await t.settle();
+		assert.match(t.lastFrame(), /streaming now/);
+		t.controller.ui({kind: 'text', messageId: 'm1', text: 'streaming now done'});
+		t.controller.emit({type: 'turn-end', outcome: 'ok'});
+		t.controller.setState('idle');
+		await t.settle();
+		assert.doesNotMatch(t.lastFrame(), /streaming now/);
+		assert.equal(t.printed.filter(p => p.includes('streaming now done')).length, 1);
+	} finally {
+		setMotionPref(false);
+	}
 });
 
-test('streaming deltas render on the next clock tick', async () => {
-	const t = setup();
+test('reduced motion: streaming deltas render on the next clock tick, all at once', async () => {
+	setMotionPref(true);
+	try {
+		const t = setup();
+		t.controller.setState('running');
+		t.controller.ui({kind: 'text-delta', text: 'first part'});
+		t.controller.ui({kind: 'text-delta', text: ' second part'});
+		await new Promise(resolve => setTimeout(resolve, 150));
+		assert.match(t.lastFrame(), /first part second part/);
+	} finally {
+		setMotionPref(false);
+	}
+});
+
+const PACED = Array.from({length: 40}, (_, i) => `word${i}`).join(' ');
+const pacedRows = (t: {lastFrame(): string}): number => (plainFrame(t).match(/word\d+/g) ?? []).length;
+
+test('paced text grows over several ticks and ends complete', async () => {
+	const t = setup({columns: 200, rows: 24});
 	t.controller.setState('running');
-	t.controller.ui({kind: 'text-delta', text: 'first part'});
-	t.controller.ui({kind: 'text-delta', text: ' second part'});
-	await new Promise(resolve => setTimeout(resolve, 150));
-	assert.match(t.lastFrame(), /first part second part/);
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(60);
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	await t.settle(60);
+	const early = pacedRows(t);
+	assert.ok(early < 40, `${early} words after the first ticks`);
+	const seen = new Set<number>([early]);
+	for (let i = 0; i < 12; i++) {
+		await t.settle(60);
+		seen.add(pacedRows(t));
+	}
+	assert.ok(seen.size > 2, `${[...seen].join(',')}`);
+	await t.until(() => pacedRows(t) === 40, 2000);
+	assert.equal(pacedRows(t), 40);
+});
+
+test('a key press shows all paced text at once', async () => {
+	const t = setup({columns: 200, rows: 24});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	await t.settle(40);
+	assert.ok(pacedRows(t) < 40);
+	t.press('x');
+	await t.settle(40);
+	assert.equal(pacedRows(t), 40);
+});
+
+test('Esc during streaming shows all paced text and interrupts', async () => {
+	const t = setup({columns: 200, rows: 24});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	await t.settle(40);
+	assert.ok(pacedRows(t) < 40);
+	t.press(ESC);
+	await t.settle(60);
+	assert.equal(t.controller.calls.interrupts, 1);
+	assert.equal(pacedRows(t), 40);
+});
+
+test('the final text event prints once and clears the paced tail', async () => {
+	const t = setup({columns: 200, rows: 24});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	await t.settle(40);
+	t.controller.ui({kind: 'text', messageId: 'm1', text: `intro ${PACED}`});
+	t.controller.emit({type: 'turn-end', outcome: 'ok'});
+	t.controller.setState('idle');
+	await t.settle(60);
+	assert.equal(t.printed.filter(p => p.includes('word39')).length, 1);
+	assert.doesNotMatch(plainFrame(t), /word\d/);
+	assert.equal(frameClock.size(), 0);
+});
+
+const FILLER = Array.from({length: 40}, (_, i) => `word${i}`).join(' ');
+
+async function framesWhile(t: ReturnType<typeof setup>, done: () => boolean, limitMs = 3000): Promise<string[]> {
+	const frames: string[] = [];
+	const end = Date.now() + limitMs;
+	while (!done() && Date.now() < end) {
+		frames.push(plainFrame(t));
+		await t.settle(16);
+	}
+	frames.push(plainFrame(t));
+	return frames;
+}
+
+test('paced secrets are never rendered partly in the live tail', async () => {
+	const t = setup({columns: 200, rows: 24});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	t.controller.ui({kind: 'text-delta', text: `${FILLER} key ${SECRET} end ${FILLER} `});
+	const frames = await framesWhile(t, () => pacedRows(t) === 80);
+	assert.ok(frames.length > 5, `${frames.length} frames`);
+	for (const f of frames) {
+		assert.doesNotMatch(f, /sk-ant/, 'a part of the token was rendered');
+		assert.doesNotMatch(f, /TESTVALUE/);
+	}
+	assert.equal(pacedRows(t), 80);
+	assert.match(plainFrame(t), /key \[redacted\] end/);
+});
+
+test('paced escape sequences are never rendered cut', async () => {
+	const t = setup({columns: 200, rows: 24});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	const seqs = [`${ESC}[31;1m`, `${ESC}[0m`, `${ESC}]0;evil\u0007`, `${ESC}]8;;http://x.example${ESC}\\`, '\u009b32;4m'];
+	const body = Array.from({length: 40}, (_, i) => `word${i}${seqs[i % seqs.length]}`).join(' ');
+	t.controller.ui({kind: 'text-delta', text: `${body} `});
+	const frames = await framesWhile(t, () => pacedRows(t) === 40);
+	assert.ok(frames.length > 5, `${frames.length} frames`);
+	for (const f of frames) {
+		assert.doesNotMatch(f, /31;1m|\[0m|evil|8;;|32;4m|[\u001b\u009b]/, 'a sequence or its fragment was rendered');
+	}
+	assert.equal(pacedRows(t), 40);
+});
+
+test('leaving the running phase shows the whole paced tail and releases the clock', async () => {
+	const base = frameClock.size();
+	const t = setup({columns: 200, rows: 24});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	await t.settle(40);
+	assert.ok(pacedRows(t) < 40);
+	assert.ok(frameClock.size() > base, 'the pace subscriber is active');
+	t.controller.setState('idle');
+	await t.settle(40);
+	assert.equal(frameClock.size(), base);
+	assert.ok(pacedRows(t) === 40 || pacedRows(t) === 0, `${pacedRows(t)} words after the turn left running`);
+	t.unmount();
+	cleanup = [];
+	assert.equal(frameClock.size(), base);
+});
+
+test('Ctrl+O during paced streaming shows all text at once and still toggles the transcript', async () => {
+	const lines = Array.from({length: 5}, (_v, i) => `row ${i}`);
+	const t = setup({columns: 200, rows: 24}, {loadTranscript: async () => lines});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	await t.settle(40);
+	assert.ok(pacedRows(t) < 40);
+	t.press('\u000f');
+	await t.settle(80);
+	assert.match(plainFrame(t), /Transcript 5\/5/);
+	t.press('\u000f');
+	await t.settle(80);
+	assert.doesNotMatch(plainFrame(t), /Transcript/);
+	assert.equal(pacedRows(t), 40);
 });
 
 test('turn errors are printed and the chat stays usable', async () => {

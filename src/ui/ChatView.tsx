@@ -47,7 +47,8 @@ import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
-import {frameClock, heldRows, inkTone, liveRowCap} from '../kit.js';
+import {frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, reducedMotion} from '../kit.js';
+import {newStreamPace, streamPaceStep} from './stream-pace.js';
 import {SHELL_LIMITS, type ShellRunner} from '../contract/shell-context.js';
 import {sendWithTime} from '../send-time.js';
 import {isShellLine, SHELL_NOTICES, shellCommandOf} from './shell-mode.js';
@@ -255,6 +256,8 @@ export function ChatView(props: ChatViewProps) {
 	const render = useCallback(() => setTick(n => n + 1), []);
 	const lastWidthRef = useRef(0);
 	const frameReqRef = useRef<(() => void) | undefined>(undefined);
+	const paceRef = useRef(newStreamPace());
+	const paceSubRef = useRef<(() => void) | undefined>(undefined);
 	const zoneRef = useRef(0);
 	const menuHeldRef = useRef(0);
 	const keyHintRef = useRef<string | undefined>(undefined);
@@ -264,15 +267,51 @@ export function ChatView(props: ChatViewProps) {
 	const shell = useShellRun({runShell: props.runShell, print, scrub, columns: () => lastWidthRef.current || 80});
 	const {peekContext, consumeContext, start: startShell, stop: stopShell, active: shellActive} = shell;
 
+	const stopPace = useCallback(() => {
+		paceSubRef.current?.();
+		paceSubRef.current = undefined;
+	}, []);
+	const onPaceTick = useCallback(() => {
+		const sp = paceRef.current;
+		const raw = tRef.current.liveRaw;
+		const before = sp.pace.shown;
+		if (streamPaceStep(sp, raw, clock.now()) !== before) render();
+		if (!pacePending(sp.pace, raw.length)) stopPace();
+	}, [clock, render, stopPace]);
+	const flushPace = useCallback(() => {
+		const sp = paceRef.current;
+		stopPace();
+		if (!pacePending(sp.pace, tRef.current.liveRaw.length)) return;
+		paceFlush(sp.pace, tRef.current.liveRaw.length);
+		render();
+	}, [render, stopPace]);
+
 	const setT = useCallback(
 		(next: TranscriptState) => {
 			const prevRaw = tRef.current.liveRaw;
 			tRef.current = next;
+			const raw = next.liveRaw;
+			let paced = false;
+			if (raw === '') {
+				stopPace();
+				paceRef.current = newStreamPace();
+			} else if (reducedMotion() || next.phase !== 'running' || (raw.length <= prevRaw.length && raw !== prevRaw)) {
+				stopPace();
+				paceFlush(paceRef.current.pace, raw.length);
+			} else if (raw !== prevRaw) {
+				if (prevRaw === '') paceRef.current = newStreamPace();
+				const now = clock.now();
+				paceArrive(paceRef.current.pace, raw.length, now);
+				if (prevRaw === '') streamPaceStep(paceRef.current, raw, now);
+				else paced = true;
+				paceSubRef.current ??= frameClock.subscribe(onPaceTick);
+			}
 			const cur = planStore.get();
 			const running = next.phase !== 'idle';
 			if (cur.items !== next.plan || cur.running !== running || cur.stale !== next.planStale) {
 				planStore.set({...cur, items: next.plan, running, stale: next.planStale, ...(next.plan.length === 0 && {expanded: false})});
 			}
+			if (paced) return;
 			const streaming = next.liveRaw !== prevRaw && next.liveRaw !== '' && prevRaw !== '';
 			if (!streaming) {
 				frameReqRef.current?.();
@@ -285,9 +324,15 @@ export function ChatView(props: ChatViewProps) {
 				render();
 			});
 		},
-		[render, planStore],
+		[render, planStore, clock, onPaceTick, stopPace],
 	);
-	useEffect(() => () => frameReqRef.current?.(), []);
+	useEffect(
+		() => () => {
+			frameReqRef.current?.();
+			paceSubRef.current?.();
+		},
+		[],
+	);
 	const undoRef = useRef<EditorState[]>([]);
 	const edit = useCallback(
 		(...actions: EditorAction[]) => {
@@ -1079,6 +1124,7 @@ export function ChatView(props: ChatViewProps) {
 	useInput((input: string, key: Key) => {
 		if (closedRef.current) return;
 		props.intro?.finish();
+		flushPace();
 		if (host?.isHostKey(input, key)) return;
 		const prompt = currentPrompt();
 		if (prompt) return promptKey(prompt, input, key);
@@ -1202,6 +1248,7 @@ export function ChatView(props: ChatViewProps) {
 	usePaste((text: string) => {
 		if (closedRef.current) return;
 		props.intro?.finish();
+		flushPace();
 		if (host?.isHostKey(text)) return;
 		const prompt = currentPrompt();
 		if (prompt) return promptPaste(prompt, text);
@@ -1370,7 +1417,7 @@ export function ChatView(props: ChatViewProps) {
 	const shellMode = isShellLine(ed.text);
 	const vimNormal = props.inputMode?.() === 'vim' && vimRef.current.mode === 'normal';
 	const toolCount = tools.length + (t.fold.length > 0 ? 1 : 0);
-	const rawTail = liveTail(t.liveRaw, scrub, LIVE.maxTailRows, columns);
+	const rawTail = liveTail(t.liveRaw.slice(0, paceRef.current.pace.shown), scrub, LIVE.maxTailRows, columns);
 	if (t.phase === 'idle' && t.liveRaw === '' && toolCount === 0) zoneRef.current = 0;
 	const zone = activityZone(zoneRef.current, rawTail.length, toolLayout(toolCount, LIVE.maxTools + 1).rows);
 	zoneRef.current = zone.held;

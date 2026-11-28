@@ -6,6 +6,28 @@ import type {ChatMode, PermissionDecision, PermissionRequest, QuestionRequest, T
 
 const CONTROL_ONLY = new RegExp(String.fromCharCode(27) + '\\[[0-9;?]*[A-Za-z]', 'g');
 
+// A streamed answer with wide glyphs, a table, a list and a fenced block.
+export const ANSWER = [
+	'# Заголовок ответа 🎉',
+	'',
+	'Текст на русском языке с **жирным** и `кодом`, а также 日本語のテキストと emoji 😀👍🏽 и\ttab.',
+	'',
+	'| Имя | Описание | 説明 | Значение |',
+	'|---|---|---|---|',
+	'| alpha | очень длинное описание колонки которое не помещается | 日本語日本語日本語日本語 | 😀😀😀😀😀😀 |',
+	'| beta | short | x | y |',
+	'',
+	'- пункт один 😀',
+	'- пункт два с длинным текстом, который переносится на следующую строку терминала',
+	'',
+	'```ts',
+	'const s = "日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語😀😀😀😀";\t// tab',
+	'const longer = "a very long line of code that for sure exceeds the narrow terminal width we test";',
+	'```',
+	'',
+	'Конец.',
+].join('\n');
+
 export const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export function mountHarness(element: ReactElement, size = {columns: 80, rows: 24}) {

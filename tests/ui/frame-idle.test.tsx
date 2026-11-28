@@ -61,6 +61,34 @@ test('a non-streaming update renders at once and drops the pending frame request
 	assert.equal(frameClock.size(), 0);
 });
 
+const BACKLOG = `${Array.from({length: 30}, (_, i) => `word${i}`).join(' ')} `;
+
+async function runningWithBacklog() {
+	const t = mountChat();
+	t.controller.setState('running');
+	await t.h.settle(60);
+	const idle = frameClock.size();
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	t.controller.ui({kind: 'text-delta', text: BACKLOG});
+	await t.h.settle(30);
+	return {...t, idle};
+}
+
+test('the frame clock drops the pace subscriber after a backlog drains', async () => {
+	const t = await runningWithBacklog();
+	assert.equal(frameClock.size(), t.idle + 1);
+	await t.h.until(() => frameClock.size() === t.idle, 2000);
+	assert.equal(frameClock.size(), t.idle);
+});
+
+test('a key press flushes the paced backlog and drops the pace subscriber', async () => {
+	const t = await runningWithBacklog();
+	assert.equal(frameClock.size(), t.idle + 1);
+	t.h.press('x');
+	await t.h.settle(40);
+	assert.equal(frameClock.size(), t.idle);
+});
+
 test('ShellActivity without calls starts no timer', async () => {
 	const watch = {get: () => ({calls: []}), subscribe: () => () => {}};
 	const h = mountHarness(createElement(ShellActivity, {watch: watch as never}));

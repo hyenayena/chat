@@ -67,6 +67,7 @@ for (const size of SIZES) {
 		for (let i = 0; i < 3; i++) c.ui({kind: 'text-delta', text: `line ${i}\n`});
 		const small = await mark();
 		for (let i = 3; i < 12; i++) c.ui({kind: 'text-delta', text: `line ${i}\n`});
+		await h.settle(950);
 		const stepped = await mark();
 		assert.ok(stepped.height >= small.height);
 

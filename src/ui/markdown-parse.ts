@@ -34,9 +34,9 @@ function indentOf(line: string): number {
 	return n;
 }
 
-type Fence = {marker: string; lang: string; indent: number};
+export type Fence = {marker: string; lang: string; indent: number};
 
-function fenceOpen(line: string): Fence | undefined {
+export function fenceOpen(line: string): Fence | undefined {
 	if (line.length > MAX_FENCE_LINE) return undefined;
 	const indent = indentOf(line);
 	const rest = line.trimStart();
@@ -51,7 +51,7 @@ function fenceOpen(line: string): Fence | undefined {
 	return {marker: ch.repeat(n), lang: lang.slice(0, 40), indent};
 }
 
-function fenceCloses(line: string, open: Fence): boolean {
+export function fenceCloses(line: string, open: Fence): boolean {
 	if (line.length > MAX_FENCE_LINE) return false;
 	const rest = line.trim();
 	const ch = open.marker[0]!;

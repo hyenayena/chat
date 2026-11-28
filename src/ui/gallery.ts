@@ -322,3 +322,51 @@ export const layoutGallerySection: GallerySection = {
 		};
 	},
 };
+
+const paceSample = [
+	'## Parser fix',
+	'',
+	'The parser splits on a bare newline, so a file saved on **Windows** keeps a `\\r` on every row.',
+	'',
+	'| File | Rows |',
+	'|---|---|',
+	'| a.txt | 12 |',
+	'',
+	'```ts',
+	'const rows = text.split(/\\r?\\n/);',
+	'```',
+	'',
+	'See [the notes](https://example.com/notes) for the details.',
+].join('\n');
+
+const PACE_BURSTS = [0.3, 0.7, 1] as const;
+const PACE_FRAMES = 36;
+
+export const streamGallerySection: GallerySection = {
+	name: 'stream',
+	title: 'Streaming pace',
+	description: 'A Markdown answer arriving in bursts: one row per frame with the clock, the unshown backlog and the last row of the paced tail',
+	load: async () => {
+		const [kit, pace, present] = await Promise.all([import('../kit.js'), import('./stream-pace.js'), import('./present.js')]);
+		return ({width, depth}) => {
+			const sp = pace.newStreamPace();
+			const frameMs = 150;
+			const rows: string[] = [paintTone('t(ms)  backlog  last row of the tail', 'muted', depth)];
+			let length = 0;
+			for (let frame = 0; frame < PACE_FRAMES; frame++) {
+				const now = frame * frameMs;
+				const share = frame % 6 === 0 ? PACE_BURSTS[frame / 6] : undefined;
+				if (share !== undefined) {
+					length = Math.ceil(paceSample.length * share);
+					kit.paceArrive(sp.pace, length, now);
+				}
+				const raw = paceSample.slice(0, length);
+				const shown = pace.streamPaceStep(sp, raw, now);
+				const last = present.liveTail(raw.slice(0, shown), scrub, 6, Math.max(20, width)).at(-1) ?? '';
+				const head = `${String(now).padStart(5)}  ${String(length - shown).padStart(7)}  `;
+				rows.push(sliceStyledCells(`${head}${last}`, 0, Math.max(0, width - 1)));
+			}
+			return rows;
+		};
+	},
+};
