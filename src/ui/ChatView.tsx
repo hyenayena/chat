@@ -16,6 +16,7 @@ import {agentViewLines} from './agent-view.js';
 import {focusAgent, hiddenBoxOf, hideBoxes, initialAgents, reconcileAgents, reduceAgents, seedFromTasks} from './agents.js';
 import {isProfileBox, isProfileId, pendingPersonas} from '../contract/profile-calls.js';
 import {ChatHeader} from './ChatHeader.js';
+import {createHeaderEase, type HeaderEase} from './header-ease.js';
 import {tidyBlock} from './print-block.js';
 import {createStore} from './store.js';
 import {PLAN, planViewerRows, type PlanView} from './plan-widget.js';
@@ -223,6 +224,9 @@ export function ChatView(props: ChatViewProps) {
 	const pressStore = useRef<PressFlash | undefined>(undefined);
 	pressStore.current ??= createPressFlash();
 	const pressRef = pressStore as {current: PressFlash};
+	const easeStore = useRef<HeaderEase | undefined>(undefined);
+	easeStore.current ??= createHeaderEase();
+	const ease = easeStore.current;
 	const sendingRef = useRef<{text: string; steer: boolean}[]>([]);
 	const dropSending = useCallback((text: string): void => {
 		const at = sendingRef.current.findIndex(e => e.text === text);
@@ -262,6 +266,8 @@ export function ChatView(props: ChatViewProps) {
 		agents.set(revealAgent(next, {...lookFor(columns, rows), maxRows: panelMax}));
 	};
 	const header = headerLayout(planState, agentsState, lookFor(columns, rows));
+	const headerCeiling = useSyncExternalStore(ease.subscribe, ease.ceiling);
+	const headerRows = Math.max(header.height, headerCeiling);
 	const [, setTick] = useState(0);
 	const render = useCallback(() => setTick(n => n + 1), []);
 	const trackSend = useCallback(
@@ -832,7 +838,7 @@ export function ChatView(props: ChatViewProps) {
 	};
 
 	const promptKey = (p: PromptEntry, input: string, key: Key) => {
-		const res = promptEntryKey(p, input, key, {budget: promptBudget(rows, header.height), columns, reveal, armMs, now: Date.now()});
+		const res = promptEntryKey(p, input, key, {budget: promptBudget(rows, headerRows), columns, reveal, armMs, now: Date.now()});
 		if (res.decision) answer(p, res.decision, res.stopTurn);
 		setT(setNotice(tRef.current, res.notice));
 	};
@@ -937,7 +943,7 @@ export function ChatView(props: ChatViewProps) {
 		else render();
 	};
 
-	const viewerRows = () => viewerHeight(rows, header.height);
+	const viewerRows = () => viewerHeight(rows, headerRows);
 
 	const openViewer = () => {
 		viewerRef.current = {lines: ['Loading the transcript…'], top: -1};
@@ -1051,7 +1057,8 @@ export function ChatView(props: ChatViewProps) {
 		const shown = shownRef.current;
 		const current = headerOf(shown.columns, shown.rows);
 		const layout = current.panel;
-		const planRows = current.planHeight;
+		const planShown = ease.plan.shown();
+		const panelShown = ease.panel.shown();
 		if (raw.kind === 'wheel') {
 			const scroll = Math.min(layout.maxScroll, Math.max(0, layout.scroll + (raw.wheel === 'up' ? -1 : 1)));
 			agents.set({...agents.get(), scroll});
@@ -1060,13 +1067,20 @@ export function ChatView(props: ChatViewProps) {
 		}
 		if (raw.kind !== 'press' || raw.button !== 'left') return true;
 		if (controller.pendingPermissions.length > 0 || searchRef.current || pendingModeRef.current) return true;
-		if (raw.y < planRows) {
+		if (raw.y < planShown) {
+			if (ease.moving()) {
+				ease.finish();
+				render();
+				return true;
+			}
 			pressRef.current.flash('plan');
 			planStore.set({...planStore.get(), expanded: !planStore.get().expanded});
 			render();
 			return true;
 		}
-		const id = layout.hit(raw.x, raw.y - planRows);
+		if (raw.y - planShown >= panelShown) return true;
+		const id = layout.hit(raw.x, raw.y - planShown);
+		ease.finish();
 		if (id === undefined) return true;
 		pressRef.current.flash(`agent:${id}`);
 		if (agents.get().open === id) focusBox({selected: id});
@@ -1096,6 +1110,7 @@ export function ChatView(props: ChatViewProps) {
 	const onMouse = (raw: unknown): boolean => {
 		if (!validEvent(raw) || closedRef.current) return false;
 		if (raw.region === 'header') return onHeaderMouse(raw);
+		if (raw.kind === 'press' && raw.button === 'left') ease.finish();
 		const shown = shownRef.current;
 		if (raw.kind === 'wheel') {
 			const height = viewerHeight(shown.rows, shown.panelHeight);
@@ -1127,9 +1142,9 @@ export function ChatView(props: ChatViewProps) {
 	useEffect(() => {
 		const setHeader = headerHost(host);
 		if (!setHeader) return;
-		setHeader(createElement(ChatHeader, {plan: planStore, agents, press: pressRef.current, ...(host !== undefined && {host}), scrub}));
+		setHeader(createElement(ChatHeader, {plan: planStore, agents, press: pressRef.current, ease, ...(host !== undefined && {host}), scrub}));
 		return () => setHeader(null);
-	}, [host, agents, planStore, scrub, pressRef]);
+	}, [host, agents, planStore, scrub, pressRef, ease]);
 
 	const runVimEffect = (effect: VimEffect) => {
 		switch (effect.kind) {
@@ -1165,6 +1180,7 @@ export function ChatView(props: ChatViewProps) {
 	useInput((input: string, key: Key) => {
 		if (closedRef.current) return;
 		props.intro?.finish();
+		ease.finish();
 		flushPace();
 		if (host?.isHostKey(input, key)) return;
 		const prompt = currentPrompt();
@@ -1289,6 +1305,7 @@ export function ChatView(props: ChatViewProps) {
 	usePaste((text: string) => {
 		if (closedRef.current) return;
 		props.intro?.finish();
+		ease.finish();
 		flushPace();
 		if (host?.isHostKey(text)) return;
 		const prompt = currentPrompt();
@@ -1304,13 +1321,13 @@ export function ChatView(props: ChatViewProps) {
 	useEffect(() => {
 		const p = promptRef.current;
 		if (!p) return;
-		rearmEntry(p, layoutPrompt(promptBudget(rows, header.height), columns).tier, Date.now(), armMs);
+		rearmEntry(p, layoutPrompt(promptBudget(rows, headerRows), columns).tier, Date.now(), armMs);
 	});
 
 	useEffect(() => {
 		if (!promptBoxRef.current) return;
 		const measured = measureElement(promptBoxRef.current).height;
-		const held = Math.min(Math.max(0, promptBudget(rows, header.height) - 1), Math.max(promptHeldRef.current, measured));
+		const held = Math.min(Math.max(0, promptBudget(rows, headerRows) - 1), Math.max(promptHeldRef.current, measured));
 		if (held !== promptHeldRef.current) {
 			promptHeldRef.current = held;
 			render();
@@ -1356,12 +1373,12 @@ export function ChatView(props: ChatViewProps) {
 			scrub={scrub}
 		/>
 	);
-	shownRef.current = {columns, rows, inputRows: 0, vimNormal: false, statusBar: true, waiting: false, belowInput: 0, hintRows: 0, panelHeight: header.height, topRules: 0, typing: [] as TypingCell[]};
+	shownRef.current = {columns, rows, inputRows: 0, vimNormal: false, statusBar: true, waiting: false, belowInput: 0, hintRows: 0, panelHeight: headerRows, topRules: 0, typing: [] as TypingCell[]};
 	const headerSlot = headerHost(host) !== undefined;
-	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} agents={agents} press={pressRef.current} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
+	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} agents={agents} press={pressRef.current} ease={ease} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
 
 	if (prompt) {
-		const layout = layoutPrompt(promptBudget(rows, header.height), columns);
+		const layout = layoutPrompt(promptBudget(rows, headerRows), columns);
 		const total = batchRef.current + controller.pendingPermissions.length;
 		const position = batchRef.current + 1;
 		return (
@@ -1469,7 +1486,7 @@ export function ChatView(props: ChatViewProps) {
 	menuHeldRef.current = menuActive ? heldRows(menuHeldRef.current, menuMatches) : 0;
 	const live = liveLayout({
 		rows,
-		headerHeight: header.height,
+		headerHeight: headerRows,
 		inputNeeded: Math.min(LIVE.maxInputRows, inputRowsNeeded(ed.text, columns)),
 		hint: 1,
 		menu: menuHeldRef.current,
@@ -1479,7 +1496,7 @@ export function ChatView(props: ChatViewProps) {
 		tail: zone.tail,
 		typing: typing ? 1 : 0,
 	});
-	const introMax = Math.max(0, liveRowCap(rows) - header.height - live.input - live.rules - live.hint - 1);
+	const introMax = Math.max(0, liveRowCap(rows) - headerRows - live.input - live.rules - live.hint - 1);
 	const inputRows = live.input;
 	const menuRows = live.menu;
 	const ruleRows = live.rules;

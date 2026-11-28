@@ -79,13 +79,14 @@ test('a click on the widget toggles it; an agent click below it still hits the r
 	t.controller.ui({kind: 'plan', items: many});
 	t.controller.ui({kind: 'tool-use', toolUseId: 'a1', name: 'Agent', input: {subagent_type: 'Explore', prompt: 'Prompt of Explore'}});
 	await t.settle();
+	await mountHeader(f.headers);
 	assert.equal(f.press(2, 0), true);
-	await t.settle();
+	await t.settle(300);
 	const open = await mountHeader(f.headers);
 	assert.match(frame(open), /Step 1\b/);
 	assert.match(frame(open), /\+\d+ more/);
 	assert.equal(f.press(2, 0), true);
-	await t.settle();
+	await t.settle(300);
 	const closed = await mountHeader(f.headers);
 	assert.doesNotMatch(frame(closed), /Step 1\b/);
 	// summary mode: three plan rows, so the first box row sits at y = 3

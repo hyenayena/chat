@@ -123,7 +123,7 @@ test('every chat section stays within width - 1 at 50, 100 and 160 columns and h
 	const sections = [chatGallerySection, diffGallerySection, toolsGallerySection, statusGallerySection, planGallerySection, markdownGallerySection, layoutGallerySection, motionGallerySection];
 	for (const section of sections) {
 		const render = await section.load();
-		const tall = section.name === 'plan' || section.name === 'layout' ? [12, 24, 40] : [24];
+		const tall = section.name === 'plan' || section.name === 'layout' ? [12, 24, 40, 50] : [24];
 		for (const width of [50, 100, 160]) {
 			for (const rows of tall) {
 				const out = withColorDepth('none', () => render({width, rows, depth: 'none', ascii: false})).map(stripStyles);
@@ -137,13 +137,17 @@ test('every chat section stays within width - 1 at 50, 100 and 160 columns and h
 	}
 });
 
-test('the layout section fills the frame to the rows it is given', async () => {
+test('the layout section starts with a frame of the rows it is given and then shows the easing', async () => {
 	const render = await layoutGallerySection.load();
 	for (const width of [50, 100, 160]) {
-		for (const rows of [6, 12, 24, 40]) {
+		for (const rows of [6, 12, 24, 40, 50]) {
 			const out = withColorDepth('none', () => render({width, rows, depth: 'none', ascii: false})).map(stripStyles);
-			assert.equal(out.length, rows, `${width}x${rows}`);
-			assert.ok(out.some(r => r.includes('transcript')) || rows <= 12, `${width}x${rows}`);
+			assert.ok(out.length >= rows, `${width}x${rows}`);
+			const frame = out.slice(0, rows);
+			assert.ok(frame.some(r => r.includes('transcript')) || rows <= 12, `${width}x${rows}`);
+			const text = out.slice(rows).join('\n');
+			for (const title of ['plan expand, one frame per 50 ms tick', 'plan collapse', 'agent box added']) assert.ok(text.includes(title), `${width}x${rows}: ${title}`);
+			if (rows >= 24) assert.match(text, /t=50ms · header \d+ rows · live \d+ of cap \d+/);
 		}
 	}
 	assert.equal(registerGallerySection(layoutGallerySection), true);

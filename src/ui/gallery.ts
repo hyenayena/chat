@@ -1,4 +1,4 @@
-import {COLUMN_BREAKPOINTS, createTween, columnTier, fixedRowBudget, paintTone, ROW_BREAKPOINTS, rowTier, SIDE_BY_SIDE_MIN_WIDTH, sliceStyledCells, spinnerFrame, styledCells, type ColumnTier, type GallerySection} from '../kit.js';
+import {COLUMN_BREAKPOINTS, FRAME_MS, createTween, columnTier, easedSizeSteps, fixedRowBudget, liveRowCap, paintTone, ROW_BREAKPOINTS, rowTier, SIDE_BY_SIDE_MIN_WIDTH, sliceStyledCells, spinnerFrame, styledCells, type ColumnTier, type GallerySection} from '../kit.js';
 import {PLAN} from './plan-widget.js';
 
 const scrub = (s: string): string => s;
@@ -339,7 +339,34 @@ export const layoutGallerySection: GallerySection = {
 				bar.chatStatusRow({...status, mode: 'acceptEdits', panelShown: head.panel.height > 0}, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii}),
 			];
 			const filler = Array.from({length: Math.max(0, rows - frame.length)}, () => paintTone('· transcript ·', 'muted', depth));
-			return [...filler, ...frame].map(cut);
+			const one = agents.reduceAgents(agents.initialAgents(), spawn('a1', 'coder', 'Fix the parser'));
+			const collapsed = layout.headerLayout(layoutPlan, state, look);
+			const expanded = layout.headerLayout({...layoutPlan, expanded: true}, state, look);
+			const alone = layout.headerLayout(layoutPlan, one, look);
+			const pad = paintTone(ascii ? '.' : '·', 'muted', depth);
+			const textOf = (l: ReturnType<typeof layout.headerLayout>): [string[], string[]] => [l.planRows, l.panel.rows.map(r => r.map(c => c.text).join(''))];
+			const easing = (title: string, from: ReturnType<typeof layout.headerLayout>, to: ReturnType<typeof layout.headerLayout>): string[] => {
+				const planSteps = easedSizeSteps(from.planHeight, to.planHeight);
+				const panelSteps = easedSizeSteps(from.panel.height, to.panel.height);
+				const [planRows, panelRows] = textOf(to);
+				const held = Math.max(from.height, to.height);
+				const heldLive = layout.liveLayout({rows, headerHeight: held, inputNeeded: 1, hint: 1, menu: 0, queued: 0, tools: tools.length, tail: streamed.length});
+				const fit = (content: string[], n: number): string[] => Array.from({length: n}, (_, i) => content[i] ?? pad);
+				const out = [paintTone(title, 'muted', depth)];
+				for (let i = 0; i < Math.max(planSteps.length, panelSteps.length); i++) {
+					const plan = planSteps[i] ?? planSteps.at(-1) ?? to.planHeight;
+					const panel = panelSteps[i] ?? panelSteps.at(-1) ?? to.panel.height;
+					out.push(paintTone(`t=${(i + 1) * FRAME_MS}ms ${ascii ? '-' : '·'} header ${plan + panel} rows ${ascii ? '-' : '·'} live ${held + heldLive.used} of cap ${liveRowCap(rows)}`, 'muted', depth));
+					out.push(...fit(planRows, plan), ...fit(panelRows, panel));
+				}
+				return out;
+			};
+			const blocks = [
+				...easing('plan expand, one frame per 50 ms tick', collapsed, expanded),
+				...easing('plan collapse', expanded, collapsed),
+				...easing('agent box added', alone, collapsed),
+			];
+			return [...filler, ...frame, ...blocks].map(cut);
 		};
 	},
 };

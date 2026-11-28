@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {afterEach, test} from 'node:test';
+import {afterEach, beforeEach, test} from 'node:test';
 import React, {createElement, isValidElement, type ReactElement} from 'react';
 import {makeScrub} from '../../src/contract/scrub.js';
 import {ChatView, clearSentHistory, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {setMotionPref} from '../../src/kit.js';
 import {fakeController, mountHarness, toolReq, type FakeController} from './testkit.js';
 
 void React;
@@ -15,7 +16,9 @@ const RIGHT = `${ESC}[C`;
 const LEFT = `${ESC}[D`;
 
 let cleanup: Array<() => void> = [];
+beforeEach(() => setMotionPref(true));
 afterEach(() => {
+	setMotionPref(false);
 	for (const fn of cleanup) fn();
 	cleanup = [];
 	clearSentHistory();
@@ -239,6 +242,9 @@ test('the header wheel scrolls the panel away from an open box', async () => {
 	await t.settle();
 	for (let i = 0; i < 12; i++) spawn(t.controller, `a${i}`, `Worker${i}`);
 	await t.settle();
+	const first = mountHarness(f.headers.at(-1) as ReactElement, {columns: 50, rows: 30});
+	cleanup.push(() => first.unmount());
+	await first.settle();
 	assert.equal(f.send({kind: 'press', button: 'left', x: 3, y: 1, region: 'header'}), true);
 	await t.settle();
 	assert.match(t.lastFrame(), /Subagent Worker0 · read-only/);

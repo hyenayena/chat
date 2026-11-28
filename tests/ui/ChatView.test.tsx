@@ -968,7 +968,7 @@ test('the plan shows as a widget in the chat without a header slot and goes when
 			{id: '3', content: 'Docs', status: 'pending'},
 		],
 	});
-	await t.settle();
+	await t.settle(300);
 	assert.match(plainFrame(t), /☰ Plan 1\/3/);
 	assert.match(plainFrame(t), /Coding/);
 	assert.match(plainFrame(t), /○ Docs/);

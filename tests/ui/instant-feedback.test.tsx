@@ -163,8 +163,8 @@ test('a click on the plan header flashes its first row inverse and then lets go'
 	assert.equal(f.press(2, 0), true);
 	await header.settle(20);
 	assert.ok(header.lastFrame().includes(`${INVERSE}`), 'inverse right after the click');
-	assert.match(stripStyles(header.lastFrame().split('\n')[0]!), /Plan/);
-	await header.settle(150);
+	assert.match(stripStyles(header.lastFrame().split("\n")[0]!), /Plan/);
+	await header.settle(300);
 	assert.equal(header.lastFrame().includes(INVERSE), false, 'flash is over');
 	assert.equal(frameClock.size(), 0);
 });

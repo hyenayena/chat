@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {afterEach, test} from 'node:test';
+import {afterEach, beforeEach, test} from 'node:test';
 import React, {createElement} from 'react';
 import {checkProfile, makeScrub, type ChatProfile} from '../../src/public.js';
 import {ChatView, clearSentHistory} from '../../src/ui/ChatView.js';
+import {setMotionPref} from '../../src/kit.js';
 import {fakeController, mountHarness, type FakeController} from './testkit.js';
 
 void React;
@@ -24,7 +25,9 @@ const profile: ChatProfile = checkProfile({
 });
 
 let cleanup: Array<() => void> = [];
+beforeEach(() => setMotionPref(true));
 afterEach(() => {
+	setMotionPref(false);
 	for (const fn of cleanup) fn();
 	cleanup = [];
 	clearSentHistory();
