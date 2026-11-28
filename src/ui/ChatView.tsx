@@ -50,7 +50,7 @@ import {ChatStatusBar} from './ChatStatusBar.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
 import {createPressFlash, type PressFlash} from '../kit.js';
-import {frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, reducedMotion} from '../kit.js';
+import {createScrollEase, createWheelAccel, frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, reducedMotion, type ScrollEase} from '../kit.js';
 import {newStreamPace, streamPaceStep} from './stream-pace.js';
 import {SHELL_LIMITS, type ShellRunner} from '../contract/shell-context.js';
 import {sendWithTime} from '../send-time.js';
@@ -946,6 +946,7 @@ export function ChatView(props: ChatViewProps) {
 	const viewerRows = () => viewerHeight(rows, headerRows);
 
 	const openViewer = () => {
+		scroll.cancel();
 		viewerRef.current = {lines: ['Loading the transcript…'], top: -1};
 		render();
 		props.loadTranscript!().then(
@@ -967,53 +968,95 @@ export function ChatView(props: ChatViewProps) {
 		);
 	};
 
-	const scrollViewer = (width: number, height: number, step: (top: number, max: number) => number) => {
+	const scrollViewer = (width: number, height: number, step: (top: number, max: number) => number): boolean => {
 		const v = viewerRef.current!;
 		const total = viewerRowsOf(v, width).length;
 		const max = Math.max(0, total - height);
 		const top = v.top < 0 ? max : v.top;
-		viewerRef.current = {...v, top: Math.min(max, Math.max(0, step(top, max)))};
+		const next = Math.min(max, Math.max(0, step(top, max)));
+		viewerRef.current = {...v, top: next};
 		render();
+		return next !== top;
+	};
+
+	const scrollSpan = (): {top: number; max: number} | undefined => {
+		const height = viewerRows();
+		const open = agents.get().open;
+		if (open !== undefined) {
+			const box = agents.get().boxes.get(open);
+			if (!box) return undefined;
+			const max = Math.max(0, agentViewLines(box, scrub, reveal, Math.max(1, columns - 1)).length - height);
+			return {top: agentTopRef.current < 0 ? max : Math.min(agentTopRef.current, max), max};
+		}
+		const v = viewerRef.current;
+		if (!v) return undefined;
+		const max = Math.max(0, viewerRowsOf(v, columns).length - height);
+		return {top: v.top < 0 ? max : v.top, max};
+	};
+
+	const scrollNow = (step: (top: number, max: number) => number): boolean => {
+		const height = viewerRows();
+		if (agents.get().open !== undefined) return scrollAgent(columns, height, step);
+		return viewerRef.current ? scrollViewer(columns, height, step) : false;
+	};
+	const scrollNowRef = useRef(scrollNow);
+	scrollNowRef.current = scrollNow;
+	const scrollStore = useRef<ScrollEase | undefined>(undefined);
+	scrollStore.current ??= createScrollEase(rowsUp => scrollNowRef.current(top => top - rowsUp));
+	const scroll = scrollStore.current;
+	const wheelAccel = useRef(createWheelAccel()).current;
+	useEffect(() => () => scroll.cancel(), [scroll]);
+
+	const scrollKey = (input: string, key: Key, height: number): void => {
+		const up = key.upArrow || input === 'k';
+		const down = key.downArrow || input === 'j';
+		const pageUp = key.pageUp || input === 'b';
+		const pageDown = key.pageDown || input === ' ' || input === 'f';
+		const first = input === 'g' || key.home;
+		const last = input === 'G' || key.end;
+		if (up) scroll.by(1);
+		else if (down) scroll.by(-1);
+		else if (pageUp) scroll.by(height);
+		else if (pageDown) scroll.by(-height);
+		else if (first || last) {
+			const span = scrollSpan();
+			if (span) scroll.by(first ? span.top - scroll.remaining() : span.top - span.max - scroll.remaining());
+		} else scroll.finish();
 	};
 
 	const viewerKey = (input: string, key: Key) => {
 		if (key.escape || input === 'q' || (key.ctrl && input === 'o')) {
+			scroll.cancel();
 			viewerRef.current = undefined;
 			return render();
 		}
-		const height = viewerRows();
-		scrollViewer(columns, height, (top, max) => {
-			if (key.upArrow || input === 'k') return top - 1;
-			if (key.downArrow || input === 'j') return top + 1;
-			if (key.pageUp || input === 'b') return top - height;
-			if (key.pageDown || input === ' ' || input === 'f') return top + height;
-			if (input === 'g' || key.home) return 0;
-			if (input === 'G' || key.end) return max;
-			return top;
-		});
+		scrollKey(input, key, viewerRows());
 	};
 
 	const openAgent = (id: string | undefined) => {
+		scroll.cancel();
 		agentTopRef.current = -1;
 		focusBox({selected: id, open: id});
 		render();
 	};
 
-	const scrollAgent = (cols: number, height: number, step: (top: number, max: number) => number) => {
+	const scrollAgent = (cols: number, height: number, step: (top: number, max: number) => number): boolean => {
 		const box = agents.get().boxes.get(agents.get().open ?? '');
-		if (!box) return;
+		if (!box) return false;
 		const total = agentViewLines(box, scrub, reveal, Math.max(1, cols - 1)).length;
 		const max = Math.max(0, total - height);
 		const top = agentTopRef.current < 0 ? max : Math.min(agentTopRef.current, max);
 		const next = Math.min(max, Math.max(0, step(top, max)));
 		agentTopRef.current = next >= max ? -1 : next;
 		render();
+		return next !== top;
 	};
 
 	const openAgentKey = (input: string, key: Key) => {
 		const s = agents.get();
 		const hidden = s.boxes.get(s.open!)?.hidden === true;
 		if (key.escape) {
+			scroll.cancel();
 			focusBox(hidden ? {} : {selected: s.open});
 			return render();
 		}
@@ -1024,16 +1067,7 @@ export function ChatView(props: ChatViewProps) {
 			if (next !== undefined && next !== s.open) openAgent(next);
 			return;
 		}
-		const height = viewerRows();
-		scrollAgent(columns, height, (top, max) => {
-			if (key.upArrow || input === 'k') return top - 1;
-			if (key.downArrow || input === 'j') return top + 1;
-			if (key.pageUp || input === 'b') return top - height;
-			if (key.pageDown || input === ' ' || input === 'f') return top + height;
-			if (input === 'g' || key.home) return 0;
-			if (input === 'G' || key.end) return max;
-			return top;
-		});
+		scrollKey(input, key, viewerRows());
 	};
 
 	const selectAgentKey = (input: string, key: Key): boolean => {
@@ -1085,6 +1119,7 @@ export function ChatView(props: ChatViewProps) {
 		pressRef.current.flash(`agent:${id}`);
 		if (agents.get().open === id) focusBox({selected: id});
 		else {
+			scroll.cancel();
 			viewerRef.current = undefined;
 			agentTopRef.current = -1;
 			focusBox({selected: id, open: id});
@@ -1100,6 +1135,7 @@ export function ChatView(props: ChatViewProps) {
 		const cell = shown.typing.find(c => raw.x >= c.x0 && raw.x < c.x1);
 		const id = cell ? hiddenBoxOf(agents.get(), cell.agent) : undefined;
 		if (id === undefined) return false;
+		scroll.cancel();
 		viewerRef.current = undefined;
 		agentTopRef.current = -1;
 		focusBox({open: id});
@@ -1110,16 +1146,19 @@ export function ChatView(props: ChatViewProps) {
 	const onMouse = (raw: unknown): boolean => {
 		if (!validEvent(raw) || closedRef.current) return false;
 		if (raw.region === 'header') return onHeaderMouse(raw);
-		if (raw.kind === 'press' && raw.button === 'left') ease.finish();
+		if (raw.kind === 'press' && raw.button === 'left') {
+			ease.finish();
+			scroll.finish();
+		}
 		const shown = shownRef.current;
 		if (raw.kind === 'wheel') {
-			const height = viewerHeight(shown.rows, shown.panelHeight);
+			const sign = raw.wheel === 'up' ? 1 : -1;
 			if (agents.get().open !== undefined && controller.pendingPermissions.length === 0) {
-				scrollAgent(shown.columns, height, top => top + (raw.wheel === 'up' ? -1 : 1));
+				scroll.by(sign * wheelAccel.rows(sign, 'agent'));
 				return true;
 			}
 			if (!viewerRef.current) return false;
-			scrollViewer(shown.columns, height, top => top + (raw.wheel === 'up' ? -1 : 1));
+			scroll.by(sign * wheelAccel.rows(sign, 'viewer'));
 			return true;
 		}
 		if (raw.kind !== 'press' || raw.button !== 'left') return false;

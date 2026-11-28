@@ -1164,6 +1164,7 @@ test('vim mode: Esc to NORMAL, dw deletes a word, i types again, Enter sends', a
 });
 
 test('Ctrl+O shows the full transcript with scrolling; Esc closes it', async () => {
+	setMotionPref(true);
 	const lines = Array.from({length: 60}, (_v, i) => `row ${i}`);
 	const t = setup({columns: 80, rows: 24}, {loadTranscript: async () => lines});
 	await t.settle();
@@ -1182,6 +1183,7 @@ test('Ctrl+O shows the full transcript with scrolling; Esc closes it', async () 
 	await t.settle(60);
 	assert.doesNotMatch(t.lastFrame(), /Transcript/);
 	assert.equal(bar(t), 'idle');
+	setMotionPref(false);
 });
 
 function mouseFakeHost() {
