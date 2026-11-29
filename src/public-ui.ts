@@ -4,8 +4,8 @@ import {formatFileCard} from './ui/file-card.js';
 import {assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine} from './ui/present.js';
 import {listProjectFiles} from './files.js';
 
-export {createChatElement, createPickerElement, createPermissionElement, createShellElement, createWaitingElement} from './ui/mount.js';
-export type {ChatViewProps, ListPickerProps, PermissionElementProps, WaitingViewProps} from './ui/mount.js';
+export {createChatElement, createStartElement, createPickerElement, createPermissionElement, createShellElement, createWaitingElement} from './ui/mount.js';
+export type {ChatStartProps, ChatViewProps, ListPickerProps, PermissionElementProps, WaitingViewProps} from './ui/mount.js';
 export type {Scrub} from './ui/present.js';
 export type {ProfileLineView} from './ui/present.js';
 export type {BannerIntro} from './ui/banner-intro.js';

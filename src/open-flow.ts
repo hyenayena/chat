@@ -11,7 +11,9 @@ import type {ProfileStore} from './profile-bindings.js';
 import {createShellPanel} from './shell-panel.js';
 import {createShellRunner} from './shell-run.js';
 import {editInEditor} from './terminal.js';
-import type {ChatUiHelpers, ChatViewProps, ListPickerProps, WaitingViewProps} from './public-ui.js';
+import type {ChatStartProps, ChatUiHelpers, ChatViewProps, ListPickerProps} from './public-ui.js';
+import {createStartingController, createStartStore, type StartHandoff, type StartStore} from './chat-start.js';
+import {makeScrub} from './contract/scrub.js';
 
 export const NEEDS_MOUNT_MESSAGE = '"chat" needs an interface that can show views';
 export const UI_MISSING_MESSAGE = 'The chat interface dependencies (ink, react) are not installed in the yena host. Run "./yena install".';
@@ -21,7 +23,7 @@ export type ChatUi = ChatUiHelpers & {
 	createChatElement: (props: ChatViewProps) => UiElement;
 	createPickerElement: (props: ListPickerProps) => UiElement;
 	createShellElement: (feed: ShellFeed, host?: ViewHost) => UiElement;
-	createWaitingElement: (props: WaitingViewProps) => UiElement;
+	createStartElement: (props: ChatStartProps) => UiElement;
 };
 
 export type FlowRequest = OpenRequest & {send?: string; notice?: string};
@@ -86,35 +88,44 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const log = deps.log ?? noopLog;
 	const ui = await loadUiChecked(deps.loadUi ?? loadChatUi, log);
 	const {send, notice, ...openReq} = req;
-
-	const env: OpenEnv = {
-		print: text => ctx.print(text),
-		notice: text => ctx.print(ui.formatNotice(text, s => s)),
-		wait: async check => {
-			let freed = false;
-			await mount(control => {
-				deps.onMount?.(control.close);
-				return ui.createWaitingElement({
-					check,
-					pollMs: deps.waitPollMs ?? 1000,
-					onFree: () => {
-						freed = true;
-						control.close();
-					},
-					onCancel: control.close,
-					...(control.host && {host: control.host}),
-				});
-			});
-			return freed;
-		},
-		...(ctx.commandBridge && {commandBridge: ctx.commandBridge}),
-	};
-	const opened = await provider.open(openReq, env);
-	if (!opened) return;
-
-	const {session, scrub, reveal, projectDir, resume} = opened;
 	const {formatBanner, formatFileCard, assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine, listProjectFiles} = ui;
 	const startedAt = Date.now();
+	const profileStore = req.profile ? deps.profiles : undefined;
+	const projectDir0 = provider.projectDir();
+	const preScrub = makeScrub(t => provider.redact(t));
+	const freshGuess = req.fresh && !req.resume;
+
+	const readReplay = async (id: string) => {
+		const wide = profileStore ? await provider.history(id, {limit: Number.MAX_SAFE_INTEGER}).catch(() => []) : undefined;
+		const [all, saved] = await Promise.all([
+			wide ?? provider.history(id, {limit: HISTORY_MESSAGES, ...(req.historyUntil && {until: req.historyUntil})}).catch(() => []),
+			profileStore ? profileStore.lines(id).catch(() => []) : Promise.resolve([]),
+		]);
+		return {wide, all, saved};
+	};
+	const [hint, title, replay0] = await Promise.all([
+		openReq.model !== undefined ? Promise.resolve(openReq.model) : (provider.openingModel?.(openReq) ?? Promise.resolve(undefined)).catch(() => undefined),
+		req.resume ? provider.title(req.resume).catch(() => undefined) : Promise.resolve(undefined),
+		req.resume ? readReplay(req.resume) : Promise.resolve(undefined),
+	]);
+
+	let opened: OpenedChat | undefined;
+	let model = hint;
+	let projectDir = projectDir0;
+	let chatHost: ViewHost | undefined;
+	let out: ((text: string, options?: PrintOptions) => void) | undefined;
+	let viewControl: MountControl | undefined;
+	let viewClosed = false;
+	let endWait: (() => void) | undefined;
+	let intro: ReturnType<ChatUi['createBannerIntro']> | undefined;
+	const closeView = (): void => {
+		viewClosed = true;
+		endWait?.();
+		intro?.finish();
+		viewControl?.close();
+	};
+	const banner = (columns: number, pawStep?: number, glint?: number): string =>
+		formatBanner({build: deps.build, model: opened?.model ?? model, columns}, opened?.scrub ?? preScrub, pawStep === undefined ? undefined : {pawStep, ...(glint !== undefined && {glint})});
 
 	let projectFiles: readonly string[] = [];
 	let filesRequested = false;
@@ -131,14 +142,139 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 		return projectFiles;
 	};
 
-	let chatHost: ViewHost | undefined;
+	const printReplay = (print: NonNullable<typeof out>, scrub: (s: string) => string, replay: NonNullable<typeof replay0>): void => {
+		const {all, saved} = replay;
+		const profile = req.profile;
+		const earlier = all.slice(-HISTORY_MESSAGES);
+		let users = all.slice(0, all.length - earlier.length).filter(m => m.role === 'user').length;
+		const printLines = (): void => {
+			const columns = chatHost?.columns() ?? 0;
+			const width = columns > 1 ? columns - 1 : undefined;
+			for (const l of saved) {
+				if (l.n !== users) continue;
+				if ('kind' in l) {
+					if (l.kind === 'silence') print(formatNotice(NO_ANSWER_TEXT, scrub));
+					else print(formatDirection(l.text, scrub, width), {render: w => formatDirection(l.text, scrub, w)});
+					continue;
+				}
+				const agent = profile && Object.hasOwn(profile.agents, l.agent) ? profile.agents[l.agent] : undefined;
+				const view = {label: agent?.label ?? l.agent, tone: agent?.tone ?? ('teal' as const), text: l.text};
+				print(formatProfileLine(view, scrub, width), {render: w => formatProfileLine(view, scrub, w)});
+			}
+		};
+		printLines();
+		for (const m of earlier) {
+			if (m.role !== 'user' && profile?.mainText === 'direction') continue;
+			print(' ');
+			if (m.role === 'user') {
+				print(formatUserLine(m.text, scrub));
+				users++;
+				printLines();
+				continue;
+			}
+			const columns = chatHost?.columns() ?? 0;
+			const block = assistantPrint(m.text, scrub, {width: columns > 1 ? columns - 1 : undefined, copyLabel: true});
+			print(block.text, block.options);
+		}
+		if (earlier.length > 0) print(formatNotice('Resumed — earlier messages above.', scrub));
+	};
+
+	const store: StartStore = createStartStore({kind: 'starting'});
+	const env: OpenEnv = {
+		print: text => ctx.print(text),
+		notice: text => ctx.print(ui.formatNotice(text, s => s)),
+		wait: check =>
+			new Promise<boolean>(resolve => {
+				if (viewClosed) return resolve(false);
+				const finish = (freed: boolean): void => {
+					if (!endWait) return;
+					endWait = undefined;
+					if (!viewClosed) store.set({kind: 'starting'});
+					resolve(freed);
+				};
+				endWait = () => finish(false);
+				store.set({kind: 'waiting', wait: {check, pollMs: deps.waitPollMs ?? 1000, onFree: () => finish(true), onCancel: () => finish(false)}});
+			}),
+		...(ctx.commandBridge && {commandBridge: ctx.commandBridge}),
+	};
+
 	let shellPanel: ReturnType<typeof createShellPanel> | undefined;
 	let unregister: (() => void) | undefined;
 	let unwatchClosed: (() => void) | undefined;
 	let unwatchActivity: (() => void) | undefined;
 	let unwatchRecord: (() => void) | undefined;
-	let intro: ReturnType<ChatUi['createBannerIntro']> | undefined;
 	try {
+		const placeholder = createStartingController({mode: req.mode ?? 'default', ...(hint !== undefined && {model: hint}), ...(title !== undefined && {title})});
+		const mounted = mount(control => {
+			const base = control.print ?? ctx.print;
+			chatHost = control.host;
+			viewControl = control;
+			intro =
+				freshGuess &&
+				bannerAnimationOn({pref: deps.bannerAnimation?.() ?? true, depth: colorDepth(), tty: (deps.isTTY ?? defaultIsTTY)(), headless: ctx.headless === true, reduced: reducedMotion()}) &&
+				ui.bannerAnimates(Math.max(1, (control.host?.columns() || 80) - 1))
+					? ui.createBannerIntro({render: banner, columns: () => chatHost?.columns() || 80, print: base})
+					: undefined;
+			const live = intro;
+			out = live ? live.print : base;
+			deps.onMount?.(closeView);
+			return ui.createStartElement({
+				store,
+				skeleton: {
+					controller: placeholder,
+					print: out,
+					close: closeView,
+					...(live && {intro: live}),
+					...(control.host && {host: control.host}),
+					scrub: preScrub,
+					readBranch: () => readGitBranch(projectDir0),
+					projectDir: projectDir0,
+					...(req.profile && {profile: req.profile}),
+					...(hint !== undefined && {initialModel: hint}),
+					...(req.resume && !req.fork && {initialSessionId: req.resume}),
+					...(req.draft && {initialDraft: req.draft}),
+					files,
+					...(deps.inputMode && {inputMode: deps.inputMode}),
+					...(ctx.suspend && {
+						openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
+					}),
+				},
+			});
+		});
+		const ended = (): void => {
+			viewClosed = true;
+			endWait?.();
+		};
+		mounted.then(ended, ended);
+		let replayed = false;
+		if (out) {
+			const print = out;
+			if (replay0) {
+				printReplay(print, preScrub, replay0);
+				replayed = true;
+			} else if (freshGuess && !intro) print(banner(chatHost?.columns() || 80), {render: w => banner(w)});
+			if (req.profile?.banner) print(formatNotice(req.profile.banner, preScrub));
+			if (notice) print(formatNotice(notice, preScrub));
+		}
+		await Promise.race([mounted, Promise.resolve()]);
+
+		try {
+			opened = await provider.open(openReq, env);
+		} catch (err) {
+			closeView();
+			await mounted.catch(() => {});
+			log.error('chat start failed', {errClass: errClass(err)});
+			throw err;
+		}
+		if (!opened) {
+			closeView();
+			await mounted;
+			return;
+		}
+
+		const {session, scrub, reveal, resume} = opened;
+		projectDir = opened.projectDir;
+		model = opened.model;
 		const shell = opened.shell;
 		shellPanel = shell
 			? createShellPanel({
@@ -157,160 +293,111 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 		lifetime.signal.addEventListener('abort', () => session.close());
 
 		deps.onOpened?.(opened);
-		const store = req.profile ? deps.profiles : undefined;
-		const wide = store && resume ? await provider.history(resume, {limit: Number.MAX_SAFE_INTEGER}).catch(() => []) : undefined;
-		let sentCount = wide?.filter(m => m.role === 'user').length ?? 0;
+		const replay = resume ? (resume === req.resume ? replay0 : await readReplay(resume)) : undefined;
+		let sentCount = replay?.wide?.filter(m => m.role === 'user').length ?? 0;
 		let boundId: string | undefined;
 		const failed = (err: unknown): void => log.warn('profile record failed', {errClass: errClass(err)});
-		if (store && req.profile) {
+		if (profileStore && req.profile) {
 			const profile = req.profile;
 			unwatchRecord = session.subscribe(e => {
 				if (e.type === 'ui' && e.event.kind === 'session' && boundId !== e.event.sessionId) {
 					boundId = e.event.sessionId;
-					store.bind(boundId, {id: profile.id, owner: profile.owner, ...(profile.noun !== undefined && {noun: profile.noun}), args: profile.args ?? []}).catch(failed);
+					profileStore.bind(boundId, {id: profile.id, owner: profile.owner, ...(profile.noun !== undefined && {noun: profile.noun}), args: profile.args ?? []}).catch(failed);
 				} else if (e.type === 'sent') {
 					sentCount++;
 					const id = session.sessionId;
-					if (id) store.touch(id).catch(failed);
+					if (id) profileStore.touch(id).catch(failed);
 				}
 			});
 		}
 		unwatchActivity = watchChatActivity(session, {id: 'user', label: nounOf(req.profile)});
-		let printHistory: ((text: string, options?: PrintOptions) => void) | undefined;
-		const banner = (columns: number, pawStep?: number, glint?: number): string =>
-			formatBanner({build: deps.build, model: opened.model, columns}, scrub, pawStep === undefined ? undefined : {pawStep, ...(glint !== undefined && {glint})});
-		const fresh = !resume && !opened.reattached;
-		const mounted = mount(control => {
-			const base = control.print ?? ctx.print;
-			chatHost = control.host;
-			intro =
-				fresh &&
-				bannerAnimationOn({pref: deps.bannerAnimation?.() ?? true, depth: colorDepth(), tty: (deps.isTTY ?? defaultIsTTY)(), headless: ctx.headless === true, reduced: reducedMotion()}) &&
-				ui.bannerAnimates(Math.max(1, (control.host?.columns() || 80) - 1))
-					? ui.createBannerIntro({render: banner, columns: () => chatHost?.columns() || 80, print: base})
-					: undefined;
-			const live = intro;
-			const out = live ? live.print : base;
-			printHistory = out;
-			const closeView = (): void => {
-				live?.finish();
-				control.close();
-			};
-			deps.onMount?.(closeView);
-			// A provider that closes its session (a stop from another yena) ends the view too.
-			unwatchClosed = session.subscribe(e => {
-				if (e.type === 'state' && e.state === 'closed') closeView();
-			});
-			return ui.createChatElement({
-				controller: session,
-				print: out,
-				close: closeView,
-				...(live && {intro: live}),
-				...(control.host && {host: control.host}),
-				scrub,
-				reveal,
-				readBranch: () => readGitBranch(projectDir),
-				projectDir,
-				...(opened.pin && {pin: opened.pin}),
-				...(req.profile && {profile: req.profile}),
-				...(store && {
-					onProfileRecord: (record: Parameters<NonNullable<ChatViewProps['onProfileRecord']>>[0]) => {
-						const id = session.sessionId ?? boundId;
-						if (id) store.addRecord(id, {n: sentCount, ...record}).catch(failed);
-					},
-				}),
-				...(opened.model !== undefined && {initialModel: opened.model}),
-				...(opened.account !== undefined && {initialAccount: opened.account}),
-				...(resume && !req.fork && {initialSessionId: resume}),
-				...(req.draft && {initialDraft: req.draft}),
-				...(send && {initialSend: send}),
-				...(deps.onInbox && {onInbox: deps.onInbox}),
-				runShell: req => runShell({...req, signal: AbortSignal.any([req.signal, lifetime.signal])}),
-				files,
-				loadTranscript: async () => {
-					const id = session.sessionId;
-					if (!id) return [];
-					const detail = await provider.detail(id);
-					return detail.map(item => {
-						if (typeof item === 'string') return item;
-						if (item.kind === 'text') return {render: (width: number) => assistantRows(item.text, scrub, width, {full: true})};
-						return {render: (width: number) => formatFileCard(item, scrub, width, {full: true}).split('\n')};
-					});
-				},
-				...(deps.inputMode && {inputMode: deps.inputMode}),
-				...(ctx.suspend && {
-					openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
-				}),
-			});
+		// A provider that closes its session (a stop from another yena) ends the view too.
+		unwatchClosed = session.subscribe(e => {
+			if (e.type === 'state' && e.state === 'closed') closeView();
 		});
-		if (resume && printHistory) {
-			const print = printHistory;
-			const profile = req.profile;
-			const all = wide ?? (await provider.history(resume, {limit: HISTORY_MESSAGES, ...(req.historyUntil && {until: req.historyUntil})}).catch(() => []));
-			const earlier = all.slice(-HISTORY_MESSAGES);
-			const saved = store ? await store.lines(resume).catch(() => []) : [];
-			let users = all.slice(0, all.length - earlier.length).filter(m => m.role === 'user').length;
-			const printLines = (): void => {
-				const columns = chatHost?.columns() ?? 0;
-				const width = columns > 1 ? columns - 1 : undefined;
-				for (const l of saved) {
-					if (l.n !== users) continue;
-					if ('kind' in l) {
-						if (l.kind === 'silence') print(formatNotice(NO_ANSWER_TEXT, scrub));
-						else print(formatDirection(l.text, scrub, width), {render: w => formatDirection(l.text, scrub, w)});
-						continue;
-					}
-					const agent = profile && Object.hasOwn(profile.agents, l.agent) ? profile.agents[l.agent] : undefined;
-					const view = {label: agent?.label ?? l.agent, tone: agent?.tone ?? ('teal' as const), text: l.text};
-					print(formatProfileLine(view, scrub, width), {render: w => formatProfileLine(view, scrub, w)});
-				}
-			};
-			printLines();
-			for (const m of earlier) {
-				if (m.role !== 'user' && profile?.mainText === 'direction') continue;
-				print(' ');
-				if (m.role === 'user') {
-					print(formatUserLine(m.text, scrub));
-					users++;
-					printLines();
-					continue;
-				}
-				const columns = chatHost?.columns() ?? 0;
-				const block = assistantPrint(m.text, scrub, {width: columns > 1 ? columns - 1 : undefined, copyLabel: true});
-				print(block.text, block.options);
-			}
-			if (earlier.length > 0) print(formatNotice('Resumed — earlier messages above.', scrub));
-		}
-		if (fresh && !intro && printHistory) printHistory(banner(chatHost?.columns() || 80), {render: w => banner(w)});
-		if (req.profile?.banner && printHistory) printHistory(formatNotice(req.profile.banner, scrub));
-		if (notice && printHistory) printHistory(formatNotice(notice, scrub));
-		if (opened.reattached && printHistory) {
-			printHistory(formatNotice(`Reattached to a session working since ${clockTime(opened.reattached.startedAt)}`, scrub));
+
+		if (!viewClosed && out) {
+			const print = out;
+			if (replay && resume !== req.resume) {
+				printReplay(print, scrub, replay);
+				replayed = true;
+			} else if (!freshGuess && !replayed && !resume && !opened.reattached) print(banner(chatHost?.columns() || 80), {render: w => banner(w)});
+			if (opened.reattached) print(formatNotice(`Reattached to a session working since ${clockTime(opened.reattached.startedAt)}`, scrub));
+			const live = intro;
+			store.set({
+				kind: 'ready',
+				props: {
+					controller: session,
+					print,
+					close: closeView,
+					...(live && {intro: live}),
+					...(chatHost && {host: chatHost}),
+					scrub,
+					reveal,
+					readBranch: () => readGitBranch(projectDir),
+					projectDir,
+					...(opened.pin && {pin: opened.pin}),
+					...(req.profile && {profile: req.profile}),
+					...(profileStore && {
+						onProfileRecord: (record: Parameters<NonNullable<ChatViewProps['onProfileRecord']>>[0]) => {
+							const id = session.sessionId ?? boundId;
+							if (id) profileStore.addRecord(id, {n: sentCount, ...record}).catch(failed);
+						},
+					}),
+					...(opened.model !== undefined && {initialModel: opened.model}),
+					...(opened.account !== undefined && {initialAccount: opened.account}),
+					...(resume && !req.fork && {initialSessionId: resume}),
+					...(send && {initialSend: send}),
+					...(deps.onInbox && {onInbox: deps.onInbox}),
+					runShell: req => runShell({...req, signal: AbortSignal.any([req.signal, lifetime.signal])}),
+					files,
+					loadTranscript: async () => {
+						const id = session.sessionId;
+						if (!id) return [];
+						const detail = await provider.detail(id);
+						return detail.map(item => {
+							if (typeof item === 'string') return item;
+							if (item.kind === 'text') return {render: (width: number) => assistantRows(item.text, scrub, width, {full: true})};
+							return {render: (width: number) => formatFileCard(item, scrub, width, {full: true}).split('\n')};
+						});
+					},
+					...(deps.inputMode && {inputMode: deps.inputMode}),
+					...(ctx.suspend && {
+						openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
+					}),
+				},
+			});
+			const handoff: StartHandoff | undefined = store.get().handoff;
+			log.info('chat ready', {ms: Date.now() - startedAt, typed: (handoff?.text ?? '') !== '', queued: handoff?.queue.length ?? 0});
 		}
 		await mounted;
 	} finally {
 		intro?.dispose();
-		const sessionId = session.sessionId;
-		const model = session.model;
-		shellPanel?.dispose();
-		unwatchClosed?.();
-		unwatchActivity?.();
-		unwatchRecord?.();
-		try {
-			opened.close();
-		} finally {
-			unregister?.();
-			await opened.flush();
+		if (opened) {
+			const {session} = opened;
+			const sessionId = session.sessionId;
+			const sessionModel = session.model;
+			shellPanel?.dispose();
+			unwatchClosed?.();
+			unwatchActivity?.();
+			unwatchRecord?.();
+			try {
+				opened.close();
+			} finally {
+				unregister?.();
+				await opened.flush();
+			}
+			log.info('chat closed', {ms: Date.now() - startedAt, session8: sessionId?.slice(0, 8), model: sessionModel});
+			const left = opened.detachedWhileRunning();
+			const noun = nounOf(req.profile);
+			const scrub = opened.scrub;
+			ctx.print(
+				scrub(
+					sessionId
+						? `[${noun} ${left ? 'left running in the background' : 'closed'} · session ${sessionId.slice(0, 8)} · model ${sessionModel ?? 'unknown'}]`
+						: `[${noun} closed]`,
+				),
+			);
 		}
-		log.info('chat closed', {ms: Date.now() - startedAt, session8: sessionId?.slice(0, 8), model});
-		const left = opened.detachedWhileRunning();
-		const noun = nounOf(req.profile);
-		ctx.print(
-			scrub(
-				sessionId
-					? `[${noun} ${left ? 'left running in the background' : 'closed'} · session ${sessionId.slice(0, 8)} · model ${model ?? 'unknown'}]`
-					: `[${noun} closed]`,
-			),
-		);
 	}
 }

@@ -41,7 +41,8 @@ test('the view gets the controller, scrub, reveal, project dir, pin, model and a
 
 test('draft and send reach the view; the editor hand-off exists only with a terminal handoff', async () => {
 	const r = await flow({}, {draft: 'my draft', send: 'go'});
-	assert.equal(r.fu.chats[0]!.initialDraft, 'my draft');
+	assert.equal(r.fu.starts[0]!.skeleton.initialDraft, 'my draft');
+	assert.equal(r.fu.chats[0]!.initialDraft, undefined);
 	assert.equal(r.fu.chats[0]!.initialSend, 'go');
 	assert.equal(r.fu.chats[0]!.openEditor, undefined);
 	r.ctx.closeAll();
@@ -130,7 +131,7 @@ test('a profile without a banner prints nothing extra, and a plain chat has no p
 });
 
 test('a profile banner goes through the scrub and loses control bytes', async () => {
-	const r = await flow({opened: {scrub: makeScrub(s => s.replace('hunter2', '***'))}}, {profile: {...clanProfile, banner: 'hi hunter2\u001b[31m'} as never});
+	const r = await flow({redact: s => s.replace('hunter2', '***')}, {profile: {...clanProfile, banner: 'hi hunter2\u001b[31m'} as never});
 	const text = r.ctx.lines.at(-1)!;
 	assert.ok(!text.includes('hunter2'));
 	assert.ok(!text.includes('\u001b[31m'));
@@ -138,12 +139,14 @@ test('a profile banner goes through the scrub and loses control bytes', async ()
 	await r.done;
 });
 
-test('a reattached chat shows the notice and no banner or history', async () => {
+test('a reattached chat keeps the banner above the notice and shows no history', async () => {
 	let asked = 0;
 	const r = await flow({opened: {reattached: {startedAt: new Date(2026, 0, 1, 9, 5).getTime()}}, history: async () => (asked++, [])});
 	assert.match(r.ctx.lines.join('\n'), /Reattached to a session working since 09:05/);
 	assert.equal(asked, 0);
-	assert.equal(r.ctx.lines.length, 1);
+	assert.equal(r.ctx.lines.length, 2);
+	assert.match(r.ctx.lines[0]!, /yena/);
+	assert.match(r.ctx.lines[1]!, /Reattached/);
 	r.ctx.closeAll();
 	await r.done;
 });
@@ -171,13 +174,13 @@ test('a chat left running in the background says so; one without a session says 
 	assert.equal(b.ctx.lines.at(-1), '[chat closed]');
 });
 
-test('a mount that fails still closes and flushes the opened chat', async () => {
+test('a mount that fails before the open never opens the chat', async () => {
 	const f = makeProvider();
 	const fu = makeUi();
 	const ctx = makeCtx();
 	ctx.mount = () => Promise.reject(new Error('A view is already mounted'));
 	await assert.rejects(runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}}), /already mounted/);
-	assert.deepEqual(f.events, ['open', 'close', 'flush']);
+	assert.deepEqual(f.events, []);
 });
 
 test('the waiting view: cancelling opens no chat, being freed lets the provider go on', async () => {
@@ -193,9 +196,11 @@ test('the waiting view: cancelling opens no chat, being freed lets the provider 
 	const done = runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui, waitPollMs: 7, registerAbort: () => () => {}});
 	await tick();
 	assert.equal(fu.waits[0]!.pollMs, 7);
+	assert.equal(fu.starts[0]!.store.get().kind, 'waiting');
 	fu.waits[0]!.onCancel();
 	await done;
 	assert.equal(outcome, false);
+	assert.equal(fu.starts[0]!.store.get().kind, 'starting');
 	assert.equal(fu.chats.length, 0);
 
 	let freed: boolean | undefined;
@@ -228,8 +233,9 @@ test('the env prints notices through the chat formatting and passes the command 
 	const ctx = Object.assign(makeCtx(), {commandBridge: bridge});
 	await runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui});
 	assert.equal(seen!.commandBridge, bridge);
-	assert.match(ctx.lines[0]!, /hello notice/);
-	assert.equal(ctx.lines[1], 'plain');
+	const noticeAt = ctx.lines.findIndex(l => /hello notice/.test(l));
+	assert.ok(noticeAt >= 0);
+	assert.equal(ctx.lines[noticeAt + 1], 'plain');
 });
 
 test('without a mount the flow refuses at once; the opened chat is never created', async () => {
@@ -247,7 +253,7 @@ test('a missing ink or react maps to the host dependency error before the provid
 	await assert.rejects(loadUiChecked(async () => Promise.reject(new Error('syntax')), makeFakeLog()), /syntax/);
 });
 
-test('a provider that fails to open leaves no view and no closing line', async () => {
+test('a provider that fails to open closes the started view, rethrows and leaves no closing line', async () => {
 	const f = makeProvider({
 		open: async () => {
 			throw new Error('API_KEY_ONLY');
@@ -255,9 +261,14 @@ test('a provider that fails to open leaves no view and no closing line', async (
 	});
 	const fu = makeUi();
 	const ctx = makeCtx();
-	await assert.rejects(runChatView(f.provider, {origin: 'unattended', fresh: true}, ctx, {loadUi: async () => fu.ui}), /API_KEY_ONLY/);
+	const log = makeFakeLog();
+	await assert.rejects(runChatView(f.provider, {origin: 'unattended', fresh: true}, ctx, {loadUi: async () => fu.ui, log}), /API_KEY_ONLY/);
+	assert.equal(fu.starts.length, 1);
 	assert.equal(fu.chats.length, 0);
-	assert.equal(ctx.lines.length, 0);
+	assert.equal(ctx.mounts, 1);
+	assert.equal(ctx.lines.some(l => l.startsWith('[chat')), false);
+	assert.ok(log.records.some(x => x.msg === 'chat start failed'));
+	assert.deepEqual(f.events, []);
 });
 
 test('a session that closes itself (a remote stop) ends the view', async () => {
@@ -456,10 +467,9 @@ test('closing the view while the intro runs still prints the banner', async () =
 	assert.match(r.ctx.lines[0]!, /yena/);
 });
 
-test('no intro for a resumed chat, a reattached chat, no colour, pref off or no terminal', async () => {
+test('no intro for a resumed chat, no colour, pref off or no terminal', async () => {
 	const cases = [
 		await animated({}, {history: async () => []}, {fresh: false, resume: 'sess-1'}),
-		await animated({}, {opened: {reattached: {startedAt: Date.now()}}}),
 		await animated({depth: 'none'}),
 		await animated({pref: false}),
 		await animated({tty: false}),
@@ -480,4 +490,157 @@ test('the scrollback after the intro is the banner of a chat without animation',
 		r.ctx.closeAll();
 		await r.done;
 	}
+});
+
+test('the start skeleton is mounted before the open resolves, with the hint model and the provider project dir', async () => {
+	let release!: () => void;
+	const gate = new Promise<void>(r => (release = r));
+	const f = makeProvider({
+		projectDir: '/proj-x',
+		openingModel: async () => 'hint-model',
+		open: async req => {
+			await gate;
+			return makeProvider().provider.open(req, {} as never);
+		},
+	});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const done = runChatView(f.provider, {origin: 'user', fresh: true, draft: 'd'}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await tick();
+	const skeleton = fu.starts[0]!.skeleton;
+	assert.equal(skeleton.initialModel, 'hint-model');
+	assert.equal(skeleton.controller.model, 'hint-model');
+	assert.equal(skeleton.projectDir, '/proj-x');
+	assert.equal(skeleton.initialDraft, 'd');
+	assert.equal(skeleton.onInbox, undefined);
+	assert.equal(skeleton.loadTranscript, undefined);
+	assert.equal(skeleton.runShell, undefined);
+	assert.equal(fu.chats.length, 0);
+	assert.ok(ctx.lines.some(l => /yena/.test(l)), 'the banner is printed before the open');
+	release();
+	await tick();
+	assert.equal(fu.chats.length, 1);
+	ctx.closeAll();
+	await done;
+});
+
+test('a request model beats the provider hint', async () => {
+	const f = makeProvider({openingModel: async () => 'hint-model'});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const done = runChatView(f.provider, {origin: 'user', fresh: true, model: 'asked'}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await tick();
+	assert.equal(fu.starts[0]!.skeleton.initialModel, 'asked');
+	ctx.closeAll();
+	await done;
+});
+
+test('an explicit resume prints its history before the open; the same id is not printed again', async () => {
+	let release!: () => void;
+	const gate = new Promise<void>(r => (release = r));
+	let reads = 0;
+	const f = makeProvider({
+		history: async () => (reads++, [{role: 'user', text: 'old question'}]),
+		open: async req => {
+			await gate;
+			return makeProvider().provider.open(req, {} as never);
+		},
+	});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const done = runChatView(f.provider, {origin: 'user', fresh: false, resume: 'sess-1'}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await tick();
+	assert.match(ctx.lines.join('\n'), /old question/);
+	assert.equal(fu.chats.length, 0);
+	const before = ctx.lines.length;
+	release();
+	await tick();
+	assert.equal(reads, 1);
+	assert.equal(ctx.lines.length, before);
+	ctx.closeAll();
+	await done;
+});
+
+test('a history of another session than the requested one is printed after the open', async () => {
+	const f = makeProvider({
+		history: async id => (id === 'other' ? [{role: 'user', text: 'other question'}] : [{role: 'user', text: 'asked question'}]),
+		opened: {resume: 'other'},
+	});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const done = runChatView(f.provider, {origin: 'user', fresh: false, resume: 'asked'}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await tick();
+	const text = ctx.lines.join('\n');
+	assert.match(text, /asked question/);
+	assert.match(text, /other question/);
+	ctx.closeAll();
+	await done;
+});
+
+test('a continue without an id prints the history of the opened session after the open', async () => {
+	let release!: () => void;
+	const gate = new Promise<void>(r => (release = r));
+	const f = makeProvider({
+		history: async () => [{role: 'user', text: 'last question'}],
+		open: async req => {
+			await gate;
+			return makeProvider({opened: {resume: 'last'}}).provider.open(req, {} as never);
+		},
+	});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const done = runChatView(f.provider, {origin: 'user', fresh: false}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await tick();
+	assert.doesNotMatch(ctx.lines.join('\n'), /last question/);
+	release();
+	await tick();
+	assert.match(ctx.lines.join('\n'), /last question/);
+	ctx.closeAll();
+	await done;
+});
+
+test('a view closed while starting skips the ready chat and still closes and flushes after the open', async () => {
+	let release!: () => void;
+	const gate = new Promise<void>(r => (release = r));
+	const f = makeProvider({
+		open: async req => {
+			await gate;
+			return makeProvider().provider.open(req, {} as never);
+		},
+	});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const events: string[] = [];
+	const inner = f.provider.open;
+	f.provider.open = async (req, env) => {
+		const o = await inner(req, env);
+		events.push('open');
+		return o && {...o, close: () => events.push('close'), flush: async () => void events.push('flush')};
+	};
+	const done = runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await tick();
+	ctx.closeAll();
+	release();
+	await done;
+	assert.deepEqual(events, ['open', 'close', 'flush']);
+	assert.equal(fu.chats.length, 0);
+});
+
+test('env.wait after the view closed returns false', async () => {
+	let outcome: boolean | undefined;
+	const f = makeProvider({
+		open: async (_req, env) => {
+			await tick();
+			outcome = await env.wait(async () => ({free: true}));
+			return undefined;
+		},
+	});
+	const fu = makeUi();
+	const ctx = makeCtx();
+	const done = runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui, registerAbort: () => () => {}});
+	await new Promise<void>(r => setTimeout(r, 1));
+	ctx.closeAll();
+	await done;
+	assert.equal(outcome, false);
+	assert.equal(fu.waits.length, 0);
 });

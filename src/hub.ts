@@ -79,11 +79,11 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 					onOpened: opened => {
 						held.opened = opened;
 						setCurrentChat({providerId: provider.id, origin: req.origin, session: opened.session});
+						options.onMounted?.();
 						base.onOpened?.(opened);
 					},
 					onMount: c => {
 						close = c;
-						options.onMounted?.();
 						if (closeRequested) queueMicrotask(c);
 					},
 					onInbox: deliver => {

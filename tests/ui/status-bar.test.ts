@@ -170,3 +170,13 @@ test('the running activity shimmers only when asked, idle never does', () => {
 	assert.equal(stripStyles(lit), stripStyles(plain));
 	assert.equal(chatStatusRow(BASE, 120, {frame: '*', depth: '16', glint: 2}), chatStatusRow(BASE, 120, {frame: '*', depth: '16'}));
 });
+
+test('starting: a plain status in the activity slot, a glint only with motion', () => {
+	assert.match(bar({starting: true}, 200), /^⣾ starting session… · opus/);
+	assert.match(bar({starting: true}, 30), /^⣾ starting session…/);
+	const plain = chatStatusRow({...BASE, starting: true}, 120, {frame: '*', depth: '16'});
+	const lit = chatStatusRow({...BASE, starting: true}, 120, {frame: '*', depth: '16', glint: 2});
+	assert.notEqual(lit, plain);
+	assert.equal(stripStyles(lit), stripStyles(plain));
+	assert.doesNotMatch(stripStyles(plain), /idle/);
+});

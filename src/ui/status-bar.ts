@@ -3,6 +3,7 @@ import {SGR_ATTR, colorDepth, formatElapsed, glyph, meterBar, paintTone, sanitiz
 import {QUIET_NOTICE_S, modeBadge, routeBarText, statusLineText, tasksBarText} from './present.js';
 import type {Phase, StatusLine} from './transcript.js';
 import {formatTokens} from './turn-summary.js';
+import {STARTING_STATUS} from '../chat-start.js';
 
 export const CONTEXT_WARN = 0.6;
 export const CONTEXT_HIGH = 0.85;
@@ -17,6 +18,7 @@ export type StatusInput = {
 	status: StatusLine;
 	mode?: ChatMode;
 	awaiting: boolean;
+	starting?: boolean;
 	elapsedMs: number;
 	quietMs: number;
 	verb: string;
@@ -85,6 +87,7 @@ export function activitySegment(input: StatusInput, o: StatusOptions): BarSegmen
 	const keep = true;
 	if (input.phase === 'interrupting') return {forms: [paint('Interrupting…', 'warn')], keep};
 	if (input.awaiting) return {forms: [paint('awaiting approval', 'warn')], keep};
+	if (input.starting) return {forms: [shimmer(`${o.frame} ${STARTING_STATUS}`, 'running', o.glint, depth)], keep};
 	if (input.phase === 'idle' && input.status === null) return {forms: [paint('idle', 'muted')], keep};
 	const status = input.status;
 	const what = !status || status.kind === 'thinking' ? `${input.verb}…` : statusLineText(status) || 'Working…';

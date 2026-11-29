@@ -16,6 +16,7 @@ test('the UI entry exposes exactly the stable names', async () => {
 		'createPermissionElement',
 		'createPickerElement',
 		'createShellElement',
+		'createStartElement',
 		'createWaitingElement',
 		'formatBanner',
 		'formatDirection',

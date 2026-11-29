@@ -161,7 +161,7 @@ const EASE_FRAME_MS = 50;
 export const statusGallerySection: GallerySection = {
 	name: 'status',
 	title: 'Status bar and turn summary',
-	description: 'The status bar in the compact, normal and wide column tiers (idle, running, awaiting approval, high context), the eased context meter and the summary row after a turn',
+	description: 'The status bar in the compact, normal and wide column tiers (idle, starting, running, awaiting approval, high context), the eased context meter and the summary row after a turn',
 	load: async () => {
 		const [bar, summary] = await Promise.all([import('./status-bar.js'), import('./turn-summary.js')]);
 		const base = {
@@ -184,6 +184,7 @@ export const statusGallerySection: GallerySection = {
 		};
 		const states = [
 			['idle', base],
+			['starting', {...base, starting: true}],
 			['running', {...base, phase: 'running' as const, elapsedMs: 72_000, status: {kind: 'thinking' as const, tokens: 1200}}],
 			['awaiting approval', {...base, phase: 'running' as const, awaiting: true}],
 			['high context', {...base, context: {used: 180_000, limit: 200_000}}],

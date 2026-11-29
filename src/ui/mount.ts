@@ -1,6 +1,7 @@
 import {createElement} from 'react';
 import type {ViewHost} from '../../../../src/api.js';
 import type {ShellFeed} from '../public.js';
+import {ChatStart, type ChatStartProps} from './ChatStart.js';
 import {ChatView, type ChatViewProps} from './ChatView.js';
 import {internalsOf} from '../module-sessions.js';
 import {PermissionPanel, type PermissionPanelProps} from './PermissionPanel.js';
@@ -8,10 +9,14 @@ import {ShellActivity} from './ShellActivity.js';
 import {WaitingView, type WaitingViewProps} from './WaitingView.js';
 import {ListPicker, type ListPickerProps} from './kit.js';
 
-export type {ChatViewProps, ListPickerProps, PermissionPanelProps as PermissionElementProps, WaitingViewProps};
+export type {ChatStartProps, ChatViewProps, ListPickerProps, PermissionPanelProps as PermissionElementProps, WaitingViewProps};
 
 export function createChatElement(props: ChatViewProps): object {
 	return createElement(ChatView, props);
+}
+
+export function createStartElement(props: ChatStartProps): object {
+	return createElement(ChatStart, props);
 }
 
 export function createPickerElement(props: ListPickerProps): object {

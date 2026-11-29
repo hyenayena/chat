@@ -47,6 +47,7 @@ import {QuestionPrompt} from './QuestionPrompt.js';
 import {parseSlash, slashHints, type SlashHints} from './slash.js';
 import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
+import type {StartHandoff, StartStore} from '../chat-start.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
 import {createPressFlash, type PressFlash} from '../kit.js';
@@ -101,8 +102,11 @@ export interface ChatViewProps {
 	host?: ViewHost;
 	clock?: Clock;
 	intro?: BannerIntroController;
+	start?: StartStore;
+	handoff?: StartHandoff;
 }
 
+export const STARTING_SHELL_NOTICE = 'The session is starting; run shell lines once it is ready';
 export const BUSY_HINT = 'Wait for the answer or press Esc to interrupt';
 export const ESC_AGAIN_HINT = 'Press Esc again to interrupt';
 export const ESC_CONFIRM_AFTER_MS = 10_000;
@@ -185,7 +189,7 @@ export function ChatView(props: ChatViewProps) {
 		[printRaw, props.intro],
 	);
 	const sinceRef = useRef(Date.now());
-	const branchRef = useRef<string | undefined>(undefined);
+	const branchRef = useRef<string | undefined>(props.handoff?.branch);
 	const readBranchRef = useRef(props.readBranch);
 	readBranchRef.current = props.readBranch;
 	const frameTurnRef = useRef<FrameTurn | undefined>(undefined);
@@ -216,10 +220,18 @@ export function ChatView(props: ChatViewProps) {
 	const batchRef = useRef(0);
 	const pendingModeRef = useRef<{mode: ChatMode; armedAt: number} | undefined>(undefined);
 	const strandedRef = useRef(controller.state === 'running' ? '' : (controller.queued ?? []).join('\n\n'));
-	const initialText = [props.initialDraft ?? '', strandedRef.current].filter(Boolean).join('\n');
-	const edRef = useRef<EditorState>(initialText ? editorReduce(emptyEditor, {type: 'insert', text: initialText}) : emptyEditor);
+	const handoff = props.handoff;
+	const initialText = [handoff ? handoff.text : (props.initialDraft ?? ''), strandedRef.current].filter(Boolean).join('\n');
+	const edRef = useRef<EditorState>(
+		initialText
+			? (() => {
+					const seeded = editorReduce(emptyEditor, {type: 'insert', text: initialText});
+					return handoff && strandedRef.current === '' ? {...seeded, cursor: Math.max(0, Math.min(handoff.cursor, seeded.text.length))} : seeded;
+				})()
+			: emptyEditor,
+	);
 	const closedRef = useRef(false);
-	const queueRef = useRef<string[]>(controller.state === 'running' ? [...(controller.queued ?? [])] : []);
+	const queueRef = useRef<string[]>(props.start ? [...(handoff?.queue ?? [])] : controller.state === 'running' ? [...(controller.queued ?? [])] : []);
 	const fromModuleRef = useRef<boolean[]>([]);
 	const pressStore = useRef<PressFlash | undefined>(undefined);
 	pressStore.current ??= createPressFlash();
@@ -577,6 +589,19 @@ export function ChatView(props: ChatViewProps) {
 		if ((controller.state as string) === 'running') feed({type: 'state', state: 'running'});
 	}, [controller, print, render, scrub, setQueue, peekContext, consumeContext, clock, trackSend]);
 
+	const handoffQueue = props.start ? undefined : handoff?.queue;
+	useLayoutEffect(() => {
+		if (!handoffQueue || handoffQueue.length === 0) return;
+		setQueue([...queueRef.current, ...handoffQueue]);
+		flushQueue();
+	}, []);
+
+	const startBind = props.start?.bind;
+	useLayoutEffect(
+		() => startBind?.(() => ({text: edRef.current.text, cursor: edRef.current.cursor, queue: queueRef.current, ...(branchRef.current !== undefined && {branch: branchRef.current})})),
+		[startBind],
+	);
+
 	const cancelPending = useCallback(() => {
 		if (controller.detachesOnClose) return;
 		for (const req of [...controller.pendingPermissions]) {
@@ -630,6 +655,7 @@ export function ChatView(props: ChatViewProps) {
 
 	const requestMode = useCallback(
 		(mode: ChatMode) => {
+			if (props.start) return;
 			if (mode === controller.mode) {
 				setT(setNotice(tRef.current, `Already in ${MODE_NAME[mode]} mode.`));
 				return;
@@ -643,7 +669,7 @@ export function ChatView(props: ChatViewProps) {
 			pendingModeRef.current = {mode, armedAt: Date.now() + armMs};
 			setT(setNotice(tRef.current, undefined));
 		},
-		[armMs, controller, setT],
+		[armMs, controller, props.start, setT],
 	);
 
 	const cycleMode = useCallback(() => {
@@ -691,7 +717,10 @@ export function ChatView(props: ChatViewProps) {
 	// Only Enter typed in the view may start a shell run: text that arrives otherwise always goes to the model.
 	const submit = useCallback((typed: boolean) => {
 		const raw = edRef.current.text;
-		if (typed && isShellLine(raw)) return submitShell(raw);
+		if (typed && isShellLine(raw)) {
+			if (props.start) return setT(setNotice(tRef.current, STARTING_SHELL_NOTICE));
+			return submitShell(raw);
+		}
 		const text = raw.trim();
 		if (text === '') return;
 		if (text === ':q' || text === ':q!') {
@@ -714,7 +743,7 @@ export function ChatView(props: ChatViewProps) {
 		const t = tRef.current;
 		historyRef.current = {index: -1, draft: emptyEditor};
 		rememberSent(text);
-		if (t.phase !== 'idle') {
+		if (t.phase !== 'idle' || props.start) {
 			if (!steerOrQueue(message)) {
 				keyHintRef.current = BUSY_HINT;
 				render();
@@ -737,7 +766,7 @@ export function ChatView(props: ChatViewProps) {
 		}
 		if (context) consumeContext();
 		if (controller.state === 'running') feed({type: 'state', state: 'running'});
-	}, [controller, feed, host, leave, print, printNotice, render, requestMode, scrub, setT, steerOrQueue, submitShell, peekContext, consumeContext, clock, trackSend]);
+	}, [controller, feed, host, leave, print, printNotice, props.start, render, requestMode, scrub, setT, steerOrQueue, submitShell, peekContext, consumeContext, clock, trackSend]);
 
 	const sentInitial = useRef(false);
 	useEffect(() => {
@@ -748,8 +777,10 @@ export function ChatView(props: ChatViewProps) {
 		const text = props.initialSend;
 		if (sentInitial.current || !text) return;
 		sentInitial.current = true;
+		const typed = edRef.current;
 		edRef.current = editorReduce(emptyEditor, {type: 'insert', text});
 		submit(false);
+		if (typed.text !== '') edRef.current = typed;
 	}, [props.initialSend, submit]);
 
 	const pinWatch = props.pin;
@@ -1393,6 +1424,7 @@ export function ChatView(props: ChatViewProps) {
 		<ChatStatusBar
 			phase={t.phase}
 			status={t.status}
+			{...(props.start && {starting: true})}
 			mode={t.mode}
 			pending={controller.pendingPermissions.length}
 			since={sinceRef.current}

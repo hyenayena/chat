@@ -86,6 +86,7 @@ export type FakeOptions = {
 	session?: Partial<ChatSession> & {sessionId?: string};
 	opened?: Partial<OpenedChat>;
 	open?: ChatProvider['open'];
+	openingModel?: ChatProvider['openingModel'];
 	hints?: ProviderCommand[];
 	running?: RunningState;
 	stop?: (id?: string) => Promise<StopResult | undefined>;
@@ -99,6 +100,7 @@ export type FakeOptions = {
 	sessionList?: Awaited<ReturnType<ChatProvider['sessions']>>;
 	askImpl?: ChatProvider['ask'];
 	titles?: Record<string, string>;
+	redact?: (text: string) => string;
 };
 
 export function makeProvider(o: FakeOptions = {}): Fake {
@@ -109,7 +111,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 		label: o.label ?? 'Fake Chat',
 		modes: o.modes ?? ['default', 'plan'],
 		profiles: true,
-		redact: t => t,
+		redact: o.redact ?? (t => t),
 		admit: async origin => {
 			f.admits.push(origin);
 			f.events.push(`admit:${origin}`);
@@ -147,6 +149,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 				f.opened.push(opened);
 				return opened;
 			}),
+		...(o.openingModel && {openingModel: o.openingModel}),
 		lastSession: async () => o.lastSession,
 		sessions: async () => o.sessionList ?? [],
 		history: o.history ?? (async () => []),

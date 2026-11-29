@@ -120,6 +120,8 @@ export interface ChatProvider {
 	redact(text: string): string;
 	admit(origin: Origin): Promise<void>;
 	open(req: OpenRequest, env: OpenEnv): Promise<OpenedChat | undefined>;
+	/** A hint for the first frame, shown before `open` resolves; the opened chat's model replaces it. */
+	openingModel?(req: OpenRequest): Promise<string | undefined>;
 	lastSession(): Promise<string | undefined>;
 	sessions(limit?: number): Promise<SessionSummary[]>;
 	history(id: string, opts?: {limit?: number; until?: string}): Promise<HistoryMessage[]>;

@@ -195,6 +195,18 @@ test('start opens a fresh chat with the message and returns while the chat stays
 	await tick();
 });
 
+test('start rejects when the open fails after the view was mounted, and says nothing about a start', async () => {
+	const env = setup({
+		open: async () => {
+			throw new Error('API_KEY_ONLY');
+		},
+	});
+	const ctx = makeCtx();
+	await assert.rejects(run(env.chat, ['start', 'hello'], ctx), /API_KEY_ONLY/);
+	assert.equal(ctx.mounts, 1);
+	assert.equal(ctx.lines.some(l => l.startsWith('Started')), false);
+});
+
 test('start checks its arguments and the length cap', async () => {
 	const env = setup();
 	await assert.rejects(run(env.chat, ['start'], makeCtx()), /Usage: chat start \[--provider <id>\] <message…>/);
@@ -335,7 +347,7 @@ test('rewind restores files and reopens before the picked message with it as the
 	assert.deepEqual(rewound, ['u2']);
 	assert.match(ctx.lines[0]!, /Rewound: files restored \(1 changed\)/);
 	assert.deepEqual(env.fake.opens[1], {origin: 'user', fresh: false, resume: 'aaaaaaaa-1111', fork: true, resumeAt: 'a1', historyUntil: 'u2', draft: 'second', keep: false});
-	assert.equal(env.fu.chats[1]?.initialDraft, 'second');
+	assert.equal(env.fu.starts[1]?.skeleton.initialDraft, 'second');
 	ctx.closeAll();
 	await Promise.all([done, a.done]);
 });
