@@ -86,19 +86,18 @@ export function callSummary(name: string, input: unknown, scrub: Scrub): string 
 	return SUMMARY_TOOLS.includes(name) ? scrub(inputField(input, 'description')).replace(/\s+/g, ' ').trim() : '';
 }
 
-const boldText = (text: string): string => `${sgr().bold}${text}${sgr().boldOff}`;
-
 function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): string {
 	const refusal = refusalSummary(t);
 	const kind: MarkKind = refusal !== undefined ? 'refused' : t.isError ? 'error' : 'ok';
 	const summary = resultSummary(t);
 	const right = durationText(t.durationMs);
 	const said = callSummary(t.name, t.input, scrub);
-	const detail = said !== '' ? [toolOneLiner(t.name, t.input, scrub).split('\n')[0]!, summary].filter(p => p !== undefined && p !== '').join(' · ') : summary !== undefined ? `· ${summary}` : '';
+	const notes = [said, summary].filter((p): p is string => p !== undefined && p !== '');
+	const detail = notes.length > 0 ? `· ${notes.join(' · ')}` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		...shellGlyph(toolFamily(t.name)),
-		title: said !== '' ? boldText(said) : genericTitle(t.name, t.input, scrub),
+		title: genericTitle(t.name, t.input, scrub),
 		...(detail !== '' && {detail}),
 		...(right !== undefined && {right}),
 		width,
@@ -128,12 +127,12 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): stri
 	const duration = durationText(t.durationMs);
 	const right = [failed ? `exit ${exit.code}` : undefined, background ? 'in background' : undefined, duration].filter((p): p is string => p !== undefined).join(' · ');
 	const summary = callSummary(t.name, t.input, scrub);
-	const command = extra > 0 ? `${first} +${extra} lines` : first;
-	const detail = summary !== '' ? [command, refusal].filter(p => p !== undefined && p !== '').join(' · ') : refusal !== undefined ? `· ${refusal}` : extra > 0 ? `+${extra} lines` : '';
+	const notes = [summary, refusal].filter((p): p is string => p !== undefined && p !== '');
+	const detail = [extra > 0 ? `+${extra} lines` : '', notes.length > 0 ? `· ${notes.join(' · ')}` : ''].filter(p => p !== '').join(' ');
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		...shellGlyph('shell'),
-		title: summary !== '' ? boldText(summary) : bashTitle(first),
+		title: bashTitle(first),
 		...(detail !== '' && {detail}),
 		...(right !== '' && {right}),
 		width,
@@ -253,15 +252,14 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const sg = sgr();
 	const family = toolFamily(tool.name);
 	const summary = callSummary(tool.name, tool.input, scrub);
-	const title = summary !== '' ? boldText(summary) : tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
-	const command = summary === '' ? '' : (tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : toolOneLiner(tool.name, tool.input, scrub)).split('\n')[0]!;
+	const title = tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
 	const elapsed = tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : tool.elapsedSeconds * 1000;
 	const right = durationText(elapsed);
 	return statusRow({
 		mark: `${sg.accent}${frame}${sg.reset}`,
 		...shellGlyph(family),
 		title,
-		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : command !== '' ? {detail: command} : {}),
+		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : summary !== '' ? {detail: `· ${summary}`} : {}),
 		...(right !== undefined && {right}),
 		width: Math.max(1, Math.floor(width)),
 	});

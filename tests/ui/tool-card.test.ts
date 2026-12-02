@@ -118,22 +118,23 @@ test('Bash: a multi-line command shows its first line and +N lines; background i
 	assert.match(bg, /^✓ \$ sleep 9 +in background$/);
 });
 
-test('Bash: the description is the summary of the action and the command follows it', () => {
+test('Bash: the command leads and the description follows it, muted, so the command stays when the row is cut', () => {
 	const ok = plain({name: 'Bash', input: {command: 'npm ci\nnpm test', description: 'Install  and\ntest'}, isError: false, text: ''}).split('\n');
-	assert.deepEqual(ok, ['✓ $ Install and test  npm ci +1 lines']);
-	assert.equal(plain({name: 'Bash', input: {command: 'rm x', description: 'Remove x'}, isError: true, text: "The user doesn't want to proceed with this tool use."}), '✓ $ Remove x  rm x · denied'.replace('✓', '✗'));
+	assert.deepEqual(ok, ['✓ $ npm ci  +1 lines · Install and test']);
+	assert.equal(plain({name: 'Bash', input: {command: 'rm x', description: 'Remove x'}, isError: true, text: "The user doesn't want to proceed with this tool use."}), '✗ $ rm x  · Remove x · denied');
 	assert.equal(plain({name: 'Bash', input: {command: 'ls', description: '   '}, isError: false, text: ''}), '✓ $ ls');
+	assert.match(plain({name: 'Bash', input: {command: 'npm run build', description: 'A long description of the build'}, isError: false, text: ''}, 24), /^✓ \$ npm run build/);
 	const running = stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5', description: 'Wait'}, elapsedSeconds: 3}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ \$ Wait {2}sleep 5 +3\.0s$/);
+	assert.match(running, /^⠙ \$ sleep 5 {2}· Wait +3\.0s$/);
 });
 
-test('yena run_command: the description is the summary, then the command line', () => {
+test('yena run_command: the command line leads, then the description', () => {
 	const name = 'mcp__yena__run_command';
-	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ $ List the projects  Yena project list');
+	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ $ Yena project list  · List the projects');
 	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ $ Yena project list');
 	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ Read /a  · 1 line');
 	const running = stripStyles(runningToolRow({id: 't', name, input: {command: 'mod list', description: 'List modules'}, elapsedSeconds: 2}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ \$ List modules {2}Yena mod list +2\.0s$/);
+	assert.match(running, /^⠙ \$ Yena mod list {2}· List modules +2\.0s$/);
 });
 
 test('Bash highlights the command once the highlighter is ready and stays plain before', async () => {

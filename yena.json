@@ -1,6 +1,6 @@
 {
 	"name": "chat",
-	"version": "0.7.21",
+	"version": "0.7.22",
 	"category": "io",
 	"description": "Provider-neutral chat: the chat contract and the chat UI",
 	"runtime": "node",
