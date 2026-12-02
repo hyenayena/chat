@@ -66,12 +66,12 @@ test('the plan goes to the header slot and is not drawn in the chat', async () =
 	await t.settle();
 	assert.doesNotMatch(frame(t), /Plan 3\/20/);
 	const header = await mountHeader(f.headers);
-	assert.match(frame(header), /☰ Plan 3\/20/);
+	assert.match(frame(header), /Plan 3\/20/);
 	assert.match(frame(header), /Doing step 4/);
 	assert.match(frame(header), /○ Step 5/);
 });
 
-test('a click on the widget toggles it; an agent click below it still hits the right box', async () => {
+test('a click on the widget toggles it; an agent click below it still hits the right agent', async () => {
 	const f = headerHostFake();
 	const t = setup({host: f.host as never});
 	await t.settle();
@@ -89,8 +89,8 @@ test('a click on the widget toggles it; an agent click below it still hits the r
 	await t.settle(300);
 	const closed = await mountHeader(f.headers);
 	assert.doesNotMatch(frame(closed), /Step 1\b/);
-	// summary mode: three plan rows, so the first box row sits at y = 3
-	assert.equal(f.press(3, 4), true);
+	// summary mode: three plan rows, so the agent row sits at y = 3
+	assert.equal(f.press(3, 3), true);
 	await t.settle();
 	assert.match(frame(t), /Subagent Explore · read-only/);
 });

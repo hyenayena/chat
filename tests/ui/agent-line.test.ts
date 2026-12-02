@@ -14,13 +14,13 @@ test('the running Agent line names the subagent and shows what it is doing', () 
 	s = reduceTranscript(s, {type: 'ui', event: {kind: 'agent-activity', toolUseId: 'a1', name: 'Edit', input: {file_path: '/app/src/x.ts'}}}).state;
 	s = reduceTranscript(s, {type: 'ui', event: {kind: 'agent-activity', toolUseId: 'nope', name: 'Read', input: {}}}).state;
 	const tool = s.tools.get('a1')!;
-	assert.equal(running(tool), '⠋ ✦ Agent coder: Fix build  → Edit /app/src/x.ts');
+	assert.equal(running(tool), '⠋ Agent coder: Fix build  → Edit /app/src/x.ts');
 	s = reduceTranscript(s, {
 		type: 'ui',
 		event: {kind: 'agent-message', agentId: 'a1', items: [{type: 'tool-use', toolUseId: 'r', name: 'Read', input: {file_path: '/app/y.ts'}}, {type: 'text', text: 'x'}]},
 	}).state;
-	assert.equal(running(s.tools.get('a1')!), '⠋ ✦ Agent coder: Fix build  → Read /app/y.ts', 'agent-message moves the activity too');
+	assert.equal(running(s.tools.get('a1')!), '⠋ Agent coder: Fix build  → Read /app/y.ts', 'agent-message moves the activity too');
 	s = reduceTranscript(s, {type: 'ui', event: {kind: 'agent-message', agentId: 'a1', items: [{type: 'text', text: 'only text'}]}}).state;
-	assert.equal(running(s.tools.get('a1')!), '⠋ ✦ Agent coder: Fix build  → Read /app/y.ts', 'text keeps the last tool');
+	assert.equal(running(s.tools.get('a1')!), '⠋ Agent coder: Fix build  → Read /app/y.ts', 'text keeps the last tool');
 	assert.equal(toolHeader('SendMessage', {to: 'a1', message: 'continue'}, id), 'SendMessage(a1)');
 });

@@ -2,12 +2,8 @@ import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React, {createElement, useState} from 'react';
 void React;
-import type {PlanItem} from '../../src/public.js';
 import {frameClock, paintTone, setMotionPref, stringCells, stripStyles, withColorDepth} from '../../src/kit.js';
 import {ChatStatusBar} from '../../src/ui/ChatStatusBar.js';
-import {PlanWidget} from '../../src/ui/PlanWidget.js';
-import {planWidgetRows, type PlanView} from '../../src/ui/plan-widget.js';
-import {createStore} from '../../src/ui/store.js';
 import {chatStatusRow, type StatusInput} from '../../src/ui/status-bar.js';
 import {mountHarness, wait} from './testkit.js';
 
@@ -88,43 +84,3 @@ test('the status row stays within columns - 1 at any shown fraction', () => {
 	}
 });
 
-const plan = (done: number, total = 4): PlanItem[] =>
-	Array.from({length: total}, (_, i) => ({id: String(i), content: `Step ${i}`, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending', activeForm: `Doing ${i}`}) as PlanItem);
-const view = (items: PlanItem[]): PlanView => ({items, running: true, stale: false, expanded: false});
-
-test('the ok tone needs the shown meter to reach full, not only every item done', () => {
-	const look = {columns: 80, rows: 30, maxRows: 10, scrub: (s: string) => s, now: 0};
-	const finished = view(plan(4));
-	const accent = paintTone('x', 'accent', 'truecolor').split('x')[0]!;
-	const header = (meter: number): string => withColorDepth('truecolor', () => planWidgetRows(finished, {...look, meter})[0]!);
-	assert.ok(header(0.5).includes(accent), 'mid-tween keeps the accent meter');
-	assert.ok(!header(1).includes(accent), 'a full meter turns ok');
-	assert.equal(stringCells(stripStyles(header(0.5))), stringCells(stripStyles(header(1))));
-});
-
-test('items completing one by one while the tween runs never change the row count', async () => {
-	const store = createStore(view(plan(0)));
-	const h = mountHarness(createElement(PlanWidget, {store, scrub: (s: string) => s, rows: 30, maxRows: 10}));
-	cleanup.push(() => h.unmount());
-	await h.settle(80);
-	const seen = new Set<number>();
-	const sample = (): void => {
-		const frame = stripStyles(h.lastFrame());
-		heights.add(frame.split('\n').filter(l => l.trim() !== '').length);
-		const m = /▰+/.exec(frame);
-		seen.add(m ? m[0].length : 0);
-	};
-	let heights = new Set<number>();
-	for (let done = 1; done <= 4; done++) {
-		heights = new Set();
-		store.set(view(plan(done)));
-		for (let i = 0; i < 4; i++) {
-			await h.settle(25);
-			sample();
-		}
-		assert.equal(heights.size, 1, `after ${done} done: row counts ${[...heights]}`);
-	}
-	await h.until(() => frameClock.size() === 0, 1000);
-	assert.ok(seen.size > 2, `meter passed through ${[...seen]}`);
-	assert.equal(frameClock.size(), 0);
-});

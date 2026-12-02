@@ -4,7 +4,7 @@ import type {Preview} from '../public.js';
 import {prepareDiffCard, renderDiffCard, colorDepth, formatElapsed, glyph, type DiffCard, type DiffCardRow, type PreparedDiffCard} from '../kit.js';
 import {highlighterFor, highlighterReady, languageFor} from './highlight.js';
 import {sgr} from './sgr.js';
-import {DURATION_MIN_MS, FAMILY_GLYPH} from './tool-kind.js';
+import {DURATION_MIN_MS} from './tool-kind.js';
 
 export const FILE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] as const;
 export const FILE_CARD_ROWS = 40;
@@ -173,7 +173,7 @@ export function formatFileCard(t: FileToolInput, scrub: Scrub, width = 100, opti
 	if (entry.layout !== undefined && entry.layout.width === width && entry.layout.depth === depth && entry.layout.durationMs === durationMs) return entry.layout.text;
 	const sg = sgr();
 	const name = scrub(t.name);
-	const lead = `${sg.ok}${glyph('check')}${sg.reset} ${sg.muted}${glyph(FAMILY_GLYPH.edit)}${sg.reset} ${sg.bold}${name}${sg.boldOff}`;
+	const lead = `${sg.ok}${glyph('check')}${sg.reset} ${sg.bold}${name}${sg.boldOff}`;
 	const rows = renderDiffCard(entry.prepared, {
 		width: Math.max(1, width),
 		depth,

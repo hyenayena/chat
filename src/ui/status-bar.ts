@@ -1,5 +1,5 @@
 import type {ChatMode, ContextInfo} from '../public.js';
-import {SGR_ATTR, colorDepth, formatElapsed, glyph, meterBar, paintTone, sanitizeText, segmentBar, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
+import {SGR_ATTR, colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
 import {QUIET_NOTICE_S, modeBadge, routeBarText, statusLineText, tasksBarText} from './present.js';
 import type {Phase, StatusLine} from './transcript.js';
 import {formatTokens} from './turn-summary.js';
@@ -70,15 +70,13 @@ export function contextTone(fraction: number): ThemeTone {
 }
 
 export function contextSegment(context: ContextInfo | undefined, o: StatusOptions, shown?: {fraction: number; toneAt: number}): BarSegment | undefined {
-	if (!context) return undefined;
+	if (!context || context.limit === undefined || context.limit <= 0) return undefined;
 	const depth = o.depth ?? colorDepth();
-	if (context.limit === undefined || context.limit <= 0) return {forms: [`${paintTone('ctx', 'muted', depth)} ${formatTokens(context.used)}`]};
 	const fraction = shown?.fraction ?? context.used / context.limit;
+	if (context.used / context.limit < CONTEXT_WARN && fraction < CONTEXT_WARN) return undefined;
 	const tone = contextTone(shown?.toneAt ?? fraction);
 	const pct = `${Math.min(100, Math.round(fraction * 100))}%`;
-	const label = paintTone('ctx', 'muted', depth);
-	const meter = meterBar(fraction, METER_CELLS, {tone, emptyTone: 'frame', ascii: o.ascii === true, depth});
-	return {forms: [`${label} ${meter} ${paintTone(pct, tone, depth)}`, `${label} ${paintTone(pct, tone, depth)}`]};
+	return {forms: [`${paintTone('ctx', 'muted', depth)} ${paintTone(pct, tone, depth)}`]};
 }
 
 export function activitySegment(input: StatusInput, o: StatusOptions): BarSegment {
@@ -125,7 +123,7 @@ function accountSegment(input: StatusInput, depth: ColorDepth): BarSegment | und
 	const pin = input.pin === undefined ? undefined : clean(input.pin, input.scrub);
 	let name: string;
 	if (pin !== undefined && pin !== account) name = account ? `${account} -> *${pin}` : `*${pin}`;
-	else if (account) name = `${pin !== undefined ? '*' : ''}${account}`;
+	else if (account && pin !== undefined) name = `*${account}`;
 	else name = '';
 	const limit = input.limit ? clean(input.limit, input.scrub) : '';
 	if (name === '') return limit === '' ? undefined : {forms: [paintTone(limit, 'warn', depth)]};
@@ -148,11 +146,10 @@ function agentsSegment(input: StatusInput, o: StatusOptions): BarSegment | undef
 	return {forms: [full, `${mark} ${count}`]};
 }
 
-function projectSegment(input: StatusInput, o: StatusOptions): BarSegment | undefined {
+function projectSegment(input: StatusInput): BarSegment | undefined {
 	const project = input.project ? clean(input.project, input.scrub) : '';
 	if (project === '') return undefined;
-	const branch = input.branch ? clean(input.branch, input.scrub) : '';
-	return {forms: branch === '' ? [project] : [`${project} ${glyph('branch', {ascii: o.ascii === true})} ${branch}`, project]};
+	return {forms: [project]};
 }
 
 export function chatStatusRow(input: StatusInput, width: number, o: StatusOptions): string {
@@ -165,7 +162,7 @@ export function chatStatusRow(input: StatusInput, width: number, o: StatusOption
 		contextSegment(input.context, opts, input.contextShown),
 		accountSegment(input, depth),
 		agentsSegment(input, opts),
-		projectSegment(input, opts),
+		projectSegment(input),
 	].filter((s): s is BarSegment => s !== undefined);
 	return segmentBar(segments, width, {depth, ascii: o.ascii === true});
 }

@@ -97,7 +97,7 @@ test('the status section renders within the width at every depth and is register
 		}
 	}
 	const text = withColorDepth('none', () => render({width: 159, rows: 24, depth: 'none', ascii: false})).map(stripStyles).join('\n');
-	for (const part of ['idle', 'awaiting approval', '⏵⏵ edits', 'interrupted', '3 files changed', 'context meter easing', '  0 ms ', '450 ms ']) assert.ok(text.includes(part), part);
+	for (const part of ['idle', 'awaiting approval', '⏵⏵ edits', 'interrupted', '3 files +42', 'context meter easing', '  0 ms ', '450 ms ']) assert.ok(text.includes(part), part);
 	assert.equal(registerGallerySection(statusGallerySection), true);
 });
 
@@ -146,7 +146,7 @@ test('the layout section starts with a frame of the rows it is given and then sh
 			const frame = out.slice(0, rows);
 			assert.ok(frame.some(r => r.includes('transcript')) || rows <= 12, `${width}x${rows}`);
 			const text = out.slice(rows).join('\n');
-			for (const title of ['plan expand, one frame per 50 ms tick', 'plan collapse', 'agent box added']) assert.ok(text.includes(title), `${width}x${rows}: ${title}`);
+			for (const title of ['plan expand, one frame per 50 ms tick', 'plan collapse', 'agent row added']) assert.ok(text.includes(title), `${width}x${rows}: ${title}`);
 			if (rows >= 24) assert.match(text, /t=50ms · header \d+ rows · live \d+ of cap \d+/);
 		}
 	}
@@ -176,7 +176,7 @@ test('the motion section renders at every depth and 39, 79 and 159 columns withi
 		}
 	}
 	const text = withColorDepth('none', () => render({width: 79, rows: 24, depth: 'none', ascii: false})).map(stripStyles).join('\n');
-	for (const part of ['running tool row', 'finished fold', 'agent box', 'plan widget', 'permission card', 'press flash', '  0 ms ', ' 50 ms ', '100 ms ', '150 ms ']) assert.ok(text.includes(part), part);
+	for (const part of ['running tool row', 'finished fold', 'agent row', 'plan widget', 'permission card', 'press flash', '  0 ms ', ' 50 ms ', '100 ms ', '150 ms ']) assert.ok(text.includes(part), part);
 });
 
 test('the motion section is registered by the plugin list', () => {

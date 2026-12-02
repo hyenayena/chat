@@ -335,7 +335,6 @@ export const layoutGallerySection: GallerySection = {
 				...tools.slice(0, live.tools).map(t => card.runningToolRow(t, scrub, width - 1, spinnerFrame(0, {ascii}), 15_000)),
 				...(live.rules > 0 ? [paintTone(rule, 'muted', depth)] : []),
 				paintTone('> ', 'muted', depth),
-				...(live.rules > 0 ? [paintTone(rule, 'muted', depth)] : []),
 				...(live.hint > 0 ? [paintTone('Press Esc again to interrupt', 'muted', depth)] : []),
 				bar.chatStatusRow({...status, mode: 'acceptEdits', panelShown: head.panel.height > 0}, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii}),
 			];
@@ -365,7 +364,7 @@ export const layoutGallerySection: GallerySection = {
 			const blocks = [
 				...easing('plan expand, one frame per 50 ms tick', collapsed, expanded),
 				...easing('plan collapse', expanded, collapsed),
-				...easing('agent box added', alone, collapsed),
+				...easing('agent row added', alone, collapsed),
 			];
 			return [...filler, ...frame, ...blocks].map(cut);
 		};

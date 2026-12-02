@@ -1,6 +1,6 @@
-import {boxRows, frameAround, glyph, gridLayout, joinBlocks, rowTier, spinnerFrame, type BoxBadge, type SpanRow} from '../kit.js';
-import type {AgentBox, AgentEntry, AgentsState} from './agents.js';
-import {shortModel, toolOneLiner, verbFor, type Scrub} from './present.js';
+import {rowTier, spinnerFrame, stringCells, truncateCells, type SpanRow} from '../kit.js';
+import type {AgentBox, AgentsState} from './agents.js';
+import {toolOneLiner, type Scrub} from './present.js';
 
 export type PanelLook = {columns: number; rows: number; maxRows: number; scrub: Scrub; spinner?: string; pressed?: string; entering?: ReadonlyMap<string, number>};
 
@@ -20,126 +20,64 @@ export type PanelLayout = {
 
 export const PANEL = {
 	minWidth: 12,
-	minBoxWidth: 28,
-	fullHeight: 7,
-	shortHeight: 4,
-	tinyHeight: 3,
+	tinyHeight: 1,
 } as const;
 
 const EMPTY: PanelLayout = {height: 0, rows: [], ids: [], visibleIds: [], scroll: 0, maxScroll: 0, units: [], hit: () => undefined};
 
 const GLYPH: Record<AgentBox['status'], string> = {running: '', completed: '✓', failed: '✗', stopped: '■'};
-const BADGE: Record<Exclude<AgentBox['status'], 'running'>, BoxBadge> = {
-	completed: {word: 'DONE', tone: 'add'},
-	failed: {word: 'FAILED', tone: 'del'},
-	stopped: {word: 'STOPPED', tone: 'warn'},
-};
-
-const LIMIT_BADGE: BoxBadge = {word: 'USAGE LIMIT', tone: 'warn'};
+const WORD: Record<Exclude<AgentBox['status'], 'running'>, string> = {completed: 'done', failed: 'failed', stopped: 'stopped'};
+const INDENT = 2;
 
 const firstLine = (text: string): string => (text.split('\n').find(l => l.trim() !== '') ?? '').trim();
 
-const entryLine = (e: AgentEntry, scrub: Scrub): SpanRow | undefined => {
-	switch (e.kind) {
-		case 'text':
-			return [{text: `● ${firstLine(scrub(e.text))}`, tone: 'dim'}];
-		case 'notice':
-			return [{text: firstLine(scrub(e.text)), tone: 'dim'}];
-		case 'tool':
-			return [{text: firstLine(toolOneLiner(e.name, e.input, scrub))}];
-		case 'thinking':
-			return undefined;
+const latest = (box: AgentBox, scrub: Scrub): string => {
+	for (let i = box.history.length - 1; i >= 0; i--) {
+		const e = box.history[i]!;
+		if (e.kind === 'tool') return firstLine(toolOneLiner(e.name, e.input, scrub));
+		if (e.kind === 'text') return firstLine(scrub(e.text));
 	}
+	return firstLine(scrub(box.description));
 };
 
-const bodyOf = (box: AgentBox, height: number, look: PanelLook): SpanRow[] => {
-	const room = Math.max(0, height - 2 - 1);
-	const lines: SpanRow[] = [];
-	for (let i = box.history.length - 1; i >= 0 && lines.length < room; i--) {
-		const line = entryLine(box.history[i]!, look.scrub);
-		if (line) lines.unshift(line);
-	}
-	if (lines.length === 0 && room > 0 && box.description !== '') lines.push([{text: firstLine(look.scrub(box.description)), tone: 'dim'}]);
-	return [...lines, [{text: `${glyph('cornerTl')} ${verbFor(box.id, box.history.length)}…`, tone: 'dim'}]];
-};
-
-const renderBox = (state: AgentsState, box: AgentBox, width: number, height: number, look: PanelLook): SpanRow[] => {
+const renderRow = (state: AgentsState, box: AgentBox, depth: number, width: number, look: PanelLook): SpanRow => {
 	const running = box.status === 'running';
-	const name = look.scrub(box.name);
+	const indent = ' '.repeat(Math.min(depth * INDENT, Math.max(0, width - 4)));
 	const lead = running ? (look.spinner ?? spinnerFrame(0)) : GLYPH[box.status];
-	const parent = box.parent !== undefined ? state.boxes.get(box.parent) : undefined;
-	const calls = state.order.filter(id => state.boxes.get(id)?.parent === box.id).length;
-	const footer = [parent ? `by ${look.scrub(parent.name)}` : '', calls > 0 ? `calls ${calls}` : ''].filter(Boolean).join(' · ');
-	const highlight = state.open === box.id ? ('open' as const) : state.selected === box.id ? ('selected' as const) : undefined;
-	return boxRows({
-		width,
-		height,
-		title: [{text: `${lead} `, ...(running && {tone: 'info' as const})}, {text: name, bold: true}],
-		...(box.model !== undefined && {meta: shortModel(box.model, look.scrub)}),
-		...(footer !== '' && {footer}),
-		body: running ? bodyOf(box, height, look) : [],
-		...(box.status !== 'running' && {tone: 'dim' as const, badge: box.limit !== undefined ? LIMIT_BADGE : BADGE[box.status]}),
-		...(highlight !== undefined && {highlight}),
-		...(look.pressed === box.id && {pressed: true}),
-		...(look.entering?.get(box.id) !== undefined && {entering: look.entering.get(box.id)!}),
-	});
+	const name = truncateCells(look.scrub(box.name), Math.max(1, width - stringCells(indent) - 2));
+	const detail = box.status === 'running' ? latest(box, look.scrub) : box.limit !== undefined ? 'usage limit' : WORD[box.status];
+	const fade = look.entering?.get(box.id);
+	const open = state.open === box.id;
+	const selected = state.selected === box.id;
+	const used = stringCells(indent) + stringCells(lead) + 1 + stringCells(name);
+	const room = width - used - 3;
+	const row: SpanRow = [
+		{text: `${indent}${lead} `, ...(running ? {tone: 'info' as const} : {tone: 'dim' as const})},
+		{text: name, bold: true, ...(selected || open ? {tone: 'info' as const} : !running && {tone: 'dim' as const}), ...(open && {inverse: true})},
+		...(detail !== '' && room >= 4 ? [{text: ` · ${truncateCells(detail, room)}`, tone: 'dim' as const}] : []),
+	];
+	const pad = width - row.reduce((n, span) => n + stringCells(span.text), 0);
+	if (pad > 0) row.push({text: ' '.repeat(pad)});
+	const styled = look.pressed === box.id ? row.map(span => ({...span, inverse: true})) : row;
+	return fade === undefined ? styled : styled.map(span => ({...span, fade}));
 };
 
-const gridUnits = (state: AgentsState, list: AgentBox[], width: number, height: number, look: PanelLook, offset: number): Unit[] => {
-	const grid = gridLayout({count: list.length, width, minBoxWidth: PANEL.minBoxWidth});
-	return grid.rows.map(row => {
-		const boxes = list.slice(row.start, row.start + row.count);
-		const places: Place[] = [];
-		let x = offset;
-		boxes.forEach((b, i) => {
-			const w = row.widths[i]!;
-			places.push({id: b.id, x0: x, x1: x + w});
-			x += w;
-		});
-		const blocks = boxes.map((b, i) => renderBox(state, b, row.widths[i]!, height, look));
-		return {lines: joinBlocks(blocks, row.widths), places};
-	});
-};
-
-type Band = {kind: 'grid'; boxes: AgentBox[]} | {kind: 'group'; root: AgentBox; boxes: AgentBox[]};
-
-const bandsOf = (state: AgentsState): Band[] => {
+const treeOf = (state: AgentsState): {box: AgentBox; depth: number}[] => {
 	const all = state.order.map(id => state.boxes.get(id)).filter((b): b is AgentBox => b !== undefined);
-	const isRoot = (b: AgentBox) => b.parent === undefined || !state.boxes.has(b.parent);
-	const lone: AgentBox[] = [];
-	const groups: Band[] = [];
-	for (const root of all.filter(isRoot)) {
-		const members = [root];
-		for (let i = 0; i < members.length; i++) for (const b of all) if (b.parent === members[i]!.id && !members.includes(b)) members.push(b);
-		if (members.length === 1) lone.push(root);
-		else groups.push({kind: 'group', root, boxes: members});
-	}
-	return [...(lone.length > 0 ? [{kind: 'grid' as const, boxes: lone}] : []), ...groups];
+	const out: {box: AgentBox; depth: number}[] = [];
+	const seen = new Set<string>();
+	const visit = (box: AgentBox, depth: number): void => {
+		if (seen.has(box.id)) return;
+		seen.add(box.id);
+		out.push({box, depth});
+		for (const child of all) if (child.parent === box.id) visit(child, depth + 1);
+	};
+	for (const root of all.filter(b => b.parent === undefined || !state.boxes.has(b.parent))) visit(root, 0);
+	return out;
 };
 
-const unitsFor = (state: AgentsState, bands: Band[], width: number, height: number, look: PanelLook): Unit[] => {
-	const units: Unit[] = [];
-	for (const band of bands) {
-		if (band.kind === 'grid') {
-			units.push(...gridUnits(state, band.boxes, width, height, look, 0));
-			continue;
-		}
-		const inner = gridUnits(state, band.boxes, width - 2, height, look, 1);
-		const framed = frameAround(
-			inner.flatMap(u => u.lines),
-			width,
-			{title: `${look.scrub(band.root.name)} · ${band.boxes.length} agents`},
-		);
-		units.push({lines: [framed[0]!], places: []});
-		let at = 1;
-		for (const u of inner) {
-			units.push({lines: framed.slice(at, at + u.lines.length), places: u.places});
-			at += u.lines.length;
-		}
-		units.push({lines: [framed[framed.length - 1]!], places: []});
-	}
-	return units;
-};
+const unitsFor = (state: AgentsState, width: number, look: PanelLook): Unit[] =>
+	treeOf(state).map(({box, depth}) => ({lines: [renderRow(state, box, depth, width, look)], places: [{id: box.id, x0: 0, x1: width}]}));
 
 const linesOf = (units: Unit[]): number => units.reduce((n, u) => n + u.lines.length, 0);
 
@@ -166,12 +104,9 @@ const drawnOnly = (state: AgentsState): AgentsState => {
 const fitUnits = (full: AgentsState, look: PanelLook): {units: Unit[]; budget: number; fits: boolean} | undefined => {
 	const state = drawnOnly(full);
 	const width = Math.floor(look.columns) - 1;
-	if (state.boxes.size === 0 || rowTier(look.rows) === 'tiny' || !(look.maxRows >= PANEL.tinyHeight) || !(width >= PANEL.minWidth)) return undefined;
+	if (state.boxes.size === 0 || rowTier(look.rows) === 'tiny' || !(look.maxRows >= 1) || !(width >= PANEL.minWidth)) return undefined;
 	const budget = Math.floor(look.maxRows);
-	const bands = bandsOf(state);
-	let units = unitsFor(state, bands, width, PANEL.fullHeight, look);
-	if (linesOf(units) > budget) units = unitsFor(state, bands, width, PANEL.shortHeight, look);
-	if (linesOf(units) > budget && budget < PANEL.shortHeight + 2) units = unitsFor(state, bands, width, PANEL.tinyHeight, look);
+	const units = unitsFor(state, width, look);
 	return {units, budget, fits: linesOf(units) <= budget};
 };
 

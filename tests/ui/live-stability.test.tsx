@@ -51,7 +51,7 @@ for (const size of SIZES) {
 		await h.settle(40);
 		h.press(MARKER);
 		const idle = await snap();
-		assert.equal(idle.fromBottom, 3, 'bottom rule, hint row and status bar sit under the input');
+		assert.equal(idle.fromBottom, 2, 'the hint row and the status bar sit under the input');
 
 		const frames: Snap[] = [idle];
 		const mark = async (): Promise<Snap> => {
@@ -114,14 +114,14 @@ for (const size of SIZES) {
 
 		const inTurn = frames.slice(1);
 		for (let i = 1; i < inTurn.length; i++) assert.ok(inTurn[i]!.height >= inTurn[i - 1]!.height, `shrank at ${i}: ${inTurn.map(f => f.height).join(',')}`);
-		for (const f of frames) assert.equal(f.fromBottom, 3, JSON.stringify(f));
+		for (const f of frames) assert.equal(f.fromBottom, 2, JSON.stringify(f));
 		assert.ok(started.height >= idle.height);
 
 		c.setState('idle');
 		c.emit({type: 'turn-end', outcome: 'ok'});
 		const done = await mark();
 		assert.equal(done.height, idle.height, 'the turn end releases the zone');
-		assert.equal(done.fromBottom, 3);
+		assert.equal(done.fromBottom, 2);
 	});
 }
 

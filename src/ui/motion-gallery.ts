@@ -47,7 +47,7 @@ const bashRequest = {
 export const motionGallerySection: GallerySection = {
 	name: 'motion',
 	title: 'Motion',
-	description: 'New live blocks frame by frame: running tool row, finished fold ✓, agent box, plan widget, permission card, press flash',
+	description: 'New live blocks frame by frame: running tool row, finished fold ✓, agent row, plan widget, permission card, press flash',
 	load: async () => {
 		const [card, agents, panel, plan, prompt, state] = await Promise.all([
 			import('./tool-card.js'),
@@ -88,7 +88,7 @@ export const motionGallerySection: GallerySection = {
 			return [
 				...block('running tool row', ENTERING_STEPS, step => [fadeStyled(card.runningToolRow(running, scrub, inner, spinner, 2000), step, depth)]),
 				...block('finished fold', HIGHLIGHT_STEPS, lift => card.formatToolGroup(reads, scrub, inner, lift).split('\n')),
-				...block('agent box', ENTERING_STEPS, step => {
+				...block('agent row', ENTERING_STEPS, step => {
 					const look = {columns: inner, rows: 24, maxRows: 12, scrub, spinner, ...(step !== undefined && {entering: new Map([[box.order[0] ?? 'a1', step]])})};
 					return panel.layoutPanel(box, look).rows.map(row => paintSpanRow(row, depth));
 				}),

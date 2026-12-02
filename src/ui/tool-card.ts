@@ -38,7 +38,8 @@ function markOf(kind: MarkKind, lift?: number): string {
 	return `${sg.muted}${glyph('cross')}${sg.reset}`;
 }
 
-const glyphOf = (family: ToolFamily): string => `${sgr().muted}${glyph(FAMILY_GLYPH[family])}${sgr().reset}`;
+// Only a shell command keeps a type glyph: `$` tells a command apart from a tool name.
+const shellGlyph = (family: ToolFamily): {glyph?: string} => (family === 'shell' ? {glyph: `${sgr().muted}${glyph(FAMILY_GLYPH.shell)}${sgr().reset}`} : {});
 
 const durationText = (ms: number | undefined): string | undefined => (ms !== undefined && ms >= DURATION_MIN_MS ? formatElapsed(ms) : undefined);
 
@@ -96,7 +97,7 @@ function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): s
 	const detail = said !== '' ? [toolOneLiner(t.name, t.input, scrub).split('\n')[0]!, summary].filter(p => p !== undefined && p !== '').join(' · ') : summary !== undefined ? `· ${summary}` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
-		glyph: glyphOf(toolFamily(t.name)),
+		...shellGlyph(toolFamily(t.name)),
 		title: said !== '' ? boldText(said) : genericTitle(t.name, t.input, scrub),
 		...(detail !== '' && {detail}),
 		...(right !== undefined && {right}),
@@ -131,7 +132,7 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): stri
 	const detail = summary !== '' ? [command, refusal].filter(p => p !== undefined && p !== '').join(' · ') : refusal !== undefined ? `· ${refusal}` : extra > 0 ? `+${extra} lines` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
-		glyph: glyphOf('shell'),
+		...shellGlyph('shell'),
 		title: summary !== '' ? boldText(summary) : bashTitle(first),
 		...(detail !== '' && {detail}),
 		...(right !== '' && {right}),
@@ -241,7 +242,6 @@ export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width 
 	const names = budget >= NAMES_MIN_CELLS ? truncateCells(sum.names.join(', '), budget) : '';
 	return statusRow({
 		mark: markOf('ok', lift),
-		glyph: `${sg.muted}${glyph(sum.glyph)}${sg.reset}`,
 		title: `${sg.bold}${sum.title}${sg.boldOff}`,
 		...(names !== '' && {detail: names}),
 		...(right !== undefined && {right}),
@@ -259,7 +259,7 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const right = durationText(elapsed);
 	return statusRow({
 		mark: `${sg.accent}${frame}${sg.reset}`,
-		glyph: glyphOf(family),
+		...shellGlyph(family),
 		title,
 		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : command !== '' ? {detail: command} : {}),
 		...(right !== undefined && {right}),

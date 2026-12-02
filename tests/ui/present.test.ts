@@ -20,7 +20,6 @@ import {
 	statusLineText,
 	tasksBarText,
 	modeBadge,
-	verbFor,
 	pickWorkingVerb,
 	WORKING_VERBS,
 	sendingLines,
@@ -99,8 +98,8 @@ test('liveTail keeps framing code whose fence opened before the window', () => {
 test('tool block keeps at most five result rows, the footer included', () => {
 	const plainBlock = (text: string, width?: number) =>
 		stripStyles(formatToolBlock({name: 'WebFetch', input: {url: 'u'}, isError: false, text}, scrub, width));
-	assert.equal(plainBlock('1\n2\n3\n4\n5'), ['✓ ⊕ WebFetch u', '  ⎿  1', '     2', '     3', '     4', '     5'].join('\n'));
-	assert.equal(plainBlock('1\n2\n3\n4\n5\n6\n7\n'), ['✓ ⊕ WebFetch u', '  ⎿  1', '     2', '     3', '     4', '     … +3 lines (ctrl+o to expand)'].join('\n'));
+	assert.equal(plainBlock('1\n2\n3\n4\n5'), ['✓ WebFetch u', '  ⎿  1', '     2', '     3', '     4', '     5'].join('\n'));
+	assert.equal(plainBlock('1\n2\n3\n4\n5\n6\n7\n'), ['✓ WebFetch u', '  ⎿  1', '     2', '     3', '     4', '     … +3 lines (ctrl+o to expand)'].join('\n'));
 });
 
 test('tool block rows are counted as the chat shows them, not as source lines', () => {
@@ -152,8 +151,6 @@ test('working verbs and the mode badge', () => {
 	assert.equal(pickWorkingVerb(() => 0), WORKING_VERBS[0]);
 	assert.equal(pickWorkingVerb(() => 0.9999), WORKING_VERBS[WORKING_VERBS.length - 1]);
 	assert.equal(pickWorkingVerb(() => 0, WORKING_VERBS[0]), WORKING_VERBS[1]);
-	assert.equal(verbFor('box-1', 3), verbFor('box-1', 3));
-	assert.ok((WORKING_VERBS as readonly string[]).includes(verbFor('box-1', 3)));
 	assert.equal(modeBadge('default'), '');
 	assert.equal(modeBadge('acceptEdits'), '⏵⏵ edits');
 	assert.equal(modeBadge('plan'), '⏸ plan');
@@ -191,9 +188,9 @@ test('tool results: Edit and Write summarise, refusals show denied, Bash keeps t
 	const strip = (s: string) => s.replace(/\u001b\[\d+m/g, '');
 	const block = (name: string, input: unknown, isError: boolean, text: string) =>
 		strip(formatToolBlock({name, input, isError, text}, scrub));
-	assert.match(block('Edit', {file_path: '/app/a.ts', old_string: 'a', new_string: 'b\nc'}, false, 'The file has been updated'), /^✓ ✎ Edit {2}▫? ?.*\/app\/a\.ts {2}\+2 −1/m);
-	assert.match(block('Write', {file_path: '/app/b.ts', content: 'x\ny\n'}, false, 'File created'), /^✓ ✎ Write {2}◇ \/app\/b\.ts {2}\+2 −0 {2}new file$/m);
-	assert.match(block('Read', {file_path: '/app/b.ts'}, false, '1\tx\n2\ty\n'), /^✓ ▤ Read \/app\/b\.ts {2}· 2 lines$/);
+	assert.match(block('Edit', {file_path: '/app/a.ts', old_string: 'a', new_string: 'b\nc'}, false, 'The file has been updated'), /^✓ Edit .*\/app\/a\.ts {2}\+2 −1/m);
+	assert.match(block('Write', {file_path: '/app/b.ts', content: 'x\ny\n'}, false, 'File created'), /^✓ Write \/app\/b\.ts {2}\+2 −0 {2}new file$/m);
+	assert.match(block('Read', {file_path: '/app/b.ts'}, false, '1\tx\n2\ty\n'), /^✓ Read \/app\/b\.ts {2}· 2 lines$/);
 	assert.match(block('Glob', {pattern: '*.ts'}, false, '/a.ts\n/b.ts'), /· 2 files$/);
 	assert.match(block('Glob', {pattern: '*.ts'}, false, 'No files found'), /· 0 files$/);
 	assert.match(block('Bash', {command: 'x'}, true, "The user doesn't want to proceed with this tool use."), /^✗ \$ x {2}· denied$/);
@@ -310,7 +307,7 @@ test('an Edit is a file card: header with counts, then numbered rows in red and 
 	const patch = {hunks: [{oldStart: 9, newStart: 9, lines: [' keep', '-old', '+new1', '+new2']}]};
 	const raw = cardOf({name: 'Edit', input: {file_path: '/a.ts'}, isError: false, text: 'ok', patch}, 80);
 	assert.deepEqual(stripStyles(raw).split('\n'), [
-		'✓ ✎ Edit  ◇ /a.ts  +2 −1',
+		'✓ Edit /a.ts  +2 −1',
 		'  │  9  9   keep',
 		'  │ 10    - old',
 		'  │    10 + new1',
@@ -335,17 +332,17 @@ test('an Edit is a file card: header with counts, then numbered rows in red and 
 test('a Write shows the head of a new file, an overwrite as a diff, and the same content twice is a bare header', () => {
 	const content = Array.from({length: 13}, (_, i) => `l${i + 1}`).join('\n');
 	const created = stripStyles(cardOf({name: 'Write', input: {file_path: '/n.ts', content}, isError: false, text: 'ok', patch: {hunks: [], created: true}}, 80)).split('\n');
-	assert.equal(created[0], '✓ ✎ Write  ◇ /n.ts  +13 −0  new file');
+	assert.equal(created[0], '✓ Write /n.ts  +13 −0  new file');
 	assert.equal(created[1], '  │  1 l1');
 	assert.equal(created.length, 1 + 10 + 1);
 	assert.equal(created.at(-1), '  │ … +3 lines (ctrl+o to expand)');
 
 	const patch = {hunks: [{oldStart: 1, newStart: 1, lines: ['-a', '-b', '+c']}]};
 	const over = stripStyles(cardOf({name: 'Write', input: {file_path: '/n.ts', content: 'c'}, isError: false, text: 'ok', patch}, 80)).split('\n');
-	assert.deepEqual(over, ['✓ ✎ Write  ◇ /n.ts  +1 −2', '  │ 1   - a', '  │ 2   - b', '  │   1 + c']);
+	assert.deepEqual(over, ['✓ Write /n.ts  +1 −2', '  │ 1   - a', '  │ 2   - b', '  │   1 + c']);
 
 	const same = stripStyles(cardOf({name: 'Write', input: {file_path: '/n.ts', content: 'c'}, isError: false, text: 'ok', patch: {hunks: []}}, 80));
-	assert.equal(same, '✓ ✎ Write  ◇ /n.ts  +0 −0');
+	assert.equal(same, '✓ Write /n.ts  +0 −0');
 });
 
 test('card rows stay inside the width and their lines are scrubbed', () => {
@@ -371,7 +368,7 @@ test('errors and refusals of Edit and Write keep the old result, without a card'
 		const out = strip(formatToolBlock({name, input: {file_path: '/a.ts', content: 'b'}, isError: true, text: 'boom', patch}, scrub));
 		assert.ok(!out.includes('+ b') && !out.includes('- a'), out);
 		assert.ok(out.split('\n').length <= 3, out);
-		assert.ok(out.startsWith(`✗ ✎ ${name} /a.ts`), out);
+		assert.ok(out.startsWith(`✗ ${name} /a.ts`), out);
 	}
 });
 

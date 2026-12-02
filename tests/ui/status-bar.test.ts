@@ -29,11 +29,13 @@ const BASE: StatusInput = {
 const bar = (input: Partial<StatusInput>, width: number, depth: ColorDepth = 'none', ascii = false): string =>
 	stripStyles(withColorDepth(depth, () => chatStatusRow({...BASE, ...input}, width, {frame: '⣾', depth, ascii})));
 
-test('idle, wide: every segment in the fixed order', () => {
+test('idle, wide: every segment in the fixed order; a calm context, the account and the branch stay out', () => {
 	const row = bar({}, 200);
-	const order = ['idle', 'opus-4-5 (task light', 'ctx ▰▰▰▱▱▱ 48%', 'work · 5h 82%', '2 agents', 'yena ⎇ develop'].map(p => row.indexOf(p));
+	const order = ['idle', 'opus-4-5 (task light', '5h 82%', '2 agents', 'yena'].map(p => row.indexOf(p));
 	assert.ok(order.every(i => i >= 0), row);
 	assert.deepEqual(order, [...order].sort((a, b) => a - b));
+	assert.doesNotMatch(row, /ctx|work|develop|⎇/);
+	assert.match(bar({context: {used: 150_000, limit: 200_000}}, 200), /opus-4-5 \(task light · chat strong\) · ctx 75% · 5h 82%/);
 });
 
 test('running: spinner, verb, elapsed, tokens (no interrupt hint); shorter forms keep the activity', () => {
@@ -55,10 +57,11 @@ test('context: tones by fraction, percent clamps, tokens only without a limit', 
 	assert.equal(contextTone(0.6), 'warn');
 	assert.equal(contextTone(0.85), 'error');
 	const plain = (c: Parameters<typeof contextSegment>[0]) => stripStyles(contextSegment(c, {frame: '', depth: 'none'})!.forms[0]!);
-	assert.equal(plain({used: 300_000, limit: 200_000}), 'ctx ▰▰▰▰▰▰ 100%');
-	assert.equal(plain({used: 84_000}), 'ctx 84k');
+	assert.equal(plain({used: 300_000, limit: 200_000}), 'ctx 100%');
+	assert.equal(plain({used: 120_000, limit: 200_000}), 'ctx 60%');
+	assert.equal(contextSegment({used: 84_000}, {frame: ''}), undefined, 'no limit, no segment');
 	assert.equal(contextSegment(undefined, {frame: ''}), undefined);
-	assert.deepEqual(contextSegment({used: 1, limit: 2}, {frame: '', depth: 'none'})!.forms.map(stripStyles), ['ctx ▰▰▰▱▱▱ 50%', 'ctx 50%']);
+	assert.equal(contextSegment({used: 1, limit: 2}, {frame: '', depth: 'none'}), undefined, 'below the warn level it is hidden');
 	const hot = withColorDepth('truecolor', () => contextSegment({used: 190_000, limit: 200_000}, {frame: '', depth: 'truecolor'})!.forms[0]!);
 	assert.ok(hot.includes(`${ESC}[`) && hot.includes('95%'));
 });
@@ -66,7 +69,7 @@ test('context: tones by fraction, percent clamps, tokens only without a limit', 
 test('contextShown drives the meter and percentage, the tone follows toneAt', () => {
 	const ctx = {used: 190_000, limit: 200_000};
 	const o = {frame: '', depth: 'none' as ColorDepth};
-	assert.deepEqual(contextSegment(ctx, o, {fraction: 0.5, toneAt: 0.5})!.forms.map(stripStyles), ['ctx ▰▰▰▱▱▱ 50%', 'ctx 50%']);
+	assert.deepEqual(contextSegment(ctx, o, {fraction: 0.5, toneAt: 0.5})!.forms.map(stripStyles), ['ctx 50%']);
 	const at = (toneAt: number) => withColorDepth('truecolor', () => contextSegment(ctx, {frame: '', depth: 'truecolor'}, {fraction: 0.5, toneAt})!.forms[0]!);
 	assert.notEqual(at(0.3), at(0.95));
 	assert.equal(at(0.3), at(0.1));
@@ -103,11 +106,12 @@ test('segments drop from the right as the width shrinks, never above the width, 
 	assert.ok(bar(input, 25).startsWith('⣾'));
 });
 
-test('ascii replaces the meter and branch glyphs', () => {
-	const row = bar({}, 200, 'none', true);
-	assert.match(row, /ctx ###---/);
-	assert.match(row, /yena @ develop/);
-	assert.ok(!row.includes('⎇') && !row.includes('▰'));
+test('no meter or branch glyphs, in ascii or not', () => {
+	for (const ascii of [false, true]) {
+		const row = bar({context: {used: 190_000, limit: 200_000}}, 200, 'none', ascii);
+		assert.match(row, /ctx 95%/);
+		assert.ok(!/[⎇▰▱#]/.test(row), row);
+	}
 });
 
 test('hostile model, account, branch and project names are scrubbed and cut', () => {
