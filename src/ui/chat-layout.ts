@@ -95,7 +95,7 @@ export function liveLayout(needs: LiveNeeds): LiveHeights {
 		{id: 'toolExtra', min: 0, desired: Math.max(0, tools - 1), priority: 50},
 		{id: 'shellExtra', min: 0, desired: Math.max(0, shell - 1), priority: 45},
 		{id: 'typing', min: 0, desired: typing, priority: 50},
-		{id: 'rules', min: 2, desired: 2, priority: 68},
+		{id: 'rules', min: 1, desired: 1, priority: 68},
 		{id: 'inputExtra', min: 0, desired: input - 1, priority: 30},
 		{id: 'queued', min: Math.min(1, queued), desired: queued, priority: 10},
 		{id: 'tail', min: Math.min(1, tail), desired: tail, priority: 5},

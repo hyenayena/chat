@@ -1385,7 +1385,7 @@ export function ChatView(props: ChatViewProps) {
 	}, {isActive: focused});
 
 	useEffect(() => {
-		host?.setTitle?.(barTitle, sessionId8);
+		host?.setTitle?.(barTitle);
 	});
 
 	useEffect(() => {
@@ -1415,7 +1415,6 @@ export function ChatView(props: ChatViewProps) {
 		return armExpiry(resetsAt * 1000, clock, render);
 	}, [resetsAt, clock, render]);
 	const pin = props.pin?.current();
-	const sessionId8 = t.sessionId ? scrub(t.sessionId).slice(0, 8) : undefined;
 	const barTitle = scrub(controller.title ?? newTitleOf(noun));
 	const barTasks = (controller.tasks ?? []).filter(
 		task => !(t.profile && ((task.subagentType !== undefined && t.profile.names.has(task.subagentType)) || (task.toolUseId !== undefined && isProfileId(t.profile, task.toolUseId)) || (task.id !== undefined && isProfileId(t.profile, task.id)))),
@@ -1579,7 +1578,7 @@ export function ChatView(props: ChatViewProps) {
 	const toolRows = toolLayout(toolCount, live.tools).rows;
 	const tail = live.tail > 0 ? rawTail.slice(-live.tail) : [];
 	while (tail.length < live.tail) tail.push('');
-	shownRef.current = {...shownRef.current, inputRows, vimNormal: vimNormal && live.hint > 0, hintRows: live.hint, waiting: running && ed.text === '', belowInput: ruleRows / 2, topRules: ruleRows / 2, typing: live.typing > 0 && typing ? typing.cells : []};
+	shownRef.current = {...shownRef.current, inputRows, vimNormal: vimNormal && live.hint > 0, hintRows: live.hint, waiting: running && ed.text === '', belowInput: 0, topRules: ruleRows, typing: live.typing > 0 && typing ? typing.cells : []};
 
 	return (
 		<Box flexDirection="column">
@@ -1631,7 +1630,6 @@ export function ChatView(props: ChatViewProps) {
 			) : (
 				<InputLine text={ed.text} cursor={ed.cursor} columns={columns} maxRows={inputRows} shell={shellMode} />
 			)}
-			{ruleRows > 0 && <Text {...(shellMode ? inkTone('shell') : {dimColor: true})}>{rule}</Text>}
 			{live.hint > 0 && (
 				<Text dimColor wrap="truncate">
 					{hintRowText({keyHint: keyHintRef.current, confirm: confirmText, notice: t.notice, vimNormal}, Math.max(1, columns - 1)) || ' '}

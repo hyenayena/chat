@@ -533,13 +533,6 @@ export function pickWorkingVerb(random = Math.random, previous?: string): string
 	return pool[Math.floor(random() * pool.length)] ?? 'Working';
 }
 
-// Stable for a seed and beat, so a box does not change its verb on every render.
-export function verbFor(seed: string, beat: number): string {
-	let h = 2166136261;
-	for (const c of `${seed}:${beat}`) h = Math.imul(h ^ c.codePointAt(0)!, 16777619) >>> 0;
-	return WORKING_VERBS[h % WORKING_VERBS.length] ?? 'Working';
-}
-
 const MODE_BADGE: Record<ChatMode, string> = {default: '', acceptEdits: '⏵⏵ edits', plan: '⏸ plan', auto: '⏵⏵ auto'};
 
 export const modeBadge = (mode: ChatMode): string => MODE_BADGE[mode];

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {ChatEvent, PlanItem} from '../../src/public.js';
 import {fixedRowBudget, liveRowCap, ROW_BREAKPOINTS} from '../../src/kit.js';
-import {PANEL} from '../../src/ui/agent-panel.js';
 import {initialAgents, reduceAgents, type AgentsState} from '../../src/ui/agents.js';
 import {activityZone, headerLayout, liveLayout, SHELL_LIVE_MAX_ROWS, promptBudget, viewerHeight, type LiveHeights, type LiveNeeds} from '../../src/ui/chat-layout.js';
 import type {PlanView} from '../../src/ui/plan-widget.js';
@@ -86,35 +85,34 @@ test('the live parts drop in the documented order as the room shrinks', () => {
 	}
 });
 
-test('the rules around the input outrank every tool row, and the tool rows outrank extra input rows', () => {
+test('the rule above the input outranks every tool row, and the tool rows outrank extra input rows', () => {
 	const squeezed = liveLayout(needs({rows: 24, headerHeight: 8, inputNeeded: 6, tools: 4}));
 	assert.equal(squeezed.budget, 4);
-	assert.equal(squeezed.rules, 0, 'two rule rows do not fit in the one spare row, and nothing below them is shown');
+	assert.equal(squeezed.rules, 1, 'the one rule takes the one spare row');
 	assert.equal(squeezed.tools, 0);
 	assert.equal(squeezed.input, 1);
 	const live = liveLayout(needs({rows: 24, headerHeight: 6, inputNeeded: 6, tools: 4}));
 	assert.equal(frameOf(live), live.used);
-	assert.equal(live.rules, 2, 'a growing tool list cannot take the rules');
+	assert.equal(live.rules, 1, 'a growing tool list cannot take the rule');
 	assert.equal(live.tools, 1);
 	assert.equal(live.input, 1);
 });
 
-test('at 24 rows a full agent box still fits, and the live tail is squeezed while the boxes are full', () => {
+test('at 24 rows every agent gets its row and the live area keeps its input', () => {
 	const header = headerLayout(noPlan(), agents(2), {rows: 24, columns: 100, scrub});
-	assert.equal(header.panel.height, PANEL.fullHeight);
+	assert.equal(header.panel.height, 2);
 	assert.equal(fixedRowBudget(24), 12);
 	const live = liveLayout(needs({rows: 24, headerHeight: header.height}));
-	assert.equal(live.tail, 0);
 	assert.ok(live.input >= 1);
 	assert.ok(header.height + live.used <= 12);
-	const calm = liveLayout(needs({rows: 24, headerHeight: 0}));
-	assert.ok(calm.tail > 0);
 });
 
 test('the agent panel shrinks before the plan, and neither takes the status, input or activity rows', () => {
 	const roomy = headerLayout(plan({expanded: true}), agents(2), {rows: 24, columns: 100, scrub});
-	assert.equal(roomy.planHeight, 6, 'the expanded plan is windowed to what is left after the minimums');
-	assert.equal(roomy.panel.height, PANEL.tinyHeight, 'the boxes gave way to their minimum');
+	assert.equal(roomy.panel.height, 2, 'one row per agent');
+	const crowded = headerLayout(plan({expanded: true}), agents(12), {rows: 24, columns: 100, scrub});
+	assert.ok(crowded.panel.height < 12, 'many agents give way to the plan');
+	assert.ok(roomy.planHeight > 1, 'the expanded plan takes what is left after the minimums');
 	assert.ok(roomy.height <= fixedRowBudget(24) - 3);
 	const alone = headerLayout(noPlan(), agents(2), {rows: 24, columns: 100, scrub});
 	assert.ok(alone.height <= fixedRowBudget(24) - 3);

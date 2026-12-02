@@ -83,7 +83,7 @@ test('profile agents draw no panel box and no running tool; a typing row shows i
 	await t.h.settle();
 	const text = t.frame().join('\n');
 	assert.match(text, /Skeptic, Dreamer typing…/);
-	assert.doesNotMatch(text, /╭/);
+	assert.doesNotMatch(text, /^\S [Ss]keptic\b/m);
 	assert.doesNotMatch(text, /Agent\b/);
 });
 
@@ -152,13 +152,13 @@ test('the profile noun names the chat in the title and the notices', async () =>
 	assert.ok(plain.titles.some(x => x.includes('New chat')));
 });
 
-test('an ordinary chat still draws its agent boxes and no typing row', async () => {
+test('an ordinary chat still draws its agent rows and no typing row', async () => {
 	const t = setup(false);
 	await t.h.settle();
 	t.controller.setState('running');
 	spawn(t.controller, 'a1', 'skeptic');
 	await t.h.settle();
-	assert.match(t.frame().join('\n'), /╭/);
+	assert.match(t.frame().join('\n'), /^\S [Ss]keptic\b/m);
 	assert.doesNotMatch(t.frame().join('\n'), /typing…/);
 });
 

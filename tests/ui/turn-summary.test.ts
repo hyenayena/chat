@@ -24,7 +24,7 @@ const row = (summary: TurnSummary, outcome: Parameters<typeof turnSummaryRow>[1]
 	stripStyles(withColorDepth('none', () => turnSummaryRow(summary, outcome, width, {ascii})));
 
 test('the full row', () => {
-	assert.equal(row(S, 'ok', 120), '✓ 2m 14s · 3 files changed +42 −7 · 5 tools · ↓ 18k tokens · ctrl+o files');
+	assert.equal(row(S, 'ok', 120), '✓ 2m 14s · 3 files +42 −7');
 });
 
 test('marks per outcome, ascii', () => {
@@ -35,9 +35,7 @@ test('marks per outcome, ascii', () => {
 
 test('singular words and no empty parts', () => {
 	const one = row({...S, tools: 1, files: [], filesTotal: 1, outputTokens: 0}, 'ok', 120);
-	assert.match(one, /1 file changed/);
-	assert.match(one, /1 tool\b(?!s)/);
-	assert.ok(!one.includes('tokens'));
+	assert.equal(one, '✓ 2m 14s · 1 file +42 −7');
 	assert.equal(row({...S, tools: 0, files: [], filesTotal: 0, added: 0, removed: 0, outputTokens: 0, durationMs: 31_000}, 'ok', 120), '✓ 31s');
 });
 
@@ -51,7 +49,7 @@ test('drops from the right and never exceeds the width', () => {
 		}
 	}
 	assert.ok(seen.size > 3);
-	assert.match(row(S, 'ok', 50), /^✓ 2m 14s · 3 files changed \+42 −7 · 5 tools$/);
+	assert.equal(row(S, 'ok', 26), '✓ 2m 14s · 3 files +42 −7');
 	assert.equal(row(S, 'ok', 20), '✓ 2m 14s');
 });
 

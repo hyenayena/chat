@@ -29,16 +29,10 @@ export function turnSummaryRow(summary: TurnSummary, outcome: TurnOutcome, width
 	const label = outcome === 'interrupted' ? ` ${paint('interrupted', 'warn')}` : '';
 	const segments: BarSegment[] = [{forms: [`${mark}${label} ${formatElapsed(summary.durationMs)}`], keep: true}];
 	if (summary.filesTotal > 0) {
-		const base = `${plural(summary.filesTotal, 'file')} changed`;
+		const base = plural(summary.filesTotal, 'file');
 		const counts = `${paint(`+${summary.added}`, 'added')} ${paint(`${glyph('minus', {ascii})}${summary.removed}`, 'removed')}`;
 		segments.push({forms: [`${base} ${counts}`]});
 	}
-	if (summary.tools > 0) segments.push({forms: [plural(summary.tools, 'tool')]});
-	if (summary.outputTokens > 0) {
-		const tokens = `↓ ${formatTokens(summary.outputTokens)}`;
-		segments.push({forms: [`${tokens} tokens`, tokens]});
-	}
-	if (summary.filesTotal > 0) segments.push({forms: [paint('ctrl+o files', 'muted')]});
 	return segmentBar(segments, Math.max(1, width), {depth, ascii});
 }
 

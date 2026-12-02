@@ -2,7 +2,7 @@ import React, {useSyncExternalStore} from 'react';
 import {Box, Text} from 'ink';
 import {fadeStyled, pressedRow} from '../kit.js';
 import type {ViewHost} from '../../../../src/api.js';
-import {useEntering, useFrameDeadline, useSpinner, useTween, useViewHost, useTerminalSize} from './kit.js';
+import {useEntering, useFrameDeadline, useSpinner, useViewHost, useTerminalSize} from './kit.js';
 import {PLAN, planVisible, planWidgetRows, type PlanView} from './plan-widget.js';
 import type {Scrub} from './tool-args.js';
 import type {Store} from './store.js';
@@ -17,8 +17,7 @@ export function PlanWidget({store, host, scrub, rows, maxRows, pressed}: PlanWid
 	const step = useEntering(planVisible(view) ? 'plan' : undefined);
 	const spinner = useSpinner(animated);
 	useFrameDeadline(view.flash?.until);
-	const meter = useTween(view.items.length === 0 ? 0 : view.items.filter(i => i.status === 'completed').length / view.items.length);
-	const lines = planWidgetRows(view, {columns, rows: rows ?? terminal.rows, maxRows: maxRows ?? PLAN.expandedMax, scrub, spinner, now: Date.now(), meter});
+	const lines = planWidgetRows(view, {columns, rows: rows ?? terminal.rows, maxRows: maxRows ?? PLAN.expandedMax, scrub, spinner, now: Date.now()});
 	if (lines.length === 0) return null;
 	return (
 		<Box flexDirection="column">

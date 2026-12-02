@@ -131,7 +131,7 @@ test('a key finishes the header animation', async () => {
 	assert.equal(lineCount(b.header.lastFrame()), after);
 });
 
-test('a box click during the plan animation opens the box under the pointer', async () => {
+test('an agent click during the plan animation opens the agent under the pointer', async () => {
 	const b = await mountBoth(40);
 	spawn(b.controller, 'a1', 'Explore');
 	b.controller.ui({kind: 'plan', items: plan});
@@ -139,14 +139,14 @@ test('a box click during the plan animation opens the box under the pointer', as
 	b.f.press(2, 0);
 	await b.header.settle(15);
 	const lines = stripStyles(b.header.lastFrame()).split('\n');
-	const top = lines.findIndex(l => l.includes('╭'));
+	const top = lines.findIndex(l => /^\S Explore\b/.test(l));
 	assert.ok(top > 0, lines.join('|'));
-	b.f.press(3, top + 1);
+	b.f.press(3, top);
 	await b.view.settle(60);
 	assert.match(stripStyles(b.view.lastFrame()), /Subagent Explore · read-only/);
 });
 
-test('an added agent box grows the panel in at most 4 heights', async () => {
+test('an added agent row grows the panel in at most 4 heights', async () => {
 	const b = await mountBoth(40);
 	spawn(b.controller, 'a1', 'Explore');
 	await b.view.settle(400);

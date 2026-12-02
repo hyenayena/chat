@@ -969,7 +969,7 @@ test('the plan shows as a widget in the chat without a header slot and goes when
 		],
 	});
 	await t.settle(300);
-	assert.match(plainFrame(t), /☰ Plan 1\/3/);
+	assert.match(plainFrame(t), /Plan 1\/3/);
 	assert.match(plainFrame(t), /Coding/);
 	assert.match(plainFrame(t), /○ Docs/);
 	assert.doesNotMatch(plainFrame(t), /☒|☐/, 'the old live checklist is gone');
@@ -1212,12 +1212,13 @@ test('mouse: a click on the input moves the cursor there; malformed events are i
 	assert.equal(m.listeners.length, 1);
 	t.press('hello world');
 	await t.settle();
-	assert.equal(m.click(7, 7), false);
-	assert.equal(m.click(7, 6), true);
-	assert.equal(m.send({kind: 'press', button: 'left', x: 60, y: 6}), false);
-	assert.equal(m.send({kind: 'press', button: 'left', x: 2, y: 6, width: 'x'}), false);
+	assert.equal(m.click(7, 6), false, 'the rule above the input');
+	assert.equal(m.click(7, 8), false, 'the hint row below the input');
+	assert.equal(m.click(7, 7), true);
+	assert.equal(m.send({kind: 'press', button: 'left', x: 60, y: 7}), false);
+	assert.equal(m.send({kind: 'press', button: 'left', x: 2, y: 7, width: 'x'}), false);
 	assert.equal(m.click(7, 2), false);
-	assert.equal(m.send({kind: 'press', button: 'right', x: 2, y: 6}), false);
+	assert.equal(m.send({kind: 'press', button: 'right', x: 2, y: 7}), false);
 	t.press('X');
 	await t.settle();
 	t.press(ENTER);
@@ -1227,7 +1228,7 @@ test('mouse: a click on the input moves the cursor there; malformed events are i
 	assert.equal(m.listeners.length, 0);
 });
 
-test('mouse: in vim NORMAL the input sits above its rule and the mode line, and the cursor stays on a character', async () => {
+test('mouse: in vim NORMAL the input sits under its rule and above the mode line, and the cursor stays on a character', async () => {
 	const m = mouseFakeHost();
 	const t = setup(undefined, {host: m.host, inputMode: () => 'vim'});
 	await t.settle();
@@ -1236,12 +1237,12 @@ test('mouse: in vim NORMAL the input sits above its rule and the mode line, and 
 	t.press(ESC);
 	await t.settle(60);
 	assert.equal(m.click(2, 8), false);
-	assert.equal(m.click(2, 7), false);
-	assert.equal(m.click(2, 6), true);
+	assert.equal(m.click(2, 6), false);
+	assert.equal(m.click(2, 7), true);
 	t.press('x');
 	await t.settle();
 	assert.match(t.lastFrame(), /> bc/);
-	assert.equal(m.click(40, 6), true);
+	assert.equal(m.click(40, 7), true);
 	t.press('x');
 	await t.settle();
 	assert.match(t.lastFrame(), /> b(?!c)/);
@@ -1479,14 +1480,15 @@ test('blocks are separated by one empty line; a notice line belongs to the block
 	assert.deepEqual(shape, ['gap', ' > hi ', 'gap', '● hello', 'gap', 'Allowed Bash', '✓ $ ls']);
 });
 
-test('the input sits between two rules; the mode shows in the status bar', async () => {
+test('the input sits under one rule; the mode shows in the status bar', async () => {
 	const t = setup({columns: 40, rows: 20});
 	await t.settle();
 	const rule = '─'.repeat(39);
-	assert.match(t.lastFrame(), new RegExp(`${rule}\\n> ?\\n${rule}`));
+	assert.match(t.lastFrame(), new RegExp(`${rule}\\n> ?\\n(?!─)`));
+	assert.equal(t.lastFrame().split(rule).length - 1, 1);
 	t.controller.setMode('plan');
 	await t.settle();
-	assert.match(t.lastFrame(), new RegExp(`${rule}\\n[^\\n]*\\n[^\\n]*⏸ plan`));
+	assert.match(t.lastFrame(), new RegExp(`${rule}\\n[^\\n]*\\n[^\\n]*\\n[^\\n]*⏸ plan`));
 	assert.doesNotMatch(t.lastFrame(), /shift\+tab/);
 });
 
@@ -1729,12 +1731,12 @@ test('an account change and a pin are printed as notices', async () => {
 	assert.match(t.printed[1] as string, /Now on account "spare" instead of "work"/);
 });
 
-test('the status bar shows the pinned account at once and stars it once the chat runs on it', async () => {
+test('the status bar shows a pinned account at once and stars it once the chat runs on it', async () => {
 	let pinned: string | undefined;
 	const pin = fakePin(() => pinned);
 	const t = setup(undefined, {initialAccount: 'work', pin});
 	await t.settle();
-	assert.equal(bar(t), 'idle · work');
+	assert.equal(bar(t), 'idle', 'the usual account is not shown');
 	pinned = 'spare';
 	pin.refresh();
 	await t.settle();
@@ -1745,7 +1747,7 @@ test('the status bar shows the pinned account at once and stars it once the chat
 	pinned = undefined;
 	pin.refresh();
 	await t.settle();
-	assert.equal(bar(t), 'idle · spare');
+	assert.equal(bar(t), 'idle');
 });
 
 test('Esc interrupts at once early in a turn, later only when pressed twice within a short time', () => {
@@ -1767,8 +1769,8 @@ test('a turn summary is printed after the turn, the status bar stays the last ro
 	t.controller.setState('idle');
 	await t.settle();
 	const block = t.printed.map(stripStyles).join('\n');
-	assert.match(block, /✓ 2m 14s · 1 file changed \+3 −1 · 2 tools/);
-	assert.equal(bar(t), 'idle · proj ⎇ develop');
+	assert.match(block, /✓ 2m 14s · 1 file \+3 −1$/m);
+	assert.equal(bar(t), 'idle · proj');
 });
 
 test('a short plain turn prints no summary', async () => {
@@ -1819,7 +1821,7 @@ test('the live frame has no empty rule, tool or header block when nothing fills 
 	const t = setup({columns: 80, rows: 40});
 	await t.settle(30);
 	const lines = plainFrame(t).replace(/\n+$/, '').split('\n');
-	assert.equal(lines.filter(l => /^─+$/.test(l)).length, 2, 'the rules around the input');
+	assert.equal(lines.filter(l => /^─+$/.test(l)).length, 1, 'the rule above the input');
 	const blank = lines.map((l, i) => (l.trim() === '' ? i : -1)).filter(i => i >= 0);
 	assert.deepEqual(blank, [lines.length - 2], 'only the hint row above the status bar is blank in the idle frame');
 	const small = setup({columns: 80, rows: 8});

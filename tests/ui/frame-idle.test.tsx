@@ -171,7 +171,7 @@ function mountEntering() {
 	return {plan, agents};
 }
 
-test('an agent box and a plan appearing subscribe while entering and leave the clock quiet', () => withColorDepth('truecolor', async () => {
+test('an agent row and a plan appearing subscribe while entering and leave the clock quiet', () => withColorDepth('truecolor', async () => {
 	const t = mountEntering();
 	await t.plan.settle(20);
 	assert.ok(frameClock.size() >= 1);
@@ -190,7 +190,7 @@ test('a tool start subscribes while entering', () => withColorDepth('truecolor',
 	assert.ok(frameClock.size() >= 1);
 }));
 
-test('reduced motion: an agent box and a plan never subscribe', async () => {
+test('reduced motion: an agent row and a plan never subscribe', async () => {
 	setMotionPref(true);
 	const t = mountEntering();
 	await t.plan.settle(100);

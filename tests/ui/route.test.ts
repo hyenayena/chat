@@ -29,7 +29,7 @@ test('route-start shows a running Routing tool that the route event removes', ()
 	const started = run([{type: 'state', state: 'running'}, {type: 'route-start'}]);
 	const tool = started.state.tools.get(ROUTE_TOOL_ID);
 	assert.deepEqual(tool, {id: ROUTE_TOOL_ID, name: 'Routing', input: undefined, elapsedSeconds: 0});
-	assert.equal(stripStyles(runningToolRow(tool!, scrub, 80, '⠋', 0)), '⠋ ◦ Routing…');
+	assert.equal(stripStyles(runningToolRow(tool!, scrub, 80, '⠋', 0)), '⠋ Routing…');
 	assert.equal(toolHeader('Routing', undefined, scrub), 'Routing…');
 	const routed = run([{type: 'route', route: {outcome: 'rated', main: 'standard', rated: 'standard'}, source: 'message'}], started.state);
 	assert.equal(routed.state.tools.has(ROUTE_TOOL_ID), false);

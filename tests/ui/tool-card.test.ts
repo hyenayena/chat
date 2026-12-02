@@ -47,11 +47,11 @@ test('the duration shows from one second on, right-aligned and muted', () => {
 });
 
 test('single-line results move into the header as a muted summary', () => {
-	assert.equal(plain(read('/a.ts')), '✓ ▤ Read /a.ts  · 2 lines');
-	assert.equal(plain({name: 'Glob', input: {pattern: '*.ts'}, isError: false, text: '/a.ts\n/b.ts'}), '✓ ⌕ Glob *.ts  · 2 files');
-	assert.equal(plain(grep('x')), '✓ ⌕ Grep x  · 2 files');
-	assert.equal(plain(grep('x', {text: 'No matches found'})), '✓ ⌕ Grep x  · no matches');
-	assert.equal(plain({name: 'AskUserQuestion', input: {questions: [{question: 'Which?'}]}, isError: false, text: 'secret'}), '✓ ◦ AskUserQuestion Which?  · answered');
+	assert.equal(plain(read('/a.ts')), '✓ Read /a.ts  · 2 lines');
+	assert.equal(plain({name: 'Glob', input: {pattern: '*.ts'}, isError: false, text: '/a.ts\n/b.ts'}), '✓ Glob *.ts  · 2 files');
+	assert.equal(plain(grep('x')), '✓ Grep x  · 2 files');
+	assert.equal(plain(grep('x', {text: 'No matches found'})), '✓ Grep x  · no matches');
+	assert.equal(plain({name: 'AskUserQuestion', input: {questions: [{question: 'Which?'}]}, isError: false, text: 'secret'}), '✓ AskUserQuestion Which?  · answered');
 });
 
 test('other results hang under the header, five rows with the head kept', () => {
@@ -63,7 +63,7 @@ test('other results hang under the header, five rows with the head kept', () => 
 
 test('errors: a plain reason row from the first useful line, nothing red', () => {
 	const call: ToolLike = {name: 'Edit', input: {file_path: '/a.ts'}, isError: true, text: '<tool_use_error>String to replace not found in file.\nmore</tool_use_error>'};
-	assert.deepEqual(plain(call).split('\n'), ['✗ ✎ Edit /a.ts', '  ⎿  String to replace not found in file.']);
+	assert.deepEqual(plain(call).split('\n'), ['✗ Edit /a.ts', '  ⎿  String to replace not found in file.']);
 	const raw = at16(call);
 	assert.ok(raw.startsWith(`${SGR.dim}✗${SGR.reset}`), JSON.stringify(raw));
 	assert.ok(raw.includes('\n  ⎿  String'), JSON.stringify(raw));
@@ -131,7 +131,7 @@ test('yena run_command: the description is the summary, then the command line', 
 	const name = 'mcp__yena__run_command';
 	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ $ List the projects  Yena project list');
 	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ $ Yena project list');
-	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ ▤ Read /a  · 1 line');
+	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ Read /a  · 1 line');
 	const running = stripStyles(runningToolRow({id: 't', name, input: {command: 'mod list', description: 'List modules'}, elapsedSeconds: 2}, id, 60, '⠙', 0));
 	assert.match(running, /^⠙ \$ List modules {2}Yena mod list +2\.0s$/);
 });
@@ -167,18 +167,18 @@ test('foldSummary counts distinct paths and patterns, in order of first appearan
 test('a fold prints as one row; names are cut to fit; the duration is the wall span', () => {
 	const items = [read('/a.ts', {startedAt: 1000, durationMs: 300}), read('/b.ts', {startedAt: 1400, durationMs: 1500}), grep('TODO', {startedAt: 1500, durationMs: 200})];
 	const wide = stripStyles(formatToolGroup(items, id, 80));
-	assert.match(wide, /^✓ ▤ Read 2 files, searched 1 pattern {2}a\.ts, b\.ts, "TODO" +1\.9s$/);
+	assert.match(wide, /^✓ Read 2 files, searched 1 pattern {2}a\.ts, b\.ts, "TODO" +1\.9s$/);
 	assert.equal(stringCells(wide), 80);
 	const narrow = stripStyles(formatToolGroup(items, id, 60));
 	assert.ok(stringCells(narrow) <= 60 && narrow.includes('…'), narrow);
 	for (const w of [10, 20, 30, 40]) assert.ok(styledCells(formatToolGroup(items, id, w)) <= w, String(w));
 	assert.ok(!/\ds$/.test(stripStyles(formatToolGroup([read('/a'), read('/b')], id, 80))), 'no duration without timestamps');
-	assert.equal(stripStyles(formatToolGroup([read('/a.ts')], id, 80)), '✓ ▤ Read /a.ts  · 2 lines');
+	assert.equal(stripStyles(formatToolGroup([read('/a.ts')], id, 80)), '✓ Read /a.ts  · 2 lines');
 });
 
 test('running rows: the frame, the family glyph, activity and the elapsed time', () => {
 	const tool = {id: 't', name: 'Agent', input: {subagent_type: 'coder', description: 'Fix'}, elapsedSeconds: 0, startedAt: 10_000, activity: {name: 'Read', input: {file_path: '/a.ts'}}};
-	assert.equal(stripStyles(runningToolRow(tool, id, 80, '⠋', 10_500)), '⠋ ✦ Agent coder: Fix  → Read /a.ts');
+	assert.equal(stripStyles(runningToolRow(tool, id, 80, '⠋', 10_500)), '⠋ Agent coder: Fix  → Read /a.ts');
 	assert.match(stripStyles(runningToolRow(tool, id, 60, '⠋', 24_000)), /14s$/);
 	assert.match(stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5'}, elapsedSeconds: 3}, id, 60, '⠙', 0)), /^⠙ \$ sleep 5 +3\.0s$/);
 	for (const w of [8, 20, 40]) assert.ok(styledCells(runningToolRow(tool, id, w, '⠋', 99_000)) <= w);

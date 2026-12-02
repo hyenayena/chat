@@ -79,9 +79,10 @@ test('the header tree and the chat tree share the rows: together within rows - 3
 	}
 });
 
-test('header clicks hit the plan and the agent boxes at the heights both trees agree on', async () => {
+test('header clicks hit the plan and the agent rows at the heights both trees agree on', async () => {
 	const {f, view, header} = await mountBoth(30, 100);
-	const planRows = lineCount(header.lastFrame().split('╭')[0] ?? '');
+	const agentTop = (frame: string): number => stripStyles(frame).split('\n').findIndex(l => /^\S (Explore|Coder)\b/.test(l));
+	const planRows = agentTop(header.lastFrame());
 	assert.ok(planRows >= 1);
 	assert.equal(f.press(2, 0), true);
 	await view.settle(60);
@@ -89,9 +90,9 @@ test('header clicks hit the plan and the agent boxes at the heights both trees a
 	cleanup.push(() => expanded.unmount());
 	await expanded.settle(60);
 	assert.match(stripStyles(expanded.lastFrame()), /Step 1\b/);
-	const expandedPlanRows = lineCount(expanded.lastFrame().split('╭')[0] ?? '');
+	const expandedPlanRows = agentTop(expanded.lastFrame());
 	assert.ok(expandedPlanRows > planRows);
-	assert.equal(f.press(3, expandedPlanRows + 1), true);
+	assert.equal(f.press(3, expandedPlanRows), true);
 	await view.settle(60);
 	assert.match(stripStyles(view.lastFrame()), /Subagent (Explore|Coder) · read-only/);
 });

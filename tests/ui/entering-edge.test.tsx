@@ -70,7 +70,7 @@ function realRows(width: number): string[] {
 		rows.push(...formatToolCard(t, scrub, width).split('\n'));
 	}
 	for (let lift = 0; lift < HIGHLIGHT_STEPS; lift++) rows.push(...formatToolGroup([done('/a.ts'), done('/b.ts')], scrub, width, lift).split('\n'));
-	rows.push(...planWidgetRows(planView, {columns: width + 1, rows: 40, maxRows: 10, scrub, spinner: '⠹', now: 1000, meter: 0.4}));
+	rows.push(...planWidgetRows(planView, {columns: width + 1, rows: 40, maxRows: 10, scrub, spinner: '⠹', now: 1000}));
 	const layout = layoutPanel(agentsState(), {columns: width + 1, rows: 40, maxRows: 16, scrub, entering: new Map([['a1', 0], ['a2', 1]])});
 	for (const row of layout.rows) rows.push(paintSpanRow(row, 'truecolor'));
 	rows.push(`${ESC}]8;;https://example.com${ESC}\\link${ESC}]8;;${ESC}\\ ${ESC}[1;38;2;1;2;3mbold${ESC}[0m`);

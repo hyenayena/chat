@@ -30,13 +30,13 @@ test('visibility: no plan, stale, and a finished plan once idle are hidden', () 
 });
 
 test('summary at 24 rows or more: header, active form with the spinner, next item', () => {
-	assert.deepEqual(rows(view()), ['☰ Plan 1/4 ▰▱▱▱', '  ⠹ Writing tests', '  ○ Update the docs']);
-	assert.deepEqual(rows(view({running: false})), ['☰ Plan 1/4 ▰▱▱▱', '  › Writing tests', '  ○ Update the docs']);
+	assert.deepEqual(rows(view()), ['Plan 1/4', '  ⠹ Writing tests', '  ○ Update the docs']);
+	assert.deepEqual(rows(view({running: false})), ['Plan 1/4', '  › Writing tests', '  ○ Update the docs']);
 });
 
 test('below the tall tier it collapses to one row; below the short tier or 30 columns it is hidden', () => {
 	assert.equal(rows(view(), look({rows: ROW_BREAKPOINTS.tall - 1})).length, 1);
-	assert.match(rows(view(), look({rows: ROW_BREAKPOINTS.tall - 1, columns: 100}))[0]!, /^☰ Plan 1\/4 ▰▱▱▱ · ⠹ Writing tests · next: Update the docs$/);
+	assert.match(rows(view(), look({rows: ROW_BREAKPOINTS.tall - 1, columns: 100}))[0]!, /^Plan 1\/4 · ⠹ Writing tests · next: Update the docs$/);
 	assert.deepEqual(rows(view(), look({rows: ROW_BREAKPOINTS.short - 1})), []);
 	assert.deepEqual(rows(view(), look({columns: PLAN.minColumns - 1})), []);
 	assert.equal(rows(view(), look({rows: ROW_BREAKPOINTS.short, columns: PLAN.minColumns})).length, 1);
@@ -70,7 +70,7 @@ test('the flash shows ok text on the header row until it expires', () => {
 	assert.match(rows(view({flash}), look({now: 999}))[0]!, /✓ Read the code$/);
 	assert.doesNotMatch(rows(view({flash}), look({now: 1000}))[0]!, /Read the code/);
 	const done = items.map(i => ({...i, status: 'completed' as const}));
-	assert.match(rows(view({items: done}))[0]!, /Plan 4\/4 ▰▰▰▰ +✓ done$/);
+	assert.match(rows(view({items: done}))[0]!, /Plan 4\/4 +✓ done$/);
 });
 
 test('every row fits columns - 1, wide text included, in colour', () => {
@@ -102,7 +102,7 @@ test('item text is scrubbed and colour depth is honoured', () => {
 
 test('the viewer lists every item at the width', () => {
 	const out = withColorDepth('none', () => planViewerRows(items, 60, id).map(stripStyles));
-	assert.deepEqual(out, ['☰ Plan 1/4 ▰▱▱▱', '  ✓ Read the code', '  › Writing tests', '  ○ Update the docs', '  ○ Ship']);
+	assert.deepEqual(out, ['Plan 1/4', '  ✓ Read the code', '  › Writing tests', '  ○ Update the docs', '  ○ Ship']);
 	assert.deepEqual(planViewerRows([], 60, id), []);
 });
 
@@ -137,7 +137,3 @@ test('plan tool rows: one-liners and the TodoWrite summary', () => {
 	assert.match(block, /TodoWrite 2 items +· 1\/2 done/);
 });
 
-test('look.meter overrides the fill of the meter', () => {
-	assert.match(rows(view(), look({meter: 0.75, rows: ROW_BREAKPOINTS.tall - 1}))[0]!, /1\/4 ▰▰▰▱/);
-	assert.match(rows(view(), look({rows: ROW_BREAKPOINTS.tall - 1}))[0]!, /1\/4 ▰▱▱▱/);
-});

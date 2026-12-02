@@ -169,7 +169,7 @@ test('a click on the plan header flashes its first row inverse and then lets go'
 	assert.equal(frameClock.size(), 0);
 });
 
-test('a click on an agent box inverts its top border row only for a moment', async () => {
+test('a click on an agent row inverts it only for a moment', async () => {
 	const f = headerHostFake();
 	const t = setup({}, {host: f.host as never});
 	await t.settle();
@@ -177,13 +177,13 @@ test('a click on an agent box inverts its top border row only for a moment', asy
 	t.controller.ui({kind: 'tool-use', toolUseId: 'a1', name: 'Agent', input: {subagent_type: 'Explore', prompt: 'Prompt of Explore'}});
 	await t.settle();
 	const header = await mountHeader(f.headers);
-	assert.equal(f.press(3, 1), true);
+	assert.equal(f.press(3, 0), true);
 	await header.settle(20);
 	const lines = header.lastFrame().split('\n');
-	assert.ok(lines[0]!.startsWith(INVERSE), 'the whole top border row is inverse');
-	assert.equal(lines.slice(1).some(l => l.includes(INVERSE) && /│/.test(l)), false, 'the body rows are not');
+	assert.ok(lines[0]!.startsWith(INVERSE), 'the whole row is inverse');
+	assert.equal(lines.slice(1).some(l => l.includes(INVERSE)), false, 'no other row is');
 	await header.settle(150);
-	assert.equal(header.lastFrame().split('\n')[0]!.startsWith(INVERSE), false, 'only the opened box title stays inverse');
+	assert.equal(header.lastFrame().split('\n')[0]!.startsWith(INVERSE), false, 'only the opened agent name stays inverse');
 });
 
 test('with reduced motion a header click does not flash', async () => {
