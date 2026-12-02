@@ -1,6 +1,7 @@
 {
 	"name": "chat",
 	"version": "0.7.19",
+	"category": "io",
 	"description": "Provider-neutral chat: the chat contract and the chat UI",
 	"runtime": "node",
 	"entry": "src/index.ts",
