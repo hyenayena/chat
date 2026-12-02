@@ -1,9 +1,10 @@
-import {colorDepth, formatElapsed, glyph, highlightTone, paintTokens, ruledRows, statusRow, stringCells, truncateCells, wrapRows, type GlyphName, type ThemeTone} from '../kit.js';
+import {colorDepth, formatElapsed, glyph, highlightTone, paintTokens, ruledRows, statusRow, stringCells, truncateCells, wrapRows, type GlyphName} from '../kit.js';
 import {FILE_TOOLS, formatFileCard} from './file-card.js';
 import {highlighterFor} from './highlight.js';
 import {sgr} from './sgr.js';
 import {displayName, inputField, plural, refusalSummary, resultSummary, toolArgs, toolOneLiner, type Scrub} from './tool-args.js';
 import {DURATION_MIN_MS, FAMILY_GLYPH, toolFamily, type ToolFamily} from './tool-kind.js';
+import {RUN_COMMAND_TOOL} from '../public.js';
 import {ROUTE_TOOL_NAME, type RunningTool, type ToolOut} from './transcript.js';
 
 export {DURATION_MIN_MS};
@@ -27,13 +28,14 @@ const paintRows = (style: string, text: string): string =>
 				.map(line => `${style}${line}${sgr().reset}`)
 				.join('\n');
 
+// A failed call is drawn muted, never red: the assistant reads the error and works around it.
 type MarkKind = 'ok' | 'error' | 'refused';
 
 function markOf(kind: MarkKind, lift?: number): string {
 	const sg = sgr();
-	if (lift !== undefined) return `${highlightTone(kind === 'ok' ? 'ok' : kind === 'error' ? 'error' : 'muted', lift)}${glyph(kind === 'ok' ? 'check' : 'cross')}${sg.reset}`;
+	if (lift !== undefined) return `${highlightTone(kind === 'ok' ? 'ok' : 'muted', lift)}${glyph(kind === 'ok' ? 'check' : 'cross')}${sg.reset}`;
 	if (kind === 'ok') return `${sg.ok}${glyph('check')}${sg.reset}`;
-	return `${kind === 'error' ? sg.error : sg.muted}${glyph('cross')}${sg.reset}`;
+	return `${sg.muted}${glyph('cross')}${sg.reset}`;
 }
 
 const glyphOf = (family: ToolFamily): string => `${sgr().muted}${glyph(FAMILY_GLYPH[family])}${sgr().reset}`;
@@ -59,8 +61,7 @@ export function bashExit(text: string): {code?: number; rest: string} {
 	return m === null ? {rest: text} : {code: Number(m[1]), rest: text.slice(m[0].length)};
 }
 
-const reasonRow = (text: string, scrub: Scrub, width: number): string =>
-	paintRows(sgr().error, truncateCells(`${RESULT_PREFIX}${errorReason(scrub(text.slice(0, RESULT_INPUT_CAP)))}`, width));
+const reasonRow = (text: string, scrub: Scrub, width: number): string => truncateCells(`${RESULT_PREFIX}${errorReason(scrub(text.slice(0, RESULT_INPUT_CAP)))}`, width);
 
 function hangingBody(text: string, scrub: Scrub, width: number): string[] {
 	const body = scrub(text.slice(0, RESULT_INPUT_CAP)).replace(/\n+$/, '');
@@ -78,16 +79,26 @@ function hangingBody(text: string, scrub: Scrub, width: number): string[] {
 	return [paintRows(sgr().muted, resultLines(shown).join('\n'))];
 }
 
+// The model's own short summary of a call (its `description` field), one line: Bash and yena's run_command take one.
+const SUMMARY_TOOLS: readonly string[] = ['Bash', RUN_COMMAND_TOOL];
+export function callSummary(name: string, input: unknown, scrub: Scrub): string {
+	return SUMMARY_TOOLS.includes(name) ? scrub(inputField(input, 'description')).replace(/\s+/g, ' ').trim() : '';
+}
+
+const boldText = (text: string): string => `${sgr().bold}${text}${sgr().boldOff}`;
+
 function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): string {
 	const refusal = refusalSummary(t);
 	const kind: MarkKind = refusal !== undefined ? 'refused' : t.isError ? 'error' : 'ok';
 	const summary = resultSummary(t);
 	const right = durationText(t.durationMs);
+	const said = callSummary(t.name, t.input, scrub);
+	const detail = said !== '' ? [toolOneLiner(t.name, t.input, scrub).split('\n')[0]!, summary].filter(p => p !== undefined && p !== '').join(' · ') : summary !== undefined ? `· ${summary}` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		glyph: glyphOf(toolFamily(t.name)),
-		title: genericTitle(t.name, t.input, scrub),
-		...(summary !== undefined && {detail: `· ${summary}`}),
+		title: said !== '' ? boldText(said) : genericTitle(t.name, t.input, scrub),
+		...(detail !== '' && {detail}),
 		...(right !== undefined && {right}),
 		width,
 	});
@@ -115,13 +126,15 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): stri
 	const background = typeof t.input === 'object' && t.input !== null && (t.input as {run_in_background?: unknown}).run_in_background === true;
 	const duration = durationText(t.durationMs);
 	const right = [failed ? `exit ${exit.code}` : undefined, background ? 'in background' : undefined, duration].filter((p): p is string => p !== undefined).join(' · ');
-	const tone: ThemeTone = failed ? 'error' : 'muted';
+	const summary = callSummary(t.name, t.input, scrub);
+	const command = extra > 0 ? `${first} +${extra} lines` : first;
+	const detail = summary !== '' ? [command, refusal].filter(p => p !== undefined && p !== '').join(' · ') : refusal !== undefined ? `· ${refusal}` : extra > 0 ? `+${extra} lines` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		glyph: glyphOf('shell'),
-		title: bashTitle(first),
-		...(refusal !== undefined ? {detail: `· ${refusal}`} : extra > 0 ? {detail: `+${extra} lines`} : {}),
-		...(right !== '' && {right, rightTone: tone}),
+		title: summary !== '' ? boldText(summary) : bashTitle(first),
+		...(detail !== '' && {detail}),
+		...(right !== '' && {right}),
 		width,
 	});
 	if (refusal !== undefined) return header;
@@ -239,14 +252,16 @@ export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width 
 export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, frame: string, now: number): string {
 	const sg = sgr();
 	const family = toolFamily(tool.name);
-	const title = tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
+	const summary = callSummary(tool.name, tool.input, scrub);
+	const title = summary !== '' ? boldText(summary) : tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
+	const command = summary === '' ? '' : (tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : toolOneLiner(tool.name, tool.input, scrub)).split('\n')[0]!;
 	const elapsed = tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : tool.elapsedSeconds * 1000;
 	const right = durationText(elapsed);
 	return statusRow({
 		mark: `${sg.accent}${frame}${sg.reset}`,
 		glyph: glyphOf(family),
 		title,
-		...(tool.activity !== undefined && {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`}),
+		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : command !== '' ? {detail: command} : {}),
 		...(right !== undefined && {right}),
 		width: Math.max(1, Math.floor(width)),
 	});

@@ -136,7 +136,7 @@ test('tool rows: a status mark, a family glyph, the bold name and plain argument
 	const failed = withColorDepth('16', () => formatToolBlock({name: 'WebFetch', input: {url: 'u'}, isError: true, text: 'boom'}, scrub));
 	assert.ok(ok.startsWith(`${SGR.green}✓${SGR.reset} `), JSON.stringify(ok));
 	assert.ok(ok.includes(`${SGR.bold}WebFetch${SGR.boldOff} u`));
-	assert.ok(failed.startsWith(`${SGR.red}✗${SGR.reset} `), JSON.stringify(failed));
+	assert.ok(failed.startsWith(`${SGR.dim}✗${SGR.reset} `) && !failed.includes(SGR.red), JSON.stringify(failed));
 	assert.match(stripStyles(failed), /\n {2}⎿ {2}boom$/);
 	assert.equal(stripStyles(formatToolBlock({name: 'Read', input: {file_path: '/a'}, isError: true, text: ''}, scrub)).split('\n')[1], '  ⎿  failed');
 });

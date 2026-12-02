@@ -61,12 +61,13 @@ test('other results hang under the header, five rows with the head kept', () => 
 	assert.equal(rows[5], '     … +3 lines (ctrl+o to expand)');
 });
 
-test('errors: a red reason row from the first useful line', () => {
+test('errors: a plain reason row from the first useful line, nothing red', () => {
 	const call: ToolLike = {name: 'Edit', input: {file_path: '/a.ts'}, isError: true, text: '<tool_use_error>String to replace not found in file.\nmore</tool_use_error>'};
 	assert.deepEqual(plain(call).split('\n'), ['✗ ✎ Edit /a.ts', '  ⎿  String to replace not found in file.']);
 	const raw = at16(call);
-	assert.ok(raw.startsWith(`${SGR.red}✗${SGR.reset}`));
-	assert.ok(raw.includes(`${SGR.red}  ⎿  String`));
+	assert.ok(raw.startsWith(`${SGR.dim}✗${SGR.reset}`), JSON.stringify(raw));
+	assert.ok(raw.includes('\n  ⎿  String'), JSON.stringify(raw));
+	assert.ok(!raw.includes(SGR.red), JSON.stringify(raw));
 	assert.equal(errorReason('Error: boom   here\nsecond'), 'boom here');
 	assert.equal(errorReason('\n  \n'), 'failed');
 	assert.equal(errorReason('<tool_use_error></tool_use_error>'), 'failed');
@@ -100,7 +101,7 @@ test('Bash: header without the name, exit only when non-zero, the output tail in
 	const failed = plain({name: 'Bash', input: {command: 'npm test'}, isError: true, text: 'Exit code 1\nnot ok 1\n', durationMs: 12_000}).split('\n');
 	assert.match(failed[0]!, /^✗ \$ npm test +exit 1 · 12s$/);
 	assert.deepEqual(failed.slice(1), ['  │ not ok 1']);
-	assert.ok(at16({name: 'Bash', input: {command: 'x'}, isError: true, text: 'Exit code 3\nno'}).includes(`${SGR.red}exit 3`));
+	assert.ok(!at16({name: 'Bash', input: {command: 'x'}, isError: true, text: 'Exit code 3\nno'}).includes(SGR.red));
 });
 
 test('Bash: empty output has no box; an error without a code gets a reason row', () => {
@@ -115,6 +116,24 @@ test('Bash: a multi-line command shows its first line and +N lines; background i
 	assert.equal(row, '✓ $ cd app  +2 lines');
 	const bg = plain({name: 'Bash', input: {command: 'sleep 9', run_in_background: true}, isError: false, text: 'started'}, 60).split('\n')[0]!;
 	assert.match(bg, /^✓ \$ sleep 9 +in background$/);
+});
+
+test('Bash: the description is the summary of the action and the command follows it', () => {
+	const ok = plain({name: 'Bash', input: {command: 'npm ci\nnpm test', description: 'Install  and\ntest'}, isError: false, text: ''}).split('\n');
+	assert.deepEqual(ok, ['✓ $ Install and test  npm ci +1 lines']);
+	assert.equal(plain({name: 'Bash', input: {command: 'rm x', description: 'Remove x'}, isError: true, text: "The user doesn't want to proceed with this tool use."}), '✓ $ Remove x  rm x · denied'.replace('✓', '✗'));
+	assert.equal(plain({name: 'Bash', input: {command: 'ls', description: '   '}, isError: false, text: ''}), '✓ $ ls');
+	const running = stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5', description: 'Wait'}, elapsedSeconds: 3}, id, 60, '⠙', 0));
+	assert.match(running, /^⠙ \$ Wait {2}sleep 5 +3\.0s$/);
+});
+
+test('yena run_command: the description is the summary, then the command line', () => {
+	const name = 'mcp__yena__run_command';
+	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ $ List the projects  Yena project list');
+	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ $ Yena project list');
+	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ ▤ Read /a  · 1 line');
+	const running = stripStyles(runningToolRow({id: 't', name, input: {command: 'mod list', description: 'List modules'}, elapsedSeconds: 2}, id, 60, '⠙', 0));
+	assert.match(running, /^⠙ \$ List modules {2}Yena mod list +2\.0s$/);
 });
 
 test('Bash highlights the command once the highlighter is ready and stays plain before', async () => {
@@ -213,7 +232,7 @@ test('lift recolours only the mark and nothing changes without it', () => {
 		assert.equal(formatToolGroup(items, id, 80, 3).replace(highlightTone('ok', 3), toneSgr('ok')), base);
 		assert.ok(formatToolCard(read('/a.ts'), id, 80, 1).includes(highlightTone('ok', 1)));
 		const failed = read('/a.ts', {isError: true, text: 'boom'});
-		assert.ok(formatToolCard(failed, id, 80, 0).includes(highlightTone('error', 0)));
+		assert.ok(formatToolCard(failed, id, 80, 0).includes(highlightTone('muted', 0)));
 		assert.equal(formatToolCard(failed, id, 80), formatToolCard(failed, id, 80, undefined));
 	});
 });

@@ -46,7 +46,7 @@ const entryLine = (e: AgentEntry, scrub: Scrub): SpanRow | undefined => {
 		case 'notice':
 			return [{text: firstLine(scrub(e.text)), tone: 'dim'}];
 		case 'tool':
-			return [{text: firstLine(toolOneLiner(e.name, e.input, scrub)), ...(e.isError === true && {tone: 'del' as const})}];
+			return [{text: firstLine(toolOneLiner(e.name, e.input, scrub))}];
 		case 'thinking':
 			return undefined;
 	}
