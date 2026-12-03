@@ -48,6 +48,7 @@ import {parseSlash, slashHints, type SlashHints} from './slash.js';
 import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {isActive} from './status-bar.js';
+import {formatToolGroupOpen} from './tool-card.js';
 import type {PhraseMotion} from './phrase-motion.js';
 import type {StartHandoff, StartStore} from '../chat-start.js';
 import {turnFilesRows} from './turn-summary.js';
@@ -97,6 +98,8 @@ export interface ChatViewProps {
 	loadTranscript?: () => Promise<ViewerLine[]>;
 	inputMode?: () => 'normal' | 'vim';
 	phraseMotion?: () => PhraseMotion;
+	// Draws the printed blocks again: a folded group a click opened closes on the next message.
+	refreshPrints?: () => void;
 	reveal?: (s: string) => string;
 	projectDir?: string;
 	readBranch?: () => Promise<string | undefined>;
@@ -494,7 +497,7 @@ export function ChatView(props: ChatViewProps) {
 					if (out.kind === 'tool' || out.kind === 'tool-group' || out.kind === 'audit' || out.kind === 'route-block' || out.kind === 'profile-line' || out.kind === 'direction' || out.kind === 'no-answer') {
 						const width = lastWidthRef.current > 1 ? lastWidthRef.current - 1 : undefined;
 						const text = formatOut(out, scrub, reveal, width, props.profile);
-						const options: PrintOptions = {render: w => formatOut(out, scrub, reveal, w, props.profile)};
+						const options: PrintOptions = out.kind === 'tool-group' ? foldOptions(out) : {render: w => formatOut(out, scrub, reveal, w, props.profile)};
 						if (out.kind === 'audit') printNotice(text, options);
 						else print(text, options);
 						continue;
@@ -715,8 +718,29 @@ export function ChatView(props: ChatViewProps) {
 	);
 
 	// Only Enter typed in the view may start a shell run: text that arrives otherwise always goes to the model.
+	// A click on a printed group's first row opens it into its calls; the next message closes every open group.
+	const openFoldsRef = useRef(new Set<object>());
+	const foldOptions = (out: Extract<Out, {kind: 'tool-group'}>): PrintOptions => ({
+		render: w => (openFoldsRef.current.has(out) ? formatToolGroupOpen(out.items, scrub, w) : formatOut(out, scrub, reveal, w, props.profile)),
+		actions: [
+			{
+				line: 0,
+				press: () => {
+					const open = openFoldsRef.current;
+					if (open.has(out)) open.delete(out);
+					else open.add(out);
+				},
+			},
+		],
+	});
+	const closeFolds = () => {
+		if (openFoldsRef.current.size === 0) return;
+		openFoldsRef.current.clear();
+		props.refreshPrints?.();
+	};
 	const submit = useCallback((typed: boolean) => {
 		const raw = edRef.current.text;
+		closeFolds();
 		if (typed && isShellLine(raw)) {
 			if (props.start) return setT(setNotice(tRef.current, STARTING_SHELL_NOTICE));
 			return submitShell(raw);

@@ -273,7 +273,7 @@ test('assistantPrint points each action at its header row after wrapping and ind
 	const actions = block.options.actions ?? [];
 	assert.equal(actions.length, 1);
 	assert.match(rows[actions[0]!.line]!.trim(), /^╭─ js .* copy ─╮$/);
-	assert.equal(actions[0]!.copy, 'let x = 1;');
+	assert.equal((actions[0] as {copy: string}).copy, 'let x = 1;');
 	assert.equal(strip(formatAssistantBlock(md, id, false, 40)).includes('copy'), false);
 	assert.equal(assistantPrint('no code here', id, {copyLabel: true}).options.actions, undefined);
 });
@@ -434,7 +434,7 @@ test('a long code block is capped in the chat and complete in the viewer rows', 
 	const md = ['```', ...Array.from({length: 200}, (_, i) => `l${i}`), '```'].join('\n');
 	const printed = assistantPrint(md, scrub, {width: 40, copyLabel: true});
 	assert.equal(printed.text.split('\n').length, CODE_BLOCK_ROWS + 2);
-	assert.equal(printed.options.actions![0]!.copy.split('\n').length, 200);
+	assert.equal((printed.options.actions![0] as {copy: string}).copy.split('\n').length, 200);
 	assert.equal(assistantRows(md, scrub, 40, {full: true}).length, 202);
 	assert.ok(assistantRows(md, scrub, 40).length < 202);
 });

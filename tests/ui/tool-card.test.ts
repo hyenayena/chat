@@ -246,13 +246,15 @@ test('the running mark is muted, so the blinking dot stays gray', () =>
 		assert.ok(row.startsWith(`${toneSgr('muted', 'truecolor')}⏺`), JSON.stringify(row.slice(0, 40)));
 	}));
 
-test('a command group: one muted row that counts Bash and yena commands and leaves out a kind with none', () => {
+test('a command group: one muted row that counts Bash and Yena commands and leaves out a kind with none', () => {
 	const bash = (command: string) => ({name: 'Bash', input: {command}, isError: false, text: 'x'});
 	const yena = (input: object) => ({name: 'mcp__yena__run_command', input, isError: false, text: 'x'});
 	const row = (items: ToolLike[]) => stripStyles(formatToolGroup(items, id, 80));
-	assert.equal(row([bash('ls'), bash('pwd'), yena({command: 'mod list'}), yena({commands: ['a', 'b']})]), '✓ Ran 2 Bash commands and 3 yena commands');
-	assert.equal(row([bash('ls'), bash('pwd')]), '✓ Ran 2 Bash commands');
-	assert.equal(row([yena({command: 'a'}), yena({command: 'b'})]), '✓ Ran 2 yena commands');
+	assert.equal(row([bash('ls'), bash('pwd'), yena({command: 'mod list'}), yena({commands: ['a', 'b']})]), '[✓✓✓✓] Ran 2 Bash commands and 3 Yena commands');
+	assert.equal(row([bash('ls'), bash('pwd')]), '[✓✓] Ran 2 Bash commands');
+	assert.equal(row([yena({command: 'a'}), yena({command: 'b'})]), '[✓✓] Ran 2 Yena commands');
+	assert.equal(row([bash('ls'), {...bash('false'), isError: true, text: 'Exit code 1'}, bash('pwd')]), '[✓✗✓] Ran 3 Bash commands', 'a failed command is a cross in its place');
+	assert.match(row(Array.from({length: 40}, (_, i) => bash(`c${i}`))), /^\[✓{19}…\] Ran 40 Bash commands/, 'a long run ends its box in …');
 	assert.equal(row([bash('ls')]).split('\n')[0], '✓ $ ls', 'one command stays its own row');
 	withColorDepth('truecolor', () => assert.ok(formatToolGroup([bash('ls'), bash('pwd')], id, 80).includes(`${toneSgr('muted', 'truecolor')}Ran 2 Bash commands`)));
 });

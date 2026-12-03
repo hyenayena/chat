@@ -241,7 +241,7 @@ function spanMs(items: readonly ToolLike[]): number | undefined {
 	return end >= start ? end - start : undefined;
 }
 
-// `Ran 10 Bash commands and 2 yena commands`; a kind with none is left out. A yena call with several lines counts each.
+// `Ran 10 Bash commands and 2 Yena commands`; a kind with none is left out. A yena call with several lines counts each.
 export function commandGroupTitle(items: readonly ToolLike[]): string {
 	let bash = 0;
 	let yena = 0;
@@ -252,9 +252,19 @@ export function commandGroupTitle(items: readonly ToolLike[]): string {
 			yena += Array.isArray(list) && list.length > 0 ? list.length : 1;
 		}
 	}
-	const parts = [bash > 0 ? `${plural(bash, 'Bash command')}` : '', yena > 0 ? `${plural(yena, 'yena command')}` : ''].filter(p => p !== '');
+	const parts = [bash > 0 ? `${plural(bash, 'Bash command')}` : '', yena > 0 ? `${plural(yena, 'Yena command')}` : ''].filter(p => p !== '');
 	return `Ran ${parts.join(' and ')}`;
 }
+
+// `[✓✓✗✓]`: one mark per command in order, the brackets muted; past a quarter of the row the box ends in `…`.
+export const commandBox = (items: readonly ToolLike[], width: number, lift?: number): string => {
+	const sg = sgr();
+	const room = Math.max(1, Math.floor(width / 4));
+	const kindOf = (t: ToolLike): MarkKind => (refusalSummary(t) !== undefined ? 'refused' : t.isError ? 'error' : 'ok');
+	const marks = items.slice(0, items.length > room ? room - 1 : room).map(t => markOf(kindOf(t), lift));
+	if (items.length > room) marks.push(`${sg.muted}${glyph('ellipsis')}${sg.reset}`);
+	return `${sg.muted}[${sg.reset}${marks.join('')}${sg.muted}]${sg.reset}`;
+};
 
 export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width = 100, lift?: number): string {
 	if (items.length === 1) return formatToolCard(items[0]!, scrub, width, lift);
@@ -262,7 +272,7 @@ export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width 
 	const sg = sgr();
 	if (items.every(t => foldClass(t.name) === 'command')) {
 		const right = durationText(spanMs(items));
-		return statusRow({mark: markOf('ok', lift), title: `${sg.muted}${commandGroupTitle(items)}${sg.reset}`, ...(right !== undefined && {right}), width: w});
+		return statusRow({mark: commandBox(items, w, lift), title: `${sg.muted}${commandGroupTitle(items)}${sg.reset}`, ...(right !== undefined && {right}), width: w});
 	}
 	const sum = foldSummary(items, scrub);
 	const right = durationText(spanMs(items));
@@ -276,6 +286,12 @@ export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width 
 		...(right !== undefined && {right}),
 		width: w,
 	});
+}
+
+// An opened group: its row, then every call's own card.
+export function formatToolGroupOpen(items: readonly ToolLike[], scrub: Scrub, width = 100): string {
+	if (items.length <= 1) return formatToolGroup(items, scrub, width);
+	return [formatToolGroup(items, scrub, width), ...items.map(t => formatToolCard(t, scrub, width))].join('\n');
 }
 
 export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, frame: string, now: number): string {

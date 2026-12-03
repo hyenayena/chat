@@ -116,6 +116,12 @@ export const toolsGallerySection: GallerySection = {
 		const ok = (name: string, input: unknown, text = '', extra: object = {}) => ({kind: 'tool' as const, name, input, isError: false, text, ...extra});
 		const fail = (name: string, input: unknown, text: string, extra: object = {}) => ({kind: 'tool' as const, name, input, isError: true, text, ...extra});
 		const fold = [read('present.ts', 120, 1000), read('wrap.ts', 40, 1400), read('tool-card.ts', 80, 1800), grep('TODO', 2000), grep('fixme', 2200)];
+		const commands = [
+			ok('Bash', {command: 'git status'}, '', {startedAt: 1000, durationMs: 400}),
+			ok('Bash', {command: 'npm run build'}, '', {startedAt: 1400, durationMs: 2600}),
+			fail('Bash', {command: 'npm run lint'}, 'Exit code 1', {startedAt: 4000, durationMs: 900}),
+			ok('mcp__yena__run_command', {command: 'mod list'}, 'core 0.23.26', {startedAt: 4900, durationMs: 300}),
+		];
 		const items = [
 			ok('Glob', {pattern: 'src/**/*.ts'}, 'src/a.ts\nsrc/b.ts\nsrc/c.ts'),
 			ok('Bash', {command: 'ls src'}, lsOutput, {durationMs: 1800}),
@@ -136,7 +142,7 @@ export const toolsGallerySection: GallerySection = {
 			const width = Math.max(1, columns - 1);
 			const shells = shellRuns.flatMap(r => shellBlock.formatShellBlock(r, scrub, width, {ascii, depth}));
 			const running = card.runningToolRow({id: 'r1', name: 'Agent', input: {subagent_type: 'coder', description: 'Fix the parser'}, elapsedSeconds: 0, startedAt: 1000, activity: {name: 'Read', input: {file_path: 'src/parse.ts'}}}, scrub, width, spinnerFrame(0, {ascii, style: 'blink'}), 15_000);
-			const blocks = [running, card.formatToolCard(read('present.ts', 120, 1000), scrub, width), card.formatToolGroup(fold, scrub, width), ...items.map(t => card.formatToolCard(t, scrub, width))];
+			const blocks = [running, card.formatToolCard(read('present.ts', 120, 1000), scrub, width), card.formatToolGroup(fold, scrub, width), card.formatToolGroup(commands, scrub, width), ...items.map(t => card.formatToolCard(t, scrub, width))];
 			return [...blocks.flatMap(b => b.split('\n')), ...shells];
 		};
 	},
