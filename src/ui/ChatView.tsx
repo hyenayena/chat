@@ -49,6 +49,7 @@ import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {isActive} from './status-bar.js';
 import {formatToolGroupOpen} from './tool-card.js';
+import {foldClass} from './tool-kind.js';
 import type {PhraseMotion} from './phrase-motion.js';
 import type {StartHandoff, StartStore} from '../chat-start.js';
 import {turnFilesRows} from './turn-summary.js';
@@ -517,6 +518,8 @@ export function ChatView(props: ChatViewProps) {
 				dropSending(event.text);
 				setT(sentStep.state);
 				printOuts(sentStep.out);
+				// A blank row on each side sets the user's message apart, even right after a notice.
+				gapRef.current = true;
 				print(formatUserLine(event.text, scrub));
 				return;
 			}
@@ -1568,10 +1571,13 @@ export function ChatView(props: ChatViewProps) {
 	const rule = '─'.repeat(Math.max(1, columns - 1));
 	const shellMode = isShellLine(ed.text);
 	const vimNormal = props.inputMode?.() === 'vim' && vimRef.current.mode === 'normal';
-	const toolCount = tools.length + (t.fold.length > 0 ? 1 : 0);
+	const toolCount = tools.length + (t.fold.length > 0 && foldClass(t.fold[0]!.name) === 'command' ? t.fold.length : t.fold.length > 0 ? 1 : 0);
 	const rawTail = liveTail(t.liveRaw.slice(0, paceRef.current.pace.shown), scrub, LIVE.maxTailRows, columns);
 	if (t.phase === 'idle' && t.liveRaw === '' && toolCount === 0) zoneRef.current = 0;
-	const zone = activityZone(zoneRef.current, rawTail.length, toolLayout(toolCount, LIVE.maxTools + 1).rows);
+	// The live text and tools sit one blank row below the last print, as they will once printed.
+	const gapWanted = gapRef.current && (rawTail.length > 0 || toolCount > 0) ? 1 : 0;
+	const toolNeed = toolLayout(toolCount, LIVE.maxTools + 1).rows;
+	const zone = activityZone(zoneRef.current, rawTail.length, toolNeed + gapWanted);
 	zoneRef.current = zone.held;
 	const mention = activeMention();
 	const command = mention ? undefined : activeCommand();
@@ -1585,7 +1591,7 @@ export function ChatView(props: ChatViewProps) {
 		hint: 1,
 		menu: menuHeldRef.current,
 		queued: Math.min(3, sendingRef.current.length + queueRef.current.length),
-		tools: toolLayout(toolCount, LIVE.maxTools + 1).rows,
+		tools: toolNeed + gapWanted,
 		shell: shellLiveRows(shell.running, shell.pending),
 		tail: zone.tail,
 		typing: typing ? 1 : 0,
@@ -1600,7 +1606,8 @@ export function ChatView(props: ChatViewProps) {
 	const nameWidth = command ? Math.max(...command.matches.map(c => commandLabel(c.name).length)) + 1 : 0;
 	const sending = sendingLines(sendingRef.current.map(e => e.text), scrub, Math.max(1, columns - 1)).slice(0, live.queued);
 	const queued = queuedLines(queueRef.current, scrub, live.queued - sending.length);
-	const toolRows = toolLayout(toolCount, live.tools).rows;
+	const gapRow = gapWanted > 0 && live.tools > 0 ? 1 : 0;
+	const toolRows = toolLayout(toolCount, live.tools - gapRow).rows;
 	const tail = live.tail > 0 ? rawTail.slice(-live.tail) : [];
 	while (tail.length < live.tail) tail.push('');
 	shownRef.current = {...shownRef.current, inputRows, vimNormal: vimNormal && live.hint > 0, hintRows: live.hint, waiting: running && ed.text === '', belowInput: 0, topRules: ruleRows, activityRows: live.activity, typing: live.typing > 0 && typing ? typing.cells : []};
@@ -1609,6 +1616,7 @@ export function ChatView(props: ChatViewProps) {
 		<Box flexDirection="column">
 			{fallbackPanel}
 			{props.intro?.active() && <BannerIntro intro={props.intro} columns={columns} maxRows={introMax} />}
+			{gapRow > 0 && <Text> </Text>}
 			{tail.map((line, i) => (
 				<Text key={i} wrap="truncate">
 					{line === '' ? ' ' : line}

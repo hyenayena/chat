@@ -178,6 +178,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 			const block = assistantPrint(m.text, scrub, {width: columns > 1 ? columns - 1 : undefined, copyLabel: true});
 			print(block.text, block.options);
 		}
+		if (earlier.at(-1)?.role === 'user') print(' ');
 		if (earlier.length > 0) print(formatNotice('Resumed — earlier messages above.', scrub));
 	};
 

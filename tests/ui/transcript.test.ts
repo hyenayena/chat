@@ -508,7 +508,7 @@ describe('direction mode', () => {
 	});
 });
 
-test('a run of commands folds into one group of its own, failed ones included; a read run and text end it', () => {
+test('a run of commands folds only when the model answers in text after it, failed ones included; anything else prints them one by one', () => {
 	const r = run([
 		use('a', 'Read', {file_path: '/a'}), result('a'),
 		use('b', 'Read', {file_path: '/b'}), result('b'),
@@ -520,6 +520,10 @@ test('a run of commands folds into one group of its own, failed ones included; a
 		END,
 	]);
 	assert.deepEqual(kinds(r.out).filter(k => k !== 'assistant' && k !== 'blank'), ['group:2', 'group:3', 'tool:Bash']);
-	const failed = run([use('a', 'Bash', {command: 'ls'}), result('a'), use('b', 'Bash', {command: 'false'}), result('b', 'Exit code 1', {isError: true}), END]);
-	assert.deepEqual(kinds(failed.out).filter(k => k !== 'blank'), ['group:2'], 'a failed command stays in its run');
+	const calls = [use('a', 'Bash', {command: 'ls'}), result('a'), use('b', 'Bash', {command: 'false'}), result('b', 'Exit code 1', {isError: true})];
+	const answered = run([...calls, ui({kind: 'text', messageId: 'm', text: 'so'}), END]);
+	assert.deepEqual(kinds(answered.out).filter(k => k !== 'blank' && k !== 'assistant'), ['group:2'], 'a failed command stays in its run');
+	assert.deepEqual(kinds(run([...calls, END]).out).filter(k => k !== 'blank'), ['tool:Bash', 'tool:Bash'], 'no text after the run: one by one');
+	const read = run([...calls, use('r', 'Read', {file_path: '/a'}), result('r'), END]);
+	assert.deepEqual(kinds(read.out).slice(0, 2), ['tool:Bash', 'tool:Bash'], 'another tool ends the run unfolded');
 });

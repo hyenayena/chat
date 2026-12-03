@@ -294,23 +294,25 @@ export function reduceTranscript(state: TranscriptState, event: ChatEvent): Step
 	const step = reduceEvent(state, event);
 	let fold = step.state.fold;
 	const out: Out[] = [];
-	const flush = () => {
+	// Commands fold into one row only when the model answers in text after them; anything else prints them one by one.
+	const flush = (answered: boolean) => {
 		if (fold.length === 0) return;
-		out.push(foldGroup(fold));
+		if (foldClass(fold[0]!.name) === 'command' && !answered) out.push(...fold);
+		else out.push(foldGroup(fold));
 		fold = [];
 	};
 	for (const o of step.out) {
 		if (foldable(o)) {
-			if (fold.length > 0 && foldClass(fold[0]!.name) !== foldClass(o.name)) flush();
+			if (fold.length > 0 && foldClass(fold[0]!.name) !== foldClass(o.name)) flush(false);
 			fold = [...fold, o];
-			if (fold.length >= FOLD_MAX) flush();
+			if (fold.length >= FOLD_MAX) flush(true);
 			continue;
 		}
-		flush();
+		flush(o.kind === 'assistant');
 		out.push(o);
 	}
 	const ends = event.type === 'turn-end' || event.type === 'permission-requested' || (event.type === 'state' && event.state === 'idle');
-	if (ends) flush();
+	if (ends) flush(false);
 	if (fold === step.state.fold && out.length === step.out.length && out.every((o, i) => o === step.out[i])) return step;
 	return {state: {...step.state, fold}, out};
 }

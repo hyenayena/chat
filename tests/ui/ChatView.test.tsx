@@ -1974,3 +1974,21 @@ test('a blank row sits above the activity while the model works', async () => {
 	assert.ok(at > 0, lines.join('|'));
 	assert.equal(lines[at - 1]!.trim(), '');
 });
+
+test('a sent message prints with a blank row on each side, and the live answer starts one row below it', async () => {
+	const t = setup();
+	t.controller.send('hello there');
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'streaming reply'});
+	await t.until(() => /streaming reply/.test(t.lastFrame()), 2000);
+	assert.equal(stripStyles(t.lastFrame()).split('\n')[0]!.trim(), '', 'a blank row above the live text');
+	t.controller.ui({kind: 'text', messageId: 'm', text: 'streaming reply'});
+	t.controller.emit({type: 'turn-end', outcome: 'ok'});
+	t.controller.setState('idle');
+	await t.settle();
+	const rows = t.raw.map(stripStyles);
+	const at = rows.findIndex(s => s.includes('> hello there'));
+	assert.ok(at > 0, JSON.stringify(rows));
+	assert.equal(rows[at - 1], ' ', JSON.stringify(rows));
+	assert.equal(rows[at + 1], ' ', JSON.stringify(rows));
+});
