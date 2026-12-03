@@ -47,6 +47,7 @@ import {QuestionPrompt} from './QuestionPrompt.js';
 import {parseSlash, slashHints, type SlashHints} from './slash.js';
 import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
+import {isActive} from './status-bar.js';
 import type {StartHandoff, StartStore} from '../chat-start.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
@@ -259,7 +260,7 @@ export function ChatView(props: ChatViewProps) {
 	const commandListRef = useRef<{at: number; list: ViewCommandInfo[]} | undefined>(undefined);
 	const vimRef = useRef<VimState>(vimStart);
 	const viewerRef = useRef<Viewer | undefined>(undefined);
-	const shownRef = useRef({columns: 0, rows: 0, inputRows: 0, vimNormal: false, statusBar: false, waiting: false, belowInput: 0, hintRows: 0, panelHeight: 0, topRules: 0, typing: [] as TypingCell[]});
+	const shownRef = useRef({columns: 0, rows: 0, inputRows: 0, vimNormal: false, statusBar: false, waiting: false, belowInput: 0, hintRows: 0, panelHeight: 0, topRules: 0, activityRows: 0, typing: [] as TypingCell[]});
 	const agentsRef = useRef<ReturnType<typeof createAgentStore> | undefined>(undefined);
 	if (!agentsRef.current) agentsRef.current = createAgentStore(seedFromTasks(initialAgents(), (controller.tasks ?? []).filter(task => !(props.profile && task.subagentType !== undefined && Object.hasOwn(props.profile.agents, task.subagentType)))));
 	const agents = agentsRef.current;
@@ -1162,7 +1163,7 @@ export function ChatView(props: ChatViewProps) {
 	const openTypingAt = (shown: typeof shownRef.current, raw: ViewMouseEvent): boolean => {
 		const below = shown.belowInput + shown.hintRows + (shown.statusBar ? 1 : 0);
 		const inputTop = raw.height - below - shown.inputRows;
-		if (raw.y !== inputTop - shown.topRules - 1) return false;
+		if (raw.y !== inputTop - shown.topRules - shown.activityRows - 1) return false;
 		const cell = shown.typing.find(c => raw.x >= c.x0 && raw.x < c.x1);
 		const id = cell ? hiddenBoxOf(agents.get(), cell.agent) : undefined;
 		if (id === undefined) return false;
@@ -1419,31 +1420,31 @@ export function ChatView(props: ChatViewProps) {
 	const barTasks = (controller.tasks ?? []).filter(
 		task => !(t.profile && ((task.subagentType !== undefined && t.profile.names.has(task.subagentType)) || (task.toolUseId !== undefined && isProfileId(t.profile, task.toolUseId)) || (task.id !== undefined && isProfileId(t.profile, task.id)))),
 	);
-	const statusBar = (
-		<ChatStatusBar
-			phase={t.phase}
-			status={t.status}
-			{...(props.start && {starting: true})}
-			mode={t.mode}
-			pending={controller.pendingPermissions.length}
-			since={sinceRef.current}
-			beat={beatRef.current}
-			lastEventAt={lastEventRef.current}
-			columns={columns}
-			{...(t.model !== undefined && {model: t.model})}
-			route={routeBarText(controller.route)}
-			{...(controller.context !== undefined && {context: controller.context})}
-			{...(t.account !== undefined && {account: t.account})}
-			{...(pin !== undefined && {pin})}
-			{...(limit !== undefined && {limit})}
-			tasks={barTasks}
-			panelShown={header.panel.height > 0}
-			{...(props.projectDir !== undefined && {project: basename(props.projectDir)})}
-			{...(branchRef.current !== undefined && {branch: branchRef.current})}
-			scrub={scrub}
-		/>
-	);
-	shownRef.current = {columns, rows, inputRows: 0, vimNormal: false, statusBar: true, waiting: false, belowInput: 0, hintRows: 0, panelHeight: headerRows, topRules: 0, typing: [] as TypingCell[]};
+	const statusProps = {
+		phase: t.phase,
+		status: t.status,
+		...(props.start && {starting: true}),
+		mode: t.mode,
+		pending: controller.pendingPermissions.length,
+		since: sinceRef.current,
+		beat: beatRef.current,
+		lastEventAt: lastEventRef.current,
+		columns,
+		...(t.model !== undefined && {model: t.model}),
+		route: routeBarText(controller.route),
+		...(controller.context !== undefined && {context: controller.context}),
+		...(t.account !== undefined && {account: t.account}),
+		...(pin !== undefined && {pin}),
+		...(limit !== undefined && {limit}),
+		tasks: barTasks,
+		panelShown: header.panel.height > 0,
+		...(props.projectDir !== undefined && {project: basename(props.projectDir)}),
+		...(branchRef.current !== undefined && {branch: branchRef.current}),
+		scrub,
+	};
+	const activityShown = isActive({phase: t.phase, status: t.status, awaiting: controller.pendingPermissions.length > 0});
+	const statusBar = <ChatStatusBar {...statusProps} />;
+	shownRef.current = {columns, rows, inputRows: 0, vimNormal: false, statusBar: true, waiting: false, belowInput: 0, hintRows: 0, panelHeight: headerRows, topRules: 0, activityRows: 0, typing: [] as TypingCell[]};
 	const headerSlot = headerHost(host) !== undefined;
 	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} agents={agents} press={pressRef.current} ease={ease} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
 
@@ -1565,8 +1566,9 @@ export function ChatView(props: ChatViewProps) {
 		shell: shellLiveRows(shell.running, shell.pending),
 		tail: zone.tail,
 		typing: typing ? 1 : 0,
+		activity: activityShown ? 1 : 0,
 	});
-	const introMax = Math.max(0, liveRowCap(rows) - headerRows - live.input - live.rules - live.hint - 1);
+	const introMax = Math.max(0, liveRowCap(rows) - headerRows - live.activity - live.input - live.rules - live.hint - 1);
 	const inputRows = live.input;
 	const menuRows = live.menu;
 	const ruleRows = live.rules;
@@ -1578,7 +1580,7 @@ export function ChatView(props: ChatViewProps) {
 	const toolRows = toolLayout(toolCount, live.tools).rows;
 	const tail = live.tail > 0 ? rawTail.slice(-live.tail) : [];
 	while (tail.length < live.tail) tail.push('');
-	shownRef.current = {...shownRef.current, inputRows, vimNormal: vimNormal && live.hint > 0, hintRows: live.hint, waiting: running && ed.text === '', belowInput: 0, topRules: ruleRows, typing: live.typing > 0 && typing ? typing.cells : []};
+	shownRef.current = {...shownRef.current, inputRows, vimNormal: vimNormal && live.hint > 0, hintRows: live.hint, waiting: running && ed.text === '', belowInput: 0, topRules: ruleRows, activityRows: live.activity, typing: live.typing > 0 && typing ? typing.cells : []};
 
 	return (
 		<Box flexDirection="column">
@@ -1621,6 +1623,7 @@ export function ChatView(props: ChatViewProps) {
 				<Text key={`menu-pad-${i}`}> </Text>
 			))}
 			{live.typing > 0 && typing && <Text wrap="truncate">{typing.text}</Text>}
+			{live.activity > 0 && <ChatStatusBar {...statusProps} part="activity" />}
 			{ruleRows > 0 && <Text {...(shellMode ? inkTone('shell') : {dimColor: true})}>{rule}</Text>}
 			{searchRef.current ? (
 				<Text wrap="truncate">
@@ -1635,7 +1638,7 @@ export function ChatView(props: ChatViewProps) {
 					{hintRowText({keyHint: keyHintRef.current, confirm: confirmText, notice: t.notice, vimNormal}, Math.max(1, columns - 1)) || ' '}
 				</Text>
 			)}
-			{statusBar}
+			<ChatStatusBar {...statusProps} part="info" />
 		</Box>
 	);
 }

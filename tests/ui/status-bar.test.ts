@@ -184,3 +184,16 @@ test('starting: a plain status in the activity slot, a glint only with motion', 
 	assert.equal(stripStyles(lit), stripStyles(plain));
 	assert.doesNotMatch(stripStyles(plain), /idle/);
 });
+
+test('parts: the activity alone while a turn runs, the info led by idle when nothing runs', () => {
+	const running = {phase: 'running' as const, elapsedMs: 72_000, status: {kind: 'thinking' as const, tokens: 0}};
+	const part = (input: Partial<StatusInput>, p: 'activity' | 'info') => stripStyles(withColorDepth('none', () => chatStatusRow({...BASE, ...input}, 200, {frame: '⣾', depth: 'none', part: p})));
+	assert.equal(part(running, 'activity'), '⣾ Sniffing… 1m 12s');
+	assert.match(part(running, 'info'), /^opus-4-5/);
+	assert.doesNotMatch(part(running, 'info'), /Sniffing|idle/);
+	assert.equal(part({}, 'activity'), '', 'nothing above the input while idle');
+	assert.match(part({}, 'info'), /^idle · opus-4-5/);
+	assert.equal(part({awaiting: true}, 'activity'), 'awaiting approval');
+	assert.equal(part({starting: true}, 'activity'), '', 'the session starting is not the model at work');
+	assert.match(part({starting: true}, 'info'), /^⣾ starting session…/);
+});

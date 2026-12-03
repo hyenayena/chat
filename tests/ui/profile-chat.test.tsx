@@ -61,11 +61,13 @@ function setup(withProfile = true) {
 		while (lines.length > 0 && lines.at(-1) === '') lines.pop();
 		return lines;
 	};
+	// The view's full height: its empty bottom rows (an empty status bar) count too.
+	const height = (): number => ([...h.chunks].reverse().find(c => c.replace(SGR, '').trim() !== '') ?? '').replace(SGR, '').split('\n').length;
 	const click = (needle: string, offset = 0) => {
 		const lines = frame();
 		const y = lines.findIndex(l => l.includes(needle));
 		assert.ok(y >= 0, `${needle} is shown:\n${lines.join('\n')}`);
-		return listeners.at(-1)!({kind: 'press', button: 'left', x: lines[y]!.indexOf(needle) + offset, y, width: COLUMNS, height: lines.length, shift: false, meta: false, ctrl: false});
+		return listeners.at(-1)!({kind: 'press', button: 'left', x: lines[y]!.indexOf(needle) + offset, y, width: COLUMNS, height: height(), shift: false, meta: false, ctrl: false});
 	};
 	return {controller, h, frame, click, printed, titles};
 }

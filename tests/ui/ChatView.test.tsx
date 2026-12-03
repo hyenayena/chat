@@ -25,7 +25,15 @@ afterEach(() => {
 	cleanup = [];
 });
 
-const bar = (t: {lastFrame(): string}): string => stripStyles(t.lastFrame()).trimEnd().split('\n').at(-1)!;
+const bar = (t: {lastFrame(): string}): string => stripStyles(t.lastFrame()).split('\n').at(-1)!.trim();
+// The activity row sits above the input (above its rule); '' when the model is idle.
+const ACTIVITY = /^([⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] [\w -]+…|Interrupting…|awaiting approval)/;
+const activity = (t: {lastFrame(): string}): string =>
+	stripStyles(t.lastFrame())
+		.split('\n')
+		.map(l => l.trim())
+		.filter(l => ACTIVITY.test(l))
+		.at(-1) ?? '';
 const plainFrame = (t: {lastFrame(): string}): string => stripStyles(t.lastFrame());
 
 function setup(size?: {columns: number; rows: number}, extra: Partial<ChatViewProps> = {}) {
@@ -57,7 +65,7 @@ test('createChatElement returns a renderable element', async () => {
 	);
 	cleanup.push(() => h.unmount());
 	await h.until(() => bar(h) === 'idle');
-	assert.equal(bar(h), 'idle');
+	assert.equal(activity(h), '', 'no activity row while idle');
 });
 
 test('typing builds the buffer and Enter sends and echoes', async () => {
@@ -81,7 +89,7 @@ test('Esc while running interrupts; Esc while interrupting hard-stops', async ()
 	t.press(ESC);
 	await t.settle(50);
 	assert.equal(t.controller.calls.interrupts, 1);
-	assert.match(bar(t), /Interrupting…/);
+	assert.match(activity(t), /Interrupting…/);
 	assert.equal(t.closed.count, 0);
 	t.press(ESC);
 	await t.settle(50);
@@ -428,7 +436,7 @@ test('live region respects small terminal heights', async () => {
 		await t.settle(60);
 		const height = t.lastFrame().split('\n').length;
 		assert.ok(height < (rows >= 12 ? rows - 2 : rows), `rows=${rows} height=${height}`);
-		assert.match(bar(t), /[⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] [\w -]+…/);
+		assert.match(activity(t), /[⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] [\w -]+…/);
 	}
 });
 
@@ -927,6 +935,7 @@ test('with a host title bar: the chat name and status go up there, without a pri
 	await t.settle();
 	assert.deepEqual(bars.at(-1), ['New chat', undefined]);
 	assert.equal(bar(t), 'idle');
+	assert.equal(activity(t), '');
 	(t.controller as {title?: string}).title = 'Build fix';
 	t.controller.emit({type: 'title', title: 'Build fix'});
 	t.controller.ui({kind: 'result', ok: true, subtype: 'success', costUsd: 0.5});
@@ -1183,6 +1192,7 @@ test('Ctrl+O shows the full transcript with scrolling; Esc closes it', async () 
 	await t.settle(60);
 	assert.doesNotMatch(t.lastFrame(), /Transcript/);
 	assert.equal(bar(t), 'idle');
+	assert.equal(activity(t), '');
 	setMotionPref(false);
 });
 
@@ -1286,7 +1296,7 @@ test('mouse: clicks during a permission prompt or while waiting for the answer a
 	t.controller.setState('running');
 	t.controller.emit({type: 'state', state: 'running'});
 	await t.settle();
-	assert.match(bar(t), /[\w -]+… [\dms. ]+/);
+	assert.match(activity(t), /[\w -]+… [\dms. ]+/);
 	assert.equal(m.click(3, 8), false);
 });
 
@@ -1307,11 +1317,11 @@ test('thinking status shows the animated spinner, one hyena verb for the turn, s
 	t.controller.ui({kind: 'thinking'});
 	await t.settle();
 	const line = /([⣾⣽⣻⢿⡿⣟⣯⣷|/\\-]) ([\w -]+)… [\dms. ]+/;
-	const first = bar(t).match(line);
+	const first = activity(t).match(line);
 	assert.ok(first, 'spinner frame before the status text');
 	assert.ok((WORKING_VERBS as readonly string[]).includes(first[2]), first[2]);
 	await t.settle(400);
-	const later = bar(t).match(line);
+	const later = activity(t).match(line);
 	assert.ok(later);
 	assert.notEqual(later[1], first[1]);
 	assert.equal(later[2], first[2]);
@@ -1323,14 +1333,14 @@ test('each answer or tool call Claude prints brings a new working verb', async (
 	t.controller.ui({kind: 'thinking'});
 	await t.settle();
 	const line = /[⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] ([\w -]+)… /;
-	const verbs = [bar(t).match(line)?.[1]];
+	const verbs = [activity(t).match(line)?.[1]];
 	t.controller.ui({kind: 'text', messageId: 'm1', text: 'first answer'});
 	await t.settle();
-	verbs.push(bar(t).match(line)?.[1]);
+	verbs.push(activity(t).match(line)?.[1]);
 	t.controller.ui({kind: 'tool-use', toolUseId: 'a', name: 'Bash', input: {command: 'x'}});
 	t.controller.ui({kind: 'tool-result', toolUseId: 'a', isError: false, text: 'ok'});
 	await t.settle();
-	verbs.push(bar(t).match(line)?.[1]);
+	verbs.push(activity(t).match(line)?.[1]);
 	for (const v of verbs) assert.ok(v && (WORKING_VERBS as readonly string[]).includes(v), String(v));
 	assert.notEqual(verbs[1], verbs[0]);
 	assert.notEqual(verbs[2], verbs[1]);
@@ -1748,6 +1758,7 @@ test('the status bar shows a pinned account at once and stars it once the chat r
 	pin.refresh();
 	await t.settle();
 	assert.equal(bar(t), 'idle');
+	assert.equal(activity(t), '');
 });
 
 test('Esc interrupts at once early in a turn, later only when pressed twice within a short time', () => {
@@ -1812,7 +1823,7 @@ test('a busy live frame stays below rows and within columns - 1 at 10, 24 and 40
 			const lines = plainFrame(t).replace(/\n+$/, '').split('\n');
 			assert.ok(lines.length <= rows - 1, `${columns}x${rows}: ${lines.length} rows`);
 			for (const line of lines) assert.ok([...line].length <= columns - 1, `${columns}x${rows}: ${JSON.stringify(line)}`);
-			assert.match(lines.at(-1)!, /…|Whooping|\d+s/, `${columns}x${rows}: the status bar is the last row`);
+			assert.ok(lines.some(l => ACTIVITY.test(l.trim())), `${columns}x${rows}: the activity row is shown`);
 		}
 	}
 });
@@ -1897,4 +1908,22 @@ test('a flushed queue on a new controller state gets the time line when none was
 	t.controller.emit({type: 'turn-end', outcome: 'ok'});
 	await t.settle();
 	assert.match(t.controller.calls.sentOpts[0]?.time ?? '', TIME_LINE);
+});
+
+test('while the model works its activity sits right above the input and the bottom bar keeps only the rest', async () => {
+	const t = setup({columns: 80, rows: 24});
+	await t.settle();
+	t.controller.setState('running');
+	t.controller.ui({kind: 'thinking'});
+	await t.settle();
+	const lines = stripStyles(t.lastFrame()).split('\n').map(l => l.trim());
+	const rule = lines.findIndex(l => /^─{3,}$/.test(l));
+	assert.match(lines[rule - 1]!, ACTIVITY, 'the activity is the row above the rule');
+	assert.equal(lines[rule + 1], '>');
+	assert.doesNotMatch(bar(t), /…|idle/);
+	t.controller.setState('idle');
+	t.controller.emit({type: 'turn-end', outcome: 'ok'});
+	await t.settle();
+	assert.equal(activity(t), '');
+	assert.equal(bar(t), 'idle');
 });
