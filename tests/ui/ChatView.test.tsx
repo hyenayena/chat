@@ -1963,3 +1963,14 @@ test('a click on a printed command group opens it into its calls; the next messa
 	assert.equal(refreshed, 1);
 	assert.doesNotMatch(render(), /\$ ls/, 'the next message closed it');
 });
+
+test('a blank row sits above the activity while the model works', async () => {
+	const t = setup({columns: 80, rows: 30});
+	t.controller.setState('running');
+	t.controller.ui({kind: 'thinking'});
+	await t.settle();
+	const lines = stripStyles(t.lastFrame()).split('\n');
+	const at = lines.findIndex(l => ACTIVITY.test(l));
+	assert.ok(at > 0, lines.join('|'));
+	assert.equal(lines[at - 1]!.trim(), '');
+});
