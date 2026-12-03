@@ -23,7 +23,7 @@ export function LiveTools({
 }) {
 	const folded = fold.length > 0 ? 1 : 0;
 	const active = tools.length > 0 || folded > 0;
-	const frame = useSpinner(active);
+	const frame = useSpinner(active, 'blink');
 	const entering = useEnteringKeys(tools.map(t => t.id));
 	const lift = useEntering(fold.length > 0 ? `fold:${fold.length}` : undefined, HIGHLIGHT_STEPS);
 

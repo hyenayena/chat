@@ -23,7 +23,7 @@ test('the pending fold is the first row, then the running tools with their elaps
 		frame(<LiveTools tools={[tool(1, {startedAt: 1000})]} fold={[done('/a.ts'), done('/b.ts')]} scrub={id} maxRows={4} width={39} now={4000} />),
 	);
 	assert.match(rows[0]!, /^✓ Read 2 files/);
-	assert.match(rows[1]!, /^[⣾⣽⣻⢿⡿⣟⣯⣷] \$ sleep 1 +3s$/);
+	assert.match(rows[1]!, /^[⏺ ] \$ sleep 1 +3s$/);
 });
 
 test('every row stays inside columns - 1 and extra tools collapse into a muted row', async () => {
@@ -56,10 +56,12 @@ test('a new running row first shows muted, differs in colour only, and settles a
 	await h.settle(400);
 	const last = h.lastFrame();
 	h.unmount();
-	const text = (frame: string): string => stripStyles(frame).replace(/^[^ ]+/, '');
+	// The blink spinner is a dot or a blank: neither counts as a change of the row.
+	const still = (frame: string): string => frame.replace('⏺', ' ');
+	const text = (frame: string): string => still(stripStyles(frame));
 	assert.equal(text(first), text(last));
 	assert.ok(first.includes(toneSgr('muted', D)));
-	assert.notEqual(first.replace(/^[^ ]+/, ''), last.replace(/^[^ ]+/, ''));
+	assert.notEqual(still(first), still(last));
 }));
 
 test('the fold mark is highlighted first and plain after the highlight steps', () => withColorDepth(D, async () => {

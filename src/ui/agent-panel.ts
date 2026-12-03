@@ -43,7 +43,7 @@ const latest = (box: AgentBox, scrub: Scrub): string => {
 const renderRow = (state: AgentsState, box: AgentBox, depth: number, width: number, look: PanelLook): SpanRow => {
 	const running = box.status === 'running';
 	const indent = ' '.repeat(Math.min(depth * INDENT, Math.max(0, width - 4)));
-	const lead = running ? (look.spinner ?? spinnerFrame(0)) : GLYPH[box.status];
+	const lead = running ? (look.spinner ?? spinnerFrame(0, {style: 'blink'})) : GLYPH[box.status];
 	const name = truncateCells(look.scrub(box.name), Math.max(1, width - stringCells(indent) - 2));
 	const detail = box.status === 'running' ? latest(box, look.scrub) : box.limit !== undefined ? 'usage limit' : WORD[box.status];
 	const fade = look.entering?.get(box.id);

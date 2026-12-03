@@ -17,7 +17,7 @@ export function ShellActivity({watch, host, now = Date.now}: ShellActivityProps)
 	const {columns} = useViewHost(host);
 	const [snap, setSnap] = useState<ShellSnapshot>(() => watch.get());
 	useFrame(snap.calls.length > 0, 1000);
-	const frame = useSpinner(snap.calls.length > 0);
+	const frame = useSpinner(snap.calls.length > 0, 'blink');
 	useEffect(() => {
 		setSnap(watch.get());
 		return watch.subscribe(() => setSnap(watch.get()));

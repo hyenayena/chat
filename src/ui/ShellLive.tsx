@@ -15,7 +15,7 @@ export const shellLiveRows = (running: RunningShell | undefined, pending: number
 export const pendingText = (pending: number): string => `${pending} shell run${pending === 1 ? '' : 's'} go${pending === 1 ? 'es' : ''} with your next message`;
 
 export function ShellLive({running, pending, width, maxRows, scrub, now}: {running: RunningShell | undefined; pending: number; width: number; maxRows: number; scrub: Scrub; now?: number}) {
-	const frame = useSpinner(running !== undefined);
+	const frame = useSpinner(running !== undefined, 'blink');
 	if (maxRows <= 0) return null;
 	if (!running) {
 		if (pending === 0) return null;

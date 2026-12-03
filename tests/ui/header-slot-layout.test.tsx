@@ -81,7 +81,7 @@ test('the header tree and the chat tree share the rows: together within rows - 3
 
 test('header clicks hit the plan and the agent rows at the heights both trees agree on', async () => {
 	const {f, view, header} = await mountBoth(30, 100);
-	const agentTop = (frame: string): number => stripStyles(frame).split('\n').findIndex(l => /^\S (Explore|Coder)\b/.test(l));
+	const agentTop = (frame: string): number => stripStyles(frame).split('\n').findIndex(l => /^. (Explore|Coder)\b/u.test(l));
 	const planRows = agentTop(header.lastFrame());
 	assert.ok(planRows >= 1);
 	assert.equal(f.press(2, 0), true);

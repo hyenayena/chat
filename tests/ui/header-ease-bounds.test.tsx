@@ -148,11 +148,11 @@ test('a click on the boundary between the plan and the agent panel during the an
 	spawn(b.controller, 'a1', 'Explore');
 	b.controller.ui({kind: 'plan', items: plan});
 	await b.view.settle(400);
-	const collapsedTop = lines(b.header.lastFrame()).findIndex(l => /^\S Explore\b/.test(l));
+	const collapsedTop = lines(b.header.lastFrame()).findIndex(l => /^. Explore\b/u.test(l));
 	b.f.send({x: 2, y: 0, height: 40, region: 'header'});
 	await b.header.settle(80);
 	const frame = lines(b.header.lastFrame());
-	const top = frame.findIndex(l => /^\S Explore\b/.test(l));
+	const top = frame.findIndex(l => /^. Explore\b/u.test(l));
 	assert.ok(top > collapsedTop, frame.join('|'));
 
 	assert.equal(b.f.send({x: 3, y: top - 1, height: 40, region: 'header'}), true);
@@ -160,13 +160,13 @@ test('a click on the boundary between the plan and the agent panel during the an
 	assert.doesNotMatch(stripStyles(b.view.lastFrame()), /Subagent Explore/, 'the last plan row only finished the animation');
 	await b.header.settle(300);
 	const settled = lines(b.header.lastFrame());
-	assert.ok(settled.findIndex(l => /^\S Explore\b/.test(l)) > top - 1, 'the plan stayed expanded: the click did not toggle it');
+	assert.ok(settled.findIndex(l => /^. Explore\b/u.test(l)) > top - 1, 'the plan stayed expanded: the click did not toggle it');
 
 	b.f.send({x: 2, y: 0, height: 40, region: 'header'});
 	await b.header.settle(300);
 	b.f.send({x: 2, y: 0, height: 40, region: 'header'});
 	await b.header.settle(80);
-	const top2 = lines(b.header.lastFrame()).findIndex(l => /^\S Explore\b/.test(l));
+	const top2 = lines(b.header.lastFrame()).findIndex(l => /^. Explore\b/u.test(l));
 	assert.equal(b.f.send({x: 3, y: top2, height: 40, region: 'header'}), true);
 	await b.view.settle(60);
 	assert.match(stripStyles(b.view.lastFrame()), /Subagent Explore · read-only/, 'the first panel row opens the box under the pointer');

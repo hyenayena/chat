@@ -15,7 +15,7 @@ export function PlanWidget({store, host, scrub, rows, maxRows, pressed}: PlanWid
 	const terminal = useTerminalSize();
 	const animated = planVisible(view) && view.running && view.items.some(i => i.status === 'in_progress');
 	const step = useEntering(planVisible(view) ? 'plan' : undefined);
-	const spinner = useSpinner(animated);
+	const spinner = useSpinner(animated, 'blink');
 	useFrameDeadline(view.flash?.until);
 	const lines = planWidgetRows(view, {columns, rows: rows ?? terminal.rows, maxRows: maxRows ?? PLAN.expandedMax, scrub, spinner, now: Date.now()});
 	if (lines.length === 0) return null;

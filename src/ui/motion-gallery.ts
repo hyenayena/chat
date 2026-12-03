@@ -80,7 +80,7 @@ export const motionGallerySection: GallerySection = {
 				}
 				return out;
 			};
-			const spinner = spinnerFrame(0, {ascii});
+			const spinner = spinnerFrame(0, {ascii, style: 'blink'});
 			const planRows = (): string[] => plan.planWidgetRows(view, {columns: inner + 1, rows: 40, maxRows: 1, scrub, spinner, now: 0});
 			const running = {id: 'r1', name: 'Read', input: {file_path: 'src/parse.ts'}, elapsedSeconds: 1, startedAt: 1000};
 			const header = prompt.toolHeader(bashRequest, scrub);
