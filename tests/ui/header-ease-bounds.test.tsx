@@ -50,7 +50,7 @@ function hostFake() {
 async function mountBoth(rows: number) {
 	const f = hostFake();
 	const controller = fakeController();
-	const view = mountHarness(createElement(ChatView, {controller, print: () => {}, close: () => {}, scrub, host: f.host as never}), {columns: COLUMNS, rows});
+	const view = mountHarness(createElement(ChatView, {controller, print: () => {}, close: () => {}, scrub, host: f.host as never, initialModel: 'opus-4-5'}), {columns: COLUMNS, rows});
 	cleanup.push(() => view.unmount());
 	await view.settle(40);
 	const header = mountHarness(f.headers.at(-1) as ReactElement, {columns: COLUMNS, rows});

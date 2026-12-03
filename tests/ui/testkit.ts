@@ -75,6 +75,8 @@ export function mountHarness(element: ReactElement, size = {columns: 80, rows: 2
 }
 
 export interface FakeController extends ChatController {
+	// How many views listen: above 0 once the ready chat view is mounted.
+	readonly subscribed: number;
 	calls: {
 		sent: string[];
 		sentOpts: Array<{command?: boolean; context?: string; time?: string} | undefined>;
@@ -105,6 +107,9 @@ export function fakeController(options: {lateAck?: boolean} = {}): FakeControlle
 	let mode: ChatMode = 'default';
 	const fake: FakeController = {
 		calls,
+		get subscribed() {
+			return listeners.size;
+		},
 		get state() {
 			return state;
 		},

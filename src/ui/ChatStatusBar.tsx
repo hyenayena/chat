@@ -17,7 +17,7 @@ export type ChatStatusBarProps = Omit<StatusInput, 'elapsedMs' | 'quietMs' | 've
 
 export function ChatStatusBar({pending, since, lastEventAt, columns, now = Date.now, part = 'all', motion, ...input}: ChatStatusBarProps) {
 	const turn = isActive({...input, awaiting: pending > 0});
-	const running = part === 'activity' ? turn : part === 'info' ? !turn && input.starting === true : turn || input.starting === true;
+	const running = part === 'activity' ? turn : part === 'info' ? false : turn || input.starting === true;
 	const frame = useSpinner(running, 'star');
 	const reduced = useReducedMotion();
 	const ft = useFrame(running, reduced ? 1000 : SHIMMER_STEP_MS);
