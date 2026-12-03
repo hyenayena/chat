@@ -39,7 +39,9 @@ function markOf(kind: MarkKind, lift?: number): string {
 }
 
 // Only a shell command keeps a type glyph: `$` tells a command apart from a tool name.
-const shellGlyph = (family: ToolFamily): {glyph?: string} => (family === 'shell' ? {glyph: `${sgr().muted}${glyph(FAMILY_GLYPH.shell)}${sgr().reset}`} : {});
+// A yena console line leads with `Y` instead of `$`, so it reads apart from a shell command.
+export const YENA_MARK = 'Y';
+const shellGlyph = (family: ToolFamily, name?: string): {glyph?: string} => (family === 'shell' ? {glyph: `${sgr().muted}${name === RUN_COMMAND_TOOL ? YENA_MARK : glyph(FAMILY_GLYPH.shell)}${sgr().reset}`} : {});
 
 const durationText = (ms: number | undefined): string | undefined => (ms !== undefined && ms >= DURATION_MIN_MS ? formatElapsed(ms) : undefined);
 
@@ -47,6 +49,7 @@ function genericTitle(name: string, input: unknown, scrub: Scrub): string {
 	const sg = sgr();
 	if (name === ROUTE_TOOL_NAME && input === undefined) return `${sg.bold}${ROUTE_TOOL_NAME}${sg.boldOff}…`;
 	const args = toolArgs(name, input, scrub);
+	if (name === RUN_COMMAND_TOOL && args !== '') return args;
 	return `${sg.bold}${scrub(displayName(name))}${sg.boldOff}${args === '' ? '' : ` ${args}`}`;
 }
 
@@ -96,7 +99,7 @@ function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): s
 	const detail = notes.length > 0 ? `· ${notes.join(' · ')}` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
-		...shellGlyph(toolFamily(t.name)),
+		...shellGlyph(toolFamily(t.name), t.name),
 		title: genericTitle(t.name, t.input, scrub),
 		...(detail !== '' && {detail}),
 		...(right !== undefined && {right}),
@@ -257,7 +260,7 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const right = elapsed >= DURATION_MIN_MS ? formatLiveElapsed(elapsed) : undefined;
 	return statusRow({
 		mark: `${sg.muted}${frame}${sg.reset}`,
-		...shellGlyph(family),
+		...shellGlyph(family, tool.name),
 		title,
 		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : summary !== '' ? {detail: `· ${summary}`} : {}),
 		...(right !== undefined && {right}),
