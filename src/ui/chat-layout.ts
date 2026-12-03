@@ -55,6 +55,8 @@ export type LiveNeeds = {
 	tail: number;
 	typing?: number;
 	activity?: number;
+	// The activity row is shown; without it `activity` is only the blank row above the input's rule, which may go when rows are short.
+	activityRow?: boolean;
 };
 
 export type LiveHeights = {
@@ -91,7 +93,7 @@ export function liveLayout(needs: LiveNeeds): LiveHeights {
 		{id: 'status', min: 1, desired: 1, priority: 100, fixed: true},
 		{id: 'input', min: 1, desired: 1, priority: 90, fixed: true},
 		// The activity row, with a blank row above it when there is room.
-		{id: 'activity', min: Math.min(1, want(needs.activity ?? 0)), desired: Math.min(2, want(needs.activity ?? 0)), priority: 85, fixed: true},
+		{id: 'activity', min: needs.activityRow === false ? 0 : Math.min(1, want(needs.activity ?? 0)), desired: Math.min(2, want(needs.activity ?? 0)), priority: 85, fixed: true},
 		{id: 'hint', min: hint, desired: hint, priority: 80, fixed: true},
 		{id: 'menu', min: Math.min(1, menu), desired: menu, priority: 75, fixed: true},
 		{id: 'shellMin', min: Math.min(1, shell), desired: Math.min(1, shell), priority: 65},

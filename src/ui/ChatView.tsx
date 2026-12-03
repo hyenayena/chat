@@ -1595,7 +1595,8 @@ export function ChatView(props: ChatViewProps) {
 		shell: shellLiveRows(shell.running, shell.pending),
 		tail: zone.tail,
 		typing: typing ? 1 : 0,
-		activity: activityShown ? 2 : 0,
+		activity: activityShown ? 2 : 1,
+		activityRow: activityShown,
 	});
 	const introMax = Math.max(0, liveRowCap(rows) - headerRows - live.activity - live.input - live.rules - live.hint - 1);
 	const inputRows = live.input;
@@ -1654,8 +1655,8 @@ export function ChatView(props: ChatViewProps) {
 				<Text key={`menu-pad-${i}`}> </Text>
 			))}
 			{live.typing > 0 && typing && <Text wrap="truncate">{typing.text}</Text>}
-			{live.activity > 1 && <Text> </Text>}
-			{live.activity > 0 && <ChatStatusBar {...statusProps} part="activity" />}
+			{live.activity > (activityShown ? 1 : 0) && <Text> </Text>}
+			{activityShown && live.activity > 0 && <ChatStatusBar {...statusProps} part="activity" />}
 			{ruleRows > 0 && <Text {...(shellMode ? inkTone('shell') : {dimColor: true})}>{rule}</Text>}
 			{searchRef.current ? (
 				<Text wrap="truncate">
