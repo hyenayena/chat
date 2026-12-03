@@ -52,7 +52,7 @@ const renderRow = (state: AgentsState, box: AgentBox, depth: number, width: numb
 	const used = stringCells(indent) + stringCells(lead) + 1 + stringCells(name);
 	const room = width - used - 3;
 	const row: SpanRow = [
-		{text: `${indent}${lead} `, ...(running ? {tone: 'info' as const} : {tone: 'dim' as const})},
+		{text: `${indent}${lead} `, tone: 'dim' as const},
 		{text: name, bold: true, ...(selected || open ? {tone: 'info' as const} : !running && {tone: 'dim' as const}), ...(open && {inverse: true})},
 		...(detail !== '' && room >= 4 ? [{text: ` · ${truncateCells(detail, room)}`, tone: 'dim' as const}] : []),
 	];

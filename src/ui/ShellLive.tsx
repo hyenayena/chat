@@ -22,10 +22,13 @@ export function ShellLive({running, pending, width, maxRows, scrub, now}: {runni
 		return <Text {...inkTone('muted')}>{truncateCells(pendingText(pending), width)}</Text>;
 	}
 	const elapsed = formatLiveElapsed((now ?? Date.now()) - running.startedAt);
-	const head = truncateCells(`${frame} ${glyph('shell')} ${scrub(running.command).replace(/\s+/g, ' ')} · ${elapsed}`, width);
+	const head = truncateCells(`${glyph('shell')} ${scrub(running.command).replace(/\s+/g, ' ')} · ${elapsed}`, Math.max(1, width - 2));
 	return (
 		<Box flexDirection="column" minHeight={maxRows}>
-			<Text {...inkTone('shell')}>{head}</Text>
+			<Text>
+				<Text {...inkTone('muted')}>{`${frame} `}</Text>
+				<Text {...inkTone('shell')}>{head}</Text>
+			</Text>
 			{maxRows > 1 && running.live.lines.length > 0 && <OutputTail lines={running.live.lines.map(scrub)} width={width} rows={maxRows - 1} />}
 		</Box>
 	);

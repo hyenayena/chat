@@ -256,7 +256,7 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const elapsed = tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : tool.elapsedSeconds * 1000;
 	const right = elapsed >= DURATION_MIN_MS ? formatLiveElapsed(elapsed) : undefined;
 	return statusRow({
-		mark: `${sg.accent}${frame}${sg.reset}`,
+		mark: `${sg.muted}${frame}${sg.reset}`,
 		...shellGlyph(family),
 		title,
 		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : summary !== '' ? {detail: `· ${summary}`} : {}),

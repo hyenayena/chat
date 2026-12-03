@@ -45,7 +45,7 @@ export function planWidgetRows(view: PlanView, look: PlanLook): string[] {
 		title: TITLE,
 		items: entries(view.items, look.scrub),
 		width,
-		...(view.running && look.spinner !== undefined && {spinner: look.spinner}),
+		...(view.running && look.spinner !== undefined && {spinner: look.spinner, spinnerTone: 'muted' as const}),
 		...(live !== undefined && {flash: look.scrub(live.text)}),
 		doneLabel: 'done',
 	};
