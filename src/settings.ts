@@ -2,6 +2,7 @@ import type {Logger, Setting, SettingOption, SettingsTab} from '../../../src/api
 import type {ChatMode} from './contract/permission.js';
 import {chatProviders} from './registry.js';
 import type {Prefs} from './prefs.js';
+import {DEFAULT_PHRASE_MOTION, PHRASE_MOTIONS, PHRASE_MOTION_INFO, type PhraseMotion} from './ui/phrase-motion.js';
 
 const MODE_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Default', description: 'edits and commands ask first'},
@@ -17,6 +18,8 @@ const KEEP_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Off'},
 	{value: 'on', label: 'On', description: 'the chat finishes its work after you leave yena'},
 ];
+const MOTION_OPTIONS: SettingOption[] = PHRASE_MOTIONS.map(m => ({value: m === DEFAULT_PHRASE_MOTION ? '' : m, label: PHRASE_MOTION_INFO[m].label, description: PHRASE_MOTION_INFO[m].description}));
+
 const BANNER_OPTIONS: SettingOption[] = [
 	{value: '', label: 'On', description: 'the paw steps in when a new chat opens'},
 	{value: 'off', label: 'Off', description: 'the banner shows at once'},
@@ -99,6 +102,21 @@ export function chatTab(hooks: ChatTabHooks): SettingsTab {
 				known(BANNER_OPTIONS, value);
 				await prefs.update({bannerAnimation: value === 'off' ? false : undefined});
 				logged('bannerAnimation', value);
+			},
+		},
+		{
+			key: 'phraseMotion',
+			label: 'Phrase animation',
+			description: `How the phrase above the input (Sniffing…) shimmers while the model works; ${APPLIES(false)}`,
+			options: MOTION_OPTIONS,
+			get: async () => {
+				const m = (await prefs.load()).phraseMotion;
+				return m === undefined || m === DEFAULT_PHRASE_MOTION ? '' : m;
+			},
+			set: async value => {
+				known(MOTION_OPTIONS, value);
+				await prefs.update({phraseMotion: value === '' ? undefined : (value as PhraseMotion)});
+				logged('phraseMotion', value);
 			},
 		},
 		{

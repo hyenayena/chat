@@ -14,7 +14,7 @@ export function AgentPanel({store, host, scrub, rows, maxRows, pressed}: AgentPa
 	const {columns} = useViewHost(host);
 	const terminal = useTerminalSize();
 	const active = anyRunning(state);
-	const spinner = useSpinner(active);
+	const spinner = useSpinner(active, 'blink');
 	const entering = useEnteringKeys(state.order);
 	const total = rows ?? terminal.rows;
 	const layout = layoutPanel(state, {columns, rows: total, maxRows: maxRows ?? fixedRowBudget(total), scrub, spinner, entering, ...(pressed !== undefined && {pressed})});

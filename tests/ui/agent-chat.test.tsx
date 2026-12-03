@@ -44,7 +44,7 @@ test('without a header slot the panel sits in the chat; ↓ selects, Enter opens
 	await t.settle();
 	assert.match(t.lastFrame(), /Explore/);
 	assert.match(t.lastFrame(), /Coder/);
-	assert.match(t.lastFrame(), /^[⣾⣽⣻⢿⡿⣟⣯⣷] Explore · /m, 'the fallback panel draws its rows in the chat');
+	assert.match(t.lastFrame(), /^[⏺ ] Explore · /m, 'the fallback panel draws its rows in the chat');
 	t.press(DOWN);
 	await t.settle();
 	t.press(ENTER);
@@ -133,7 +133,7 @@ test('with a header slot the panel goes to the host; a header click opens and cl
 	assert.ok(isValidElement(f.headers[0]));
 	spawn(t.controller, 'a1', 'Explore');
 	await t.settle();
-	assert.doesNotMatch(t.lastFrame(), /^[⣾⣽⣻⢿⡿⣟⣯⣷] Explore · /m, 'no fallback panel inside the chat');
+	assert.doesNotMatch(t.lastFrame(), /^[⏺ ] Explore · /m, 'no fallback panel inside the chat');
 	const header = mountHarness(f.headers[0] as ReactElement, {columns: 50, rows: 30});
 	cleanup.push(() => header.unmount());
 	await header.settle();
@@ -282,12 +282,12 @@ test('without a header slot the panel is drawn above a permission prompt and the
 	await t.settle();
 	t.controller.request(toolReq());
 	await t.settle(400);
-	assert.match(t.lastFrame(), /^[⣾⣽⣻⢿⡿⣟⣯⣷✓✗■] Explore\b/m, 'the panel is drawn with the prompt');
+	assert.match(t.lastFrame(), /^[⏺ ✓✗■] Explore\b/m, 'the panel is drawn with the prompt');
 	assert.match(t.lastFrame(), /Explore/);
 	t.controller.resolved(t.controller.pendingPermissions[0]!.id);
 	await t.settle(80);
 	t.press('\u000f');
 	await t.settle(80);
 	assert.match(t.lastFrame(), /Transcript \d+\/\d+/);
-	assert.match(t.lastFrame(), /^[⣾⣽⣻⢿⡿⣟⣯⣷✓✗■] Explore\b/m, 'the panel is drawn with the viewer');
+	assert.match(t.lastFrame(), /^[⏺ ✓✗■] Explore\b/m, 'the panel is drawn with the viewer');
 });

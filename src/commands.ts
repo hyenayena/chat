@@ -21,13 +21,14 @@ import {chatTab} from './settings.js';
 import {loadChatUi, type ChatUi, type FlowDeps} from './open-flow.js';
 import {ago} from './ui/picker-model.js';
 import type {PickerItem} from './ui/picker-model.js';
+import {DEFAULT_PHRASE_MOTION} from './ui/phrase-motion.js';
 
 export type ChatCommandDeps = {
 	dataDir: string;
 	log?: Logger;
 	events?: EventBus;
 	devFailure?: () => Promise<DevFailure | undefined>;
-	flow?: Omit<FlowDeps, 'onOpened' | 'onMount' | 'onInbox' | 'inputMode' | 'bannerAnimation'>;
+	flow?: Omit<FlowDeps, 'onOpened' | 'onMount' | 'onInbox' | 'inputMode' | 'bannerAnimation' | 'phraseMotion'>;
 };
 
 const START_MAX = 20_000;
@@ -175,7 +176,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const profiles = createProfileStore({dataDir: deps.dataDir, log});
 	const hub: ChatHub = createChatHub({
 		log,
-		flow: () => ({...deps.flow, log, profiles, inputMode: () => (prefs.cached().inputMode === 'vim' ? 'vim' : 'normal'), bannerAnimation: () => prefs.cached().bannerAnimation !== false}),
+		flow: () => ({...deps.flow, log, profiles, inputMode: () => (prefs.cached().inputMode === 'vim' ? 'vim' : 'normal'), bannerAnimation: () => prefs.cached().bannerAnimation !== false, phraseMotion: () => prefs.cached().phraseMotion ?? DEFAULT_PHRASE_MOTION}),
 	});
 
 	const resumeStore = createReloadResume({dataDir: deps.dataDir, log});

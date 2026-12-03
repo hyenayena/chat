@@ -10,11 +10,11 @@ import {makeProvider} from './helpers/fake-provider.js';
 const tab = (env: ReturnType<typeof setup>): SettingsTab => env.chat.settings!;
 const row = (t: SettingsTab, key: string) => t.settings.find(s => s.key === key)!;
 
-test('the Chat tab has the five rows, and its options follow the default provider', async () => {
+test('the Chat tab has the six rows, and its options follow the default provider', async () => {
 	const env = setup({modes: ['default', 'acceptEdits']});
 	const t = tab(env);
 	assert.equal(t.title, 'Chat');
-	assert.deepEqual(t.settings.map(s => s.key), ['permissionMode', 'inputMode', 'keepRunning', 'bannerAnimation', 'provider']);
+	assert.deepEqual(t.settings.map(s => s.key), ['permissionMode', 'inputMode', 'keepRunning', 'bannerAnimation', 'phraseMotion', 'provider']);
 	assert.deepEqual(row(t, 'permissionMode').options.map(o => o.value), ['', 'acceptEdits']);
 	assert.deepEqual(row(t, 'provider').options.map(o => o.value), ['', 'fake']);
 	cleanup.push(registerChatProvider(makeProvider({id: 'other', label: 'Other'}).provider)!);

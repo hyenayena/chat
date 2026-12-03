@@ -14,6 +14,7 @@ import {editInEditor} from './terminal.js';
 import type {ChatStartProps, ChatUiHelpers, ChatViewProps, ListPickerProps} from './public-ui.js';
 import {createStartingController, createStartStore, type StartHandoff, type StartStore} from './chat-start.js';
 import {makeScrub} from './contract/scrub.js';
+import type {PhraseMotion} from './ui/phrase-motion.js';
 
 export const NEEDS_MOUNT_MESSAGE = '"chat" needs an interface that can show views';
 export const UI_MISSING_MESSAGE = 'The chat interface dependencies (ink, react) are not installed in the yena host. Run "./yena install".';
@@ -32,6 +33,7 @@ export type FlowDeps = {
 	log?: Logger;
 	build?: BuildInfo;
 	inputMode?: () => 'normal' | 'vim';
+	phraseMotion?: () => PhraseMotion;
 	onOpened?: (opened: OpenedChat) => void;
 	onMount?: (close: () => void) => void;
 	onInbox?: (deliver: ((text: string) => void) | undefined) => void;
@@ -235,6 +237,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					...(req.draft && {initialDraft: req.draft}),
 					files,
 					...(deps.inputMode && {inputMode: deps.inputMode}),
+					...(deps.phraseMotion && {phraseMotion: deps.phraseMotion}),
 					...(ctx.suspend && {
 						openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
 					}),
@@ -362,6 +365,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 						});
 					},
 					...(deps.inputMode && {inputMode: deps.inputMode}),
+					...(deps.phraseMotion && {phraseMotion: deps.phraseMotion}),
 					...(ctx.suspend && {
 						openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
 					}),

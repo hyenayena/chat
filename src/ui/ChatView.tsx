@@ -48,6 +48,7 @@ import {parseSlash, slashHints, type SlashHints} from './slash.js';
 import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {isActive} from './status-bar.js';
+import type {PhraseMotion} from './phrase-motion.js';
 import type {StartHandoff, StartStore} from '../chat-start.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
@@ -95,6 +96,7 @@ export interface ChatViewProps {
 	openEditor?: (text: string) => Promise<string | undefined>;
 	loadTranscript?: () => Promise<ViewerLine[]>;
 	inputMode?: () => 'normal' | 'vim';
+	phraseMotion?: () => PhraseMotion;
 	reveal?: (s: string) => string;
 	projectDir?: string;
 	readBranch?: () => Promise<string | undefined>;
@@ -1418,6 +1420,7 @@ export function ChatView(props: ChatViewProps) {
 		task => !(t.profile && ((task.subagentType !== undefined && t.profile.names.has(task.subagentType)) || (task.toolUseId !== undefined && isProfileId(t.profile, task.toolUseId)) || (task.id !== undefined && isProfileId(t.profile, task.id)))),
 	);
 	const statusProps = {
+		...(props.phraseMotion && {motion: props.phraseMotion()}),
 		phase: t.phase,
 		status: t.status,
 		...(props.start && {starting: true}),

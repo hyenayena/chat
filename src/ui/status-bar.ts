@@ -1,6 +1,7 @@
 import type {ChatMode, ContextInfo} from '../public.js';
 import {SGR_ATTR, colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
 import {formatLiveElapsed} from './tool-kind.js';
+import {DEFAULT_PHRASE_MOTION, paintPhrase, type PhraseMotion} from './phrase-motion.js';
 import {formatTokens} from './turn-summary.js';
 import {QUIET_NOTICE_S, modeBadge, routeBarText, statusLineText, tasksBarText} from './present.js';
 import type {Phase, StatusLine} from './transcript.js';
@@ -39,7 +40,7 @@ export type StatusInput = {
 
 // `activity`: only a running activity (the row above the input); `info`: the rest, led by `idle` when nothing runs (the bar under it); `all`: both.
 export type StatusPart = 'all' | 'activity' | 'info';
-export type StatusOptions = {frame: string; ascii?: boolean; depth?: ColorDepth; glint?: number; part?: StatusPart};
+export type StatusOptions = {frame: string; ascii?: boolean; depth?: ColorDepth; glint?: number; part?: StatusPart; motion?: PhraseMotion};
 
 // The model is at work (a turn runs or waits for approval); the session starting is not.
 export const isActive = (input: Pick<StatusInput, 'phase' | 'status' | 'awaiting'>): boolean => input.phase !== 'idle' || input.status !== null || input.awaiting;
@@ -49,15 +50,8 @@ export const SHIMMER_PAUSE = 12;
 export const SHIMMER_STEP_MS = 80;
 
 // A bold band in the default foreground runs over the text and rests between passes; `at` is a step counter.
-export function shimmer(text: string, tone: ThemeTone, at: number | undefined, depth: ColorDepth): string {
-	const chars = Array.from(text);
-	if (at === undefined || depth === 'none' || chars.length === 0) return paintTone(text, tone, depth);
-	const cycle = chars.length + SHIMMER_WIDTH + SHIMMER_PAUSE;
-	const end = ((Math.trunc(at) % cycle) + cycle) % cycle;
-	const from = Math.max(0, Math.min(chars.length, end - SHIMMER_WIDTH));
-	const to = Math.max(0, Math.min(chars.length, end));
-	const band = chars.slice(from, to).join('');
-	return paintTone(chars.slice(0, from).join(''), tone, depth) + (band === '' ? '' : `${SGR_ATTR.bold}${band}${SGR_ATTR.reset}`) + paintTone(chars.slice(to).join(''), tone, depth);
+export function shimmer(text: string, tone: ThemeTone, at: number | undefined, depth: ColorDepth, motion: PhraseMotion = 'band'): string {
+	return paintPhrase(text, tone, motion, at, depth);
 }
 
 const clean = (text: string, scrub: Scrub): string => truncateCells(sanitizeText(scrub(text), 200).replace(/\s+/g, ' '), NAME_CELLS);
@@ -91,12 +85,12 @@ export function activitySegment(input: StatusInput, o: StatusOptions): BarSegmen
 	const keep = true;
 	if (input.phase === 'interrupting') return {forms: [paint('Interrupting…', 'warn')], keep};
 	if (input.awaiting) return {forms: [paint('awaiting approval', 'warn')], keep};
-	if (input.starting) return {forms: [shimmer(`${o.frame} ${STARTING_STATUS}`, 'running', o.glint, depth)], keep};
+	if (input.starting) return {forms: [shimmer(`${o.frame} ${STARTING_STATUS}`, 'running', o.glint, depth, o.motion ?? DEFAULT_PHRASE_MOTION)], keep};
 	if (input.phase === 'idle' && input.status === null) return {forms: [paint('idle', 'muted')], keep};
 	const status = input.status;
 	const what = !status || status.kind === 'thinking' ? `${input.verb}…` : statusLineText(status) || 'Working…';
 	const elapsed = formatLiveElapsed(input.elapsedMs);
-	const head = shimmer(`${o.frame} ${what} ${elapsed}`, 'running', o.glint, depth);
+	const head = shimmer(`${o.frame} ${what} ${elapsed}`, 'running', o.glint, depth, o.motion ?? DEFAULT_PHRASE_MOTION);
 	const quiet = input.quietMs >= QUIET_NOTICE_S * 1000 ? paint(`no response ${formatElapsed(input.quietMs)}`, 'warn') : undefined;
 	const forms = [
 		quiet === undefined ? head : `${head} ${paint('·', 'muted')} ${quiet}`,
@@ -164,14 +158,15 @@ function activityRow(input: StatusInput, width: number, o: StatusOptions & {dept
 	const tokens = status?.kind === 'thinking' ? status.tokens : status?.kind === 'tool-input' && status.chars > 0 ? status.chars / 4 : undefined;
 	const quiet = input.quietMs >= QUIET_NOTICE_S * 1000 ? `no response ${formatElapsed(input.quietMs)}` : undefined;
 	const head = `${o.frame} ${what}`;
+	const lead = (phrase: string): string => `${paintTone(o.frame, 'running', depth)} ${shimmer(phrase, 'running', o.glint, depth, o.motion ?? DEFAULT_PHRASE_MOTION)}`;
 	const details = [formatLiveElapsed(input.elapsedMs), tokens !== undefined && tokens > 0 ? `↓ ${formatTokens(tokens)} tokens` : undefined, quiet].filter((p): p is string => p !== undefined);
 	for (let n = details.length; n > 0; n--) {
 		const shown = details.slice(0, n);
 		if (stringCells(head) + 3 + stringCells(shown.join(' · ')) > width) continue;
 		const inner = shown.map(p => paintTone(p, p === quiet ? 'warn' : 'muted', depth)).join(paintTone(' · ', 'muted', depth));
-		return `${shimmer(head, 'running', o.glint, depth)} ${paintTone('(', 'muted', depth)}${inner}${paintTone(')', 'muted', depth)}`;
+		return `${lead(what)} ${paintTone('(', 'muted', depth)}${inner}${paintTone(')', 'muted', depth)}`;
 	}
-	return shimmer(truncateCells(head, Math.max(1, width)), 'running', o.glint, depth);
+	return width <= 2 ? paintTone(truncateCells(o.frame, Math.max(1, width)), 'running', depth) : lead(truncateCells(what, width - 2));
 }
 
 export function chatStatusRow(input: StatusInput, width: number, o: StatusOptions): string {

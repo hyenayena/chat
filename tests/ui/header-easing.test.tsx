@@ -139,7 +139,7 @@ test('an agent click during the plan animation opens the agent under the pointer
 	b.f.press(2, 0);
 	await b.header.settle(15);
 	const lines = stripStyles(b.header.lastFrame()).split('\n');
-	const top = lines.findIndex(l => /^\S Explore\b/.test(l));
+	const top = lines.findIndex(l => /^. Explore\b/u.test(l));
 	assert.ok(top > 0, lines.join('|'));
 	b.f.press(3, top);
 	await b.view.settle(60);

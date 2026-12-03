@@ -135,7 +135,7 @@ export const toolsGallerySection: GallerySection = {
 		return ({width: columns, ascii, depth}) => {
 			const width = Math.max(1, columns - 1);
 			const shells = shellRuns.flatMap(r => shellBlock.formatShellBlock(r, scrub, width, {ascii, depth}));
-			const running = card.runningToolRow({id: 'r1', name: 'Agent', input: {subagent_type: 'coder', description: 'Fix the parser'}, elapsedSeconds: 0, startedAt: 1000, activity: {name: 'Read', input: {file_path: 'src/parse.ts'}}}, scrub, width, spinnerFrame(0, {ascii}), 15_000);
+			const running = card.runningToolRow({id: 'r1', name: 'Agent', input: {subagent_type: 'coder', description: 'Fix the parser'}, elapsedSeconds: 0, startedAt: 1000, activity: {name: 'Read', input: {file_path: 'src/parse.ts'}}}, scrub, width, spinnerFrame(0, {ascii, style: 'blink'}), 15_000);
 			const blocks = [running, card.formatToolCard(read('present.ts', 120, 1000), scrub, width), card.formatToolGroup(fold, scrub, width), ...items.map(t => card.formatToolCard(t, scrub, width))];
 			return [...blocks.flatMap(b => b.split('\n')), ...shells];
 		};
@@ -194,7 +194,7 @@ export const statusGallerySection: GallerySection = {
 			const rows: string[] = [];
 			for (const [name, input] of states) {
 				rows.push(name);
-				for (const [, w] of tierSamples(width)) rows.push(bar.chatStatusRow(input, w - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii}));
+				for (const [, w] of tierSamples(width)) rows.push(bar.chatStatusRow(input, w - 1, {frame: spinnerFrame(0, {ascii, style: 'star'}), depth, ascii}));
 			}
 			rows.push('context meter easing');
 			const tween = createTween(0.48, {reduced: () => false});
@@ -210,7 +210,7 @@ export const statusGallerySection: GallerySection = {
 				const row = bar.chatStatusRow(
 					{...base, context: {used, limit}, contextShown: {fraction: tween.value(t), toneAt}},
 					Math.min(width, 80) - 1 - label.length,
-					{frame: spinnerFrame(0, {ascii}), depth, ascii},
+					{frame: spinnerFrame(0, {ascii, style: 'star'}), depth, ascii},
 				);
 				rows.push(`${paintTone(label, 'muted', depth)}${row}`);
 			}
@@ -238,7 +238,7 @@ export const planGallerySection: GallerySection = {
 			const rows: string[] = [];
 			const base = {title: 'Plan', depth, ascii};
 			const tier = rowTier(height);
-			const spinner = spinnerFrame(2, {ascii});
+			const spinner = spinnerFrame(0, {ascii, style: 'blink'});
 			const note = (text: string): string => paintTone(text, 'muted', depth);
 			if (tier === 'tiny') rows.push(note(`The plan is hidden below ${ROW_BREAKPOINTS.short} rows (${height} rows here)`));
 			if (tier === 'tall') {
@@ -333,12 +333,12 @@ export const layoutGallerySection: GallerySection = {
 				...head.planRows,
 				...head.panel.rows.map(r => r.map(s => s.text).join('')),
 				...(live.tail > 0 ? streamed.slice(-live.tail) : []),
-				...tools.slice(0, live.tools).map(t => card.runningToolRow(t, scrub, width - 1, spinnerFrame(0, {ascii}), 15_000)),
-				...(live.activity > 0 ? [bar.chatStatusRow(status, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii, part: 'activity'})] : []),
+				...tools.slice(0, live.tools).map(t => card.runningToolRow(t, scrub, width - 1, spinnerFrame(0, {ascii, style: 'blink'}), 15_000)),
+				...(live.activity > 0 ? [bar.chatStatusRow(status, width - 1, {frame: spinnerFrame(0, {ascii, style: 'star'}), depth, ascii, part: 'activity'})] : []),
 				...(live.rules > 0 ? [paintTone(rule, 'muted', depth)] : []),
 				paintTone('> ', 'muted', depth),
 				...(live.hint > 0 ? [paintTone('Press Esc again to interrupt', 'muted', depth)] : []),
-				bar.chatStatusRow({...status, mode: 'acceptEdits', panelShown: head.panel.height > 0}, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii, part: 'info'}),
+				bar.chatStatusRow({...status, mode: 'acceptEdits', panelShown: head.panel.height > 0}, width - 1, {frame: spinnerFrame(0, {ascii, style: 'star'}), depth, ascii, part: 'info'}),
 			];
 			const filler = Array.from({length: Math.max(0, rows - frame.length)}, () => paintTone('· transcript ·', 'muted', depth));
 			const one = agents.reduceAgents(agents.initialAgents(), spawn('a1', 'coder', 'Fix the parser'));

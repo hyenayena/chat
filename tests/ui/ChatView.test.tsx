@@ -27,7 +27,7 @@ afterEach(() => {
 
 const bar = (t: {lastFrame(): string}): string => stripStyles(t.lastFrame()).split('\n').at(-1)!.trim();
 // The activity row sits above the input (above its rule); '' when the model is idle.
-const ACTIVITY = /^([⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] [\w -]+…|Interrupting…|awaiting approval)/;
+const ACTIVITY = /^([✻✽✶✳✢·*+.] [\w -]+…|Interrupting…|awaiting approval)/;
 const activity = (t: {lastFrame(): string}): string =>
 	stripStyles(t.lastFrame())
 		.split('\n')
@@ -439,7 +439,7 @@ test('live region respects small terminal heights', async () => {
 		await t.settle(60);
 		const height = t.lastFrame().split('\n').length;
 		assert.ok(height < (rows >= 12 ? rows - 2 : rows), `rows=${rows} height=${height}`);
-		assert.match(activity(t), /[⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] [\w -]+…/);
+		assert.match(activity(t), /[✻✽✶✳✢·*+.] [\w -]+…/);
 	}
 });
 
@@ -1319,7 +1319,7 @@ test('thinking status shows the animated spinner, one hyena verb for the turn, s
 	await t.settle();
 	t.controller.ui({kind: 'thinking'});
 	await t.settle();
-	const line = /([⣾⣽⣻⢿⡿⣟⣯⣷|/\\-]) ([\w -]+)… \([\dms. ]+\)/;
+	const line = /([✻✽✶✳✢·*+.]) ([\w -]+)… \([\dms. ]+\)/;
 	const first = activity(t).match(line);
 	assert.ok(first, 'spinner frame before the status text');
 	assert.ok((WORKING_VERBS as readonly string[]).includes(first[2]), first[2]);
@@ -1335,7 +1335,7 @@ test('one working verb holds for the whole turn, so the activity row does not ju
 	t.controller.setState('running');
 	t.controller.ui({kind: 'thinking'});
 	await t.settle();
-	const line = /[⣾⣽⣻⢿⡿⣟⣯⣷|/\\-] ([\w -]+)… /;
+	const line = /[✻✽✶✳✢·*+.] ([\w -]+)… /;
 	const verbs = [activity(t).match(line)?.[1]];
 	t.controller.ui({kind: 'text', messageId: 'm1', text: 'first answer'});
 	await t.settle();

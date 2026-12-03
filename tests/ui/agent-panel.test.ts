@@ -105,7 +105,7 @@ test('row content: spinner, name and the latest one-liner; the outcome word when
 	assert.match(said, /⣻ Explore · First line \[redacted\]/);
 	assert.ok(!said.includes(SECRET));
 	assert.ok(!said.includes('second'));
-	assert.match(all(layoutPanel(s, {columns: 81, rows: 40, maxRows: share(40), scrub}).rows), /⣾ Explore/);
+	assert.match(all(layoutPanel(s, {columns: 81, rows: 40, maxRows: share(40), scrub}).rows), /⏺ Explore/);
 	s = reduceAgents(s, {type: 'ui', event: {kind: 'agent-message', agentId: 'a', items: [{type: 'tool-use', toolUseId: 't', name: 'Read', input: {file_path: 'foo.ts'}}]}});
 	assert.match(all(layoutPanel(s, {columns: 81, rows: 40, maxRows: share(40), scrub}).rows), /Explore · Read foo\.ts/);
 	for (const [outcome, word, mark] of [
