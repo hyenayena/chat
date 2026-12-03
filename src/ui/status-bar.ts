@@ -1,6 +1,7 @@
 import type {ChatMode, ContextInfo} from '../public.js';
 import {SGR_ATTR, colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
 import {formatLiveElapsed} from './tool-kind.js';
+import {formatTokens} from './turn-summary.js';
 import {QUIET_NOTICE_S, modeBadge, routeBarText, statusLineText, tasksBarText} from './present.js';
 import type {Phase, StatusLine} from './transcript.js';
 import {STARTING_STATUS} from '../chat-start.js';
@@ -154,20 +155,23 @@ function projectSegment(input: StatusInput): BarSegment | undefined {
 	return {forms: [project]};
 }
 
-// The row above the input: the phrase on the left and the clock at the right edge, so a new phrase never moves the clock.
+// The row above the input: `⣾ <phrase> (<time> · ↓ <tokens> tokens)`, the parenthesis muted; it shortens from the right.
 function activityRow(input: StatusInput, width: number, o: StatusOptions & {depth: ColorDepth}): string {
 	const {depth} = o;
 	if (input.phase === 'interrupting' || input.awaiting) return segmentBar([activitySegment(input, o)], width, {depth, ascii: o.ascii === true});
 	const status = input.status;
 	const what = !status || status.kind === 'thinking' ? `${input.verb}…` : statusLineText(status) || 'Working…';
-	const quiet = input.quietMs >= QUIET_NOTICE_S * 1000 ? `no response ${formatElapsed(input.quietMs)} · ` : '';
-	const right = `${quiet}${formatLiveElapsed(input.elapsedMs)}`;
-	const room = Math.max(1, width - stringCells(right) - 2);
-	const left = truncateCells(`${o.frame} ${what}`, room);
-	const gap = ' '.repeat(Math.max(1, width - stringCells(left) - stringCells(right)));
-	const clock = quiet === '' ? paintTone(right, 'muted', depth) : `${paintTone(quiet, 'warn', depth)}${paintTone(formatLiveElapsed(input.elapsedMs), 'muted', depth)}`;
-	const row = `${shimmer(left, 'running', o.glint, depth)}${gap}${clock}`;
-	return stringCells(left) + gap.length + stringCells(right) <= width ? row : shimmer(left, 'running', o.glint, depth);
+	const tokens = status?.kind === 'thinking' ? status.tokens : status?.kind === 'tool-input' && status.chars > 0 ? status.chars / 4 : undefined;
+	const quiet = input.quietMs >= QUIET_NOTICE_S * 1000 ? `no response ${formatElapsed(input.quietMs)}` : undefined;
+	const head = `${o.frame} ${what}`;
+	const details = [formatLiveElapsed(input.elapsedMs), tokens !== undefined && tokens > 0 ? `↓ ${formatTokens(tokens)} tokens` : undefined, quiet].filter((p): p is string => p !== undefined);
+	for (let n = details.length; n > 0; n--) {
+		const shown = details.slice(0, n);
+		if (stringCells(head) + 3 + stringCells(shown.join(' · ')) > width) continue;
+		const inner = shown.map(p => paintTone(p, p === quiet ? 'warn' : 'muted', depth)).join(paintTone(' · ', 'muted', depth));
+		return `${shimmer(head, 'running', o.glint, depth)} ${paintTone('(', 'muted', depth)}${inner}${paintTone(')', 'muted', depth)}`;
+	}
+	return shimmer(truncateCells(head, Math.max(1, width)), 'running', o.glint, depth);
 }
 
 export function chatStatusRow(input: StatusInput, width: number, o: StatusOptions): string {

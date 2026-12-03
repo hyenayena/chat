@@ -189,8 +189,9 @@ test('starting: a plain status in the activity slot, a glint only with motion', 
 test('parts: the activity alone while a turn runs, the info led by idle when nothing runs', () => {
 	const running = {phase: 'running' as const, elapsedMs: 72_000, status: {kind: 'thinking' as const, tokens: 0}};
 	const part = (input: Partial<StatusInput>, p: 'activity' | 'info') => stripStyles(withColorDepth('none', () => chatStatusRow({...BASE, ...input}, 200, {frame: '⣾', depth: 'none', part: p})));
-	assert.equal(part(running, 'activity'), `⣾ Sniffing…${' '.repeat(200 - 11 - 6)}1m 12s`, 'the clock sits at the right edge');
-	assert.match(part({...running, status: {kind: 'tool-input', name: 'Edit', chars: 40}}, 'activity'), / 1m 12s$/, 'a new phrase leaves the clock in place');
+	assert.equal(part(running, 'activity'), '⣾ Sniffing… (1m 12s)');
+	assert.equal(part({...running, status: {kind: 'thinking', tokens: 1200}}, 'activity'), '⣾ Sniffing… (1m 12s · ↓ 1.2k tokens)');
+	assert.equal(part({...running, quietMs: 65_000}, 'activity'), '⣾ Sniffing… (1m 12s · no response 1m 05s)');
 	assert.match(part(running, 'info'), /^opus-4-5/);
 	assert.doesNotMatch(part(running, 'info'), /Sniffing|idle/);
 	assert.equal(part({}, 'activity'), '', 'nothing above the input while idle');
@@ -198,4 +199,15 @@ test('parts: the activity alone while a turn runs, the info led by idle when not
 	assert.equal(part({awaiting: true}, 'activity'), 'awaiting approval');
 	assert.equal(part({starting: true}, 'activity'), '', 'the session starting is not the model at work');
 	assert.match(part({starting: true}, 'info'), /^⣾ starting session…/);
+});
+
+test('the activity row: the parenthesis is muted, drops its parts from the right and never exceeds the width', () => {
+	const input = {...BASE, phase: 'running' as const, elapsedMs: 72_000, status: {kind: 'thinking' as const, tokens: 1200}};
+	const row = (w: number, depth: ColorDepth = 'none') => withColorDepth(depth, () => chatStatusRow(input, w, {frame: '⣾', depth, part: 'activity'}));
+	assert.equal(stripStyles(row(30)), '⣾ Sniffing… (1m 12s)');
+	assert.equal(stripStyles(row(12)), '⣾ Sniffing…');
+	for (let w = 1; w <= 60; w++) assert.ok(styledCells(row(w, 'truecolor')) <= w, String(w));
+	const styled = row(80, 'truecolor');
+	assert.ok(styled.indexOf('(') > styled.indexOf('Sniffing'), styled);
+	assert.notEqual(stripStyles(styled), styled, 'painted');
 });
