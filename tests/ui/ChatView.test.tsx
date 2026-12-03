@@ -1299,7 +1299,7 @@ test('mouse: clicks during a permission prompt or while waiting for the answer a
 	t.controller.setState('running');
 	t.controller.emit({type: 'state', state: 'running'});
 	await t.settle();
-	assert.match(activity(t), /[\w -]+… [\dms. ]+/);
+	assert.match(activity(t), /[\w -]+… \([\dms. ]+/);
 	assert.equal(m.click(3, 8), false);
 });
 
@@ -1319,7 +1319,7 @@ test('thinking status shows the animated spinner, one hyena verb for the turn, s
 	await t.settle();
 	t.controller.ui({kind: 'thinking'});
 	await t.settle();
-	const line = /([⣾⣽⣻⢿⡿⣟⣯⣷|/\\-]) ([\w -]+)… [\dms. ]+/;
+	const line = /([⣾⣽⣻⢿⡿⣟⣯⣷|/\\-]) ([\w -]+)… \([\dms. ]+\)/;
 	const first = activity(t).match(line);
 	assert.ok(first, 'spinner frame before the status text');
 	assert.ok((WORKING_VERBS as readonly string[]).includes(first[2]), first[2]);
