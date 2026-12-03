@@ -36,7 +36,12 @@ export type StatusInput = {
 	scrub: Scrub;
 };
 
-export type StatusOptions = {frame: string; ascii?: boolean; depth?: ColorDepth; glint?: number};
+// `activity`: only a running activity (the row above the input); `info`: the rest, led by `idle` when nothing runs (the bar under it); `all`: both.
+export type StatusPart = 'all' | 'activity' | 'info';
+export type StatusOptions = {frame: string; ascii?: boolean; depth?: ColorDepth; glint?: number; part?: StatusPart};
+
+// The model is at work (a turn runs or waits for approval); the session starting is not.
+export const isActive = (input: Pick<StatusInput, 'phase' | 'status' | 'awaiting'>): boolean => input.phase !== 'idle' || input.status !== null || input.awaiting;
 
 export const SHIMMER_WIDTH = 3;
 export const SHIMMER_PAUSE = 12;
@@ -155,8 +160,10 @@ function projectSegment(input: StatusInput): BarSegment | undefined {
 export function chatStatusRow(input: StatusInput, width: number, o: StatusOptions): string {
 	const depth = o.depth ?? colorDepth();
 	const opts = {...o, depth};
+	const part = o.part ?? 'all';
+	if (part === 'activity') return isActive(input) ? segmentBar([activitySegment(input, opts)], width, {depth, ascii: o.ascii === true}) : '';
 	const segments = [
-		activitySegment(input, opts),
+		...(part === 'all' || !isActive(input) ? [activitySegment(input, opts)] : []),
 		modeSegment(input, depth),
 		modelSegment(input),
 		contextSegment(input.context, opts, input.contextShown),

@@ -325,6 +325,7 @@ export const layoutGallerySection: GallerySection = {
 				queued: 0,
 				tools: tools.length,
 				tail: streamed.length,
+				activity: 1,
 			});
 			const cut = (row: string): string => (styledCells(row) > width - 1 ? sliceStyledCells(row, 0, Math.max(0, width - 1)) : row);
 			const rule = (ascii ? '-' : '─').repeat(Math.max(1, width - 1));
@@ -333,10 +334,11 @@ export const layoutGallerySection: GallerySection = {
 				...head.panel.rows.map(r => r.map(s => s.text).join('')),
 				...(live.tail > 0 ? streamed.slice(-live.tail) : []),
 				...tools.slice(0, live.tools).map(t => card.runningToolRow(t, scrub, width - 1, spinnerFrame(0, {ascii}), 15_000)),
+				...(live.activity > 0 ? [bar.chatStatusRow(status, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii, part: 'activity'})] : []),
 				...(live.rules > 0 ? [paintTone(rule, 'muted', depth)] : []),
 				paintTone('> ', 'muted', depth),
 				...(live.hint > 0 ? [paintTone('Press Esc again to interrupt', 'muted', depth)] : []),
-				bar.chatStatusRow({...status, mode: 'acceptEdits', panelShown: head.panel.height > 0}, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii}),
+				bar.chatStatusRow({...status, mode: 'acceptEdits', panelShown: head.panel.height > 0}, width - 1, {frame: spinnerFrame(0, {ascii}), depth, ascii, part: 'info'}),
 			];
 			const filler = Array.from({length: Math.max(0, rows - frame.length)}, () => paintTone('· transcript ·', 'muted', depth));
 			const one = agents.reduceAgents(agents.initialAgents(), spawn('a1', 'coder', 'Fix the parser'));

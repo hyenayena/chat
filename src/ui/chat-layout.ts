@@ -54,9 +54,11 @@ export type LiveNeeds = {
 	shell?: number;
 	tail: number;
 	typing?: number;
+	activity?: number;
 };
 
 export type LiveHeights = {
+	activity: number;
 	input: number;
 	hint: number;
 	menu: number;
@@ -88,6 +90,7 @@ export function liveLayout(needs: LiveNeeds): LiveHeights {
 	const parts: RowPart[] = [
 		{id: 'status', min: 1, desired: 1, priority: 100, fixed: true},
 		{id: 'input', min: 1, desired: 1, priority: 90, fixed: true},
+		{id: 'activity', min: Math.min(1, want(needs.activity ?? 0)), desired: Math.min(1, want(needs.activity ?? 0)), priority: 85, fixed: true},
 		{id: 'hint', min: hint, desired: hint, priority: 80, fixed: true},
 		{id: 'menu', min: Math.min(1, menu), desired: menu, priority: 75, fixed: true},
 		{id: 'shellMin', min: Math.min(1, shell), desired: Math.min(1, shell), priority: 65},
@@ -106,6 +109,7 @@ export function liveLayout(needs: LiveNeeds): LiveHeights {
 	const alloc = allocateRows(parts, rows, {budget});
 	const h = alloc.heights;
 	return {
+		activity: h.activity ?? 0,
 		input: 1 + (h.inputExtra ?? 0),
 		hint: h.hint ?? 0,
 		menu: h.menu ?? 0,
