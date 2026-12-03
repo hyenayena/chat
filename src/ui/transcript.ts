@@ -284,7 +284,8 @@ function reduceUi(state: TranscriptState, e: UiEvent): Step {
 
 const FOLD_MAX = 100;
 
-const foldable = (o: Out): o is ToolOut => o.kind === 'tool' && !o.isError && foldClass(o.name) !== undefined;
+// A failed read prints alone; a failed command stays in its run and shows as ✗ in the run's box.
+const foldable = (o: Out): o is ToolOut => o.kind === 'tool' && (o.isError ? foldClass(o.name) === 'command' : foldClass(o.name) !== undefined);
 
 const foldGroup = (items: ToolOut[]): Out => (items.length === 1 ? items[0]! : {kind: 'tool-group', items});
 

@@ -1526,7 +1526,7 @@ function commandFakeHost() {
 	return {host, ran};
 }
 
-test('"/command" runs a yena command in the console; other slash lines and "//" go to Claude', async () => {
+test('"/command" runs a Yena command in the console; other slash lines and "//" go to Claude', async () => {
 	const c = commandFakeHost();
 	const t = setup(undefined, {host: c.host});
 	await t.settle();
@@ -1675,7 +1675,7 @@ test('an answer with a code block is printed with a copy action on its header ro
 	await t.settle();
 	const answer = prints.find(p => stripStyles(p.text).includes('npm test'))!;
 	const action = answer.options!.actions![0]!;
-	assert.equal(action.copy, 'npm test');
+	assert.equal('copy' in action && action.copy, 'npm test');
 	assert.match(stripStyles(answer.text.split('\n')[action.line]!), /╭─ sh .* copy ─╮$/);
 	t.controller.ui({kind: 'text', messageId: 'm2', text: 'plain answer'});
 	await t.settle();
@@ -1930,4 +1930,36 @@ test('while the model works its activity sits right above the input and the bott
 	await t.settle();
 	assert.equal(activity(t), '');
 	assert.equal(bar(t), 'idle');
+});
+
+test('a click on a printed command group opens it into its calls; the next message closes it again', async () => {
+	const prints: Array<{text: string; options?: PrintOptions}> = [];
+	let refreshed = 0;
+	const t = setup({columns: 80, rows: 24}, {print: (text, options) => void prints.push({text, ...(options && {options})}), refreshPrints: () => void refreshed++});
+	t.controller.setState('running');
+	for (const [id, command] of [['a', 'ls'], ['b', 'pwd']] as const) {
+		t.controller.ui({kind: 'tool-use', toolUseId: id, name: 'Bash', input: {command}});
+		t.controller.ui({kind: 'tool-result', toolUseId: id, isError: false, text: `${command} out`});
+	}
+	t.controller.ui({kind: 'text', messageId: 'm', text: 'done'});
+	t.controller.emit({type: 'turn-end', outcome: 'ok'});
+	t.controller.setState('idle');
+	await t.settle();
+	const group = prints.find(p => /Ran 2 Bash commands/.test(stripStyles(p.text)))!;
+	assert.ok(group, prints.map(p => stripStyles(p.text)).join('|'));
+	const render = (): string => {
+		const out = group.options!.render!(80);
+		return stripStyles(typeof out === 'string' ? out : out.text);
+	};
+	assert.doesNotMatch(render(), /\$ ls/, 'closed');
+	const press = group.options!.actions!.find(a => a.line === 0);
+	assert.ok(press && 'press' in press);
+	press.press();
+	assert.match(render(), /Ran 2 Bash commands[\s\S]*\$ ls[\s\S]*ls out[\s\S]*\$ pwd/, 'opened: every call with its output');
+	t.press('next');
+	await t.settle();
+	t.press('\r');
+	await t.settle();
+	assert.equal(refreshed, 1);
+	assert.doesNotMatch(render(), /\$ ls/, 'the next message closed it');
 });

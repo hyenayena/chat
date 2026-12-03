@@ -238,6 +238,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					files,
 					...(deps.inputMode && {inputMode: deps.inputMode}),
 					...(deps.phraseMotion && {phraseMotion: deps.phraseMotion}),
+					...(control.refresh && {refreshPrints: control.refresh}),
 					...(ctx.suspend && {
 						openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
 					}),
@@ -366,6 +367,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					},
 					...(deps.inputMode && {inputMode: deps.inputMode}),
 					...(deps.phraseMotion && {phraseMotion: deps.phraseMotion}),
+					...(viewControl?.refresh && {refreshPrints: viewControl.refresh}),
 					...(ctx.suspend && {
 						openEditor: (text: string) => ctx.suspend!(() => editInEditor(text, process.env)),
 					}),
