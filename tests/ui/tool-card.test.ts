@@ -128,13 +128,14 @@ test('Bash: the command leads and the description follows it, muted, so the comm
 	assert.match(running, /^⠙ \$ sleep 5 {2}· Wait +3s$/);
 });
 
-test('yena run_command: the command line leads, then the description', () => {
+test('yena run_command: Y leads instead of $, then the command line without the yena name, then the description', () => {
 	const name = 'mcp__yena__run_command';
-	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ $ Yena project list  · List the projects');
-	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ $ Yena project list');
+	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ Y project list  · List the projects');
+	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ Y project list');
+	assert.equal(plain({name: 'Bash', input: {command: 'ls'}, isError: false, text: ''}), '✓ $ ls', 'a shell command keeps $');
 	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ Read /a  · 1 line');
 	const running = stripStyles(runningToolRow({id: 't', name, input: {command: 'mod list', description: 'List modules'}, elapsedSeconds: 2}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ \$ Yena mod list {2}· List modules +2s$/);
+	assert.match(running, /^⠙ Y mod list {2}· List modules +2s$/);
 });
 
 test('Bash highlights the command once the highlighter is ready and stays plain before', async () => {
