@@ -199,6 +199,14 @@ test('Command prompt: header shows the console line and there is no always optio
 	assert.equal(/a always/.test(frame), false);
 });
 
+test('Command prompt with a question: the header is the question and the console line stays below', async () => {
+	const req = toolReq({toolName: 'Command', input: {command: 'doer read mac:web/a', question: 'mac: Read web/a? .yenarules asks first (ask read).'}, always: false});
+	assert.equal(toolHeader(req, reveal), 'mac: Read web/a? .yenarules asks first (ask read).');
+	const frame = await show(tool(req));
+	assert.ok(frame.includes('doer read mac:web/a'));
+	assert.ok(frame.includes('asks this before it goes on'));
+});
+
 const CSI = new RegExp(String.fromCharCode(27) + '\\[[0-9;?]*[A-Za-z]', 'g');
 const plainRows = (frame: string) => frame.replace(CSI, '').split('\n');
 const words = (frame: string) => plainRows(frame).join(' ').replace(/[│❯]/g, ' ').split(/\s+/).filter(Boolean);

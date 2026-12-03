@@ -470,7 +470,8 @@ export function toolBodyRows(req: ToolRequest, reveal: Reveal, width: number): B
 		if (command.length < raw.length) rows.push({text: `… [${raw.length - command.length} more characters not shown]`, tone: 'dim'});
 	} else if (req.toolName === 'Command') {
 		pushWrapped(rows, reveal(String(req.input['command'] ?? '')), 'plain', width);
-		rows.push({text: 'The command runs in the yena console and may change state.', tone: 'warn'});
+		if (typeof req.input['question'] === 'string') rows.push({text: 'The command above is running and asks this before it goes on.', tone: 'warn'});
+		else rows.push({text: 'The command runs in the yena console and may change state.', tone: 'warn'});
 	} else if (req.toolName === 'Mcp') {
 		const {__mcpTool: _tool, ...args} = req.input;
 		const json = JSON.stringify(args, null, 2) ?? '';
