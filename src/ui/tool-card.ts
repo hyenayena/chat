@@ -13,6 +13,9 @@ export const TOOL_RESULT_ROWS = 5;
 export const BASH_TAIL_ROWS = TOOL_RESULT_ROWS;
 export const COMMAND_ROWS = 3;
 
+// The model's description of a call leads its row in bold.
+const described = (text: string): string => `${sgr().bold}${text}${sgr().boldOff}`;
+
 // Under a described command's header: the command itself, in the text tone, above its muted output.
 const commandRows = (lines: readonly string[], width: number): string[] => ruledRows(lines.map(l => l.replace(/\t/g, ' ')), {width, maxRows: COMMAND_ROWS, tone: 'text'});
 export const RESULT_PREFIX = '  ⎿  ';
@@ -103,7 +106,7 @@ function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): s
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		...shellGlyph(toolFamily(t.name), t.name),
-		title: said !== '' ? said : genericTitle(t.name, t.input, scrub),
+		title: said !== '' ? described(said) : genericTitle(t.name, t.input, scrub),
 		...(detail !== '' && {detail}),
 		...(right !== undefined && {right}),
 		width,
@@ -142,7 +145,7 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): stri
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		...shellGlyph('shell'),
-		title: said !== '' ? said : bashTitle(first),
+		title: said !== '' ? described(said) : bashTitle(first),
 		...(detail !== '' && {detail}),
 		...(right !== '' && {right}),
 		width,
@@ -299,7 +302,7 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const family = toolFamily(tool.name);
 	const summary = callSummary(tool.name, tool.input, scrub);
 	const command = tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
-	const title = summary !== '' ? summary : command;
+	const title = summary !== '' ? described(summary) : command;
 	const elapsed = tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : tool.elapsedSeconds * 1000;
 	const right = elapsed >= DURATION_MIN_MS ? formatLiveElapsed(elapsed) : undefined;
 	return statusRow({
