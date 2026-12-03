@@ -33,7 +33,7 @@ export function ShellActivity({watch, host, now = Date.now}: ShellActivityProps)
 				const secs = Math.max(0, Math.floor((now() - call.startedAt) / 1000));
 				return (
 					<Box key={call.toolUseId} flexDirection="column" flexShrink={0}>
-						<OutputTail lines={call.lines} width={width} rows={each} title={`${frame} $ ${call.command} · ${secs}s`} />
+						<OutputTail lines={call.lines} width={width} rows={each} mark={frame} title={`$ ${call.command} · ${secs}s`} />
 					</Box>
 				);
 			})}

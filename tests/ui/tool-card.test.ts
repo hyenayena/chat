@@ -237,3 +237,9 @@ test('lift recolours only the mark and nothing changes without it', () => {
 		assert.equal(formatToolCard(failed, id, 80), formatToolCard(failed, id, 80, undefined));
 	});
 });
+
+test('the running mark is muted, so the blinking dot stays gray', () =>
+	withColorDepth('truecolor', () => {
+		const row = runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5'}, elapsedSeconds: 3}, makeScrub(s => s), 60, '⏺', 0);
+		assert.ok(row.startsWith(`${toneSgr('muted', 'truecolor')}⏺`), JSON.stringify(row.slice(0, 40)));
+	}));
