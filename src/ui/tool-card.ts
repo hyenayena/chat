@@ -3,7 +3,7 @@ import {FILE_TOOLS, formatFileCard} from './file-card.js';
 import {highlighterFor} from './highlight.js';
 import {sgr} from './sgr.js';
 import {displayName, inputField, plural, refusalSummary, resultSummary, toolArgs, toolOneLiner, type Scrub} from './tool-args.js';
-import {DURATION_MIN_MS, FAMILY_GLYPH, formatLiveElapsed, toolFamily, type ToolFamily} from './tool-kind.js';
+import {DURATION_MIN_MS, FAMILY_GLYPH, foldClass, formatLiveElapsed, toolFamily, type ToolFamily} from './tool-kind.js';
 import {RUN_COMMAND_TOOL} from '../public.js';
 import {ROUTE_TOOL_NAME, type RunningTool, type ToolOut} from './transcript.js';
 
@@ -11,6 +11,10 @@ export {DURATION_MIN_MS};
 
 export const TOOL_RESULT_ROWS = 5;
 export const BASH_TAIL_ROWS = TOOL_RESULT_ROWS;
+export const COMMAND_ROWS = 3;
+
+// Under a described command's header: the command itself, in the text tone, above its muted output.
+const commandRows = (lines: readonly string[], width: number): string[] => ruledRows(lines.map(l => l.replace(/\t/g, ' ')), {width, maxRows: COMMAND_ROWS, tone: 'text'});
 export const RESULT_PREFIX = '  ⎿  ';
 export type ToolLike = Omit<ToolOut, 'kind'>;
 
@@ -95,19 +99,23 @@ function genericCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): s
 	const summary = resultSummary(t);
 	const right = durationText(t.durationMs);
 	const said = callSummary(t.name, t.input, scrub);
-	const notes = [said, summary].filter((p): p is string => p !== undefined && p !== '');
-	const detail = notes.length > 0 ? `· ${notes.join(' · ')}` : '';
+	const detail = summary !== undefined && summary !== '' ? `· ${summary}` : '';
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		...shellGlyph(toolFamily(t.name), t.name),
-		title: genericTitle(t.name, t.input, scrub),
+		title: said !== '' ? said : genericTitle(t.name, t.input, scrub),
 		...(detail !== '' && {detail}),
 		...(right !== undefined && {right}),
 		width,
 	});
-	if (summary !== undefined) return header;
-	if (t.isError) return `${header}\n${reasonRow(t.text, scrub, width)}`;
-	return [header, ...hangingBody(t.text, scrub, width)].join('\n');
+	const command = said !== '' ? commandRows(toolArgs(t.name, t.input, scrub).split('\n'), width) : [];
+	if (summary !== undefined) return [header, ...command].join('\n');
+	if (t.isError) return [header, ...command, reasonRow(t.text, scrub, width)].join('\n');
+	if (t.name === RUN_COMMAND_TOOL) {
+		const output = scrub(t.text.slice(0, RESULT_INPUT_CAP)).split('\n').filter(l => l.trim() !== '');
+		return [header, ...command, ...ruledRows(output, {width, maxRows: TOOL_RESULT_ROWS})].join('\n');
+	}
+	return [header, ...command, ...hangingBody(t.text, scrub, width)].join('\n');
 }
 
 function bashTitle(command: string): string {
@@ -129,20 +137,20 @@ function bashCard(t: ToolLike, scrub: Scrub, width: number, lift?: number): stri
 	const background = typeof t.input === 'object' && t.input !== null && (t.input as {run_in_background?: unknown}).run_in_background === true;
 	const duration = durationText(t.durationMs);
 	const right = [failed ? `exit ${exit.code}` : undefined, background ? 'in background' : undefined, duration].filter((p): p is string => p !== undefined).join(' · ');
-	const summary = callSummary(t.name, t.input, scrub);
-	const notes = [summary, refusal].filter((p): p is string => p !== undefined && p !== '');
-	const detail = [extra > 0 ? `+${extra} lines` : '', notes.length > 0 ? `· ${notes.join(' · ')}` : ''].filter(p => p !== '').join(' ');
+	const said = callSummary(t.name, t.input, scrub);
+	const detail = [said === '' && extra > 0 ? `+${extra} lines` : '', refusal !== undefined ? `· ${refusal}` : ''].filter(p => p !== '').join(' ');
 	const header = statusRow({
 		mark: markOf(kind, lift),
 		...shellGlyph('shell'),
-		title: bashTitle(first),
+		title: said !== '' ? said : bashTitle(first),
 		...(detail !== '' && {detail}),
 		...(right !== '' && {right}),
 		width,
 	});
-	if (refusal !== undefined) return header;
+	const command = said !== '' ? commandRows(lines, width) : [];
+	if (refusal !== undefined) return [header, ...command].join('\n');
 	const output = scrub(exit.rest.slice(0, RESULT_INPUT_CAP)).replace(/\n+$/, '');
-	const rows = [header];
+	const rows = [header, ...command];
 	const noCode = t.isError && exit.code === undefined;
 	if (noCode) rows.push(reasonRow(t.text, scrub, width));
 	const multi = output.split('\n').filter(l => l.trim() !== '').length > 1;
@@ -233,10 +241,29 @@ function spanMs(items: readonly ToolLike[]): number | undefined {
 	return end >= start ? end - start : undefined;
 }
 
+// `Ran 10 Bash commands and 2 yena commands`; a kind with none is left out. A yena call with several lines counts each.
+export function commandGroupTitle(items: readonly ToolLike[]): string {
+	let bash = 0;
+	let yena = 0;
+	for (const t of items) {
+		if (t.name === 'Bash') bash++;
+		else if (t.name === RUN_COMMAND_TOOL) {
+			const list = typeof t.input === 'object' && t.input !== null ? (t.input as Record<string, unknown>)['commands'] : undefined;
+			yena += Array.isArray(list) && list.length > 0 ? list.length : 1;
+		}
+	}
+	const parts = [bash > 0 ? `${plural(bash, 'Bash command')}` : '', yena > 0 ? `${plural(yena, 'yena command')}` : ''].filter(p => p !== '');
+	return `Ran ${parts.join(' and ')}`;
+}
+
 export function formatToolGroup(items: readonly ToolLike[], scrub: Scrub, width = 100, lift?: number): string {
 	if (items.length === 1) return formatToolCard(items[0]!, scrub, width, lift);
 	const w = Math.max(1, Math.floor(width));
 	const sg = sgr();
+	if (items.every(t => foldClass(t.name) === 'command')) {
+		const right = durationText(spanMs(items));
+		return statusRow({mark: markOf('ok', lift), title: `${sg.muted}${commandGroupTitle(items)}${sg.reset}`, ...(right !== undefined && {right}), width: w});
+	}
 	const sum = foldSummary(items, scrub);
 	const right = durationText(spanMs(items));
 	const headCells = 4 + stringCells(sum.title);
@@ -255,14 +282,15 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const sg = sgr();
 	const family = toolFamily(tool.name);
 	const summary = callSummary(tool.name, tool.input, scrub);
-	const title = tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
+	const command = tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
+	const title = summary !== '' ? summary : command;
 	const elapsed = tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : tool.elapsedSeconds * 1000;
 	const right = elapsed >= DURATION_MIN_MS ? formatLiveElapsed(elapsed) : undefined;
 	return statusRow({
 		mark: `${sg.muted}${frame}${sg.reset}`,
 		...shellGlyph(family, tool.name),
 		title,
-		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : summary !== '' ? {detail: `· ${summary}`} : {}),
+		...(tool.activity !== undefined ? {detail: `${glyph('arrow')} ${toolOneLiner(tool.activity.name, tool.activity.input, scrub)}`} : summary !== '' ? {detail: `· ${command}`} : {}),
 		...(right !== undefined && {right}),
 		width: Math.max(1, Math.floor(width)),
 	});

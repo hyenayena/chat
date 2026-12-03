@@ -413,6 +413,7 @@ test('tool call with escapes in args and results shows none', async () => {
 	assert.ok(!running.includes(`${ESC}]0`));
 	assert.ok(!running.includes(SECRET));
 	t.controller.ui({kind: 'tool-result', toolUseId: 't1', isError: false, text: `${ESC}]52;c;AAAA\u0007out ${SECRET}`});
+	t.controller.emit({type: 'turn-end', outcome: 'ok'});
 	await t.settle();
 	const block = t.printed.join('\n');
 	assert.ok(!block.includes(`${ESC}]`));
