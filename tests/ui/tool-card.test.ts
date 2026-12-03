@@ -258,3 +258,11 @@ test('a command group: one muted row that counts Bash and Yena commands and leav
 	assert.equal(row([bash('ls')]).split('\n')[0], '✓ $ ls', 'one command stays its own row');
 	withColorDepth('truecolor', () => assert.ok(formatToolGroup([bash('ls'), bash('pwd')], id, 80).includes(`${toneSgr('muted', 'truecolor')}Ran 2 Bash commands`)));
 });
+
+test('a call description leads its row in bold, finished or running', () =>
+	withColorDepth('truecolor', () => {
+		const bold = '\u001b[1mRun the tests';
+		assert.ok(formatToolCard({name: 'Bash', input: {command: 'npm test', description: 'Run the tests'}, isError: false, text: ''}, id, 80).includes(bold));
+		assert.ok(formatToolCard({name: 'mcp__yena__run_command', input: {command: 'mod list', description: 'Run the tests'}, isError: false, text: ''}, id, 80).includes(bold));
+		assert.ok(runningToolRow({id: 't', name: 'Bash', input: {command: 'npm test', description: 'Run the tests'}, elapsedSeconds: 1}, id, 80, '⏺', 0).includes(bold));
+	}));
