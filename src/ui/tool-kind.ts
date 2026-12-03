@@ -25,6 +25,11 @@ export const FOLDABLE_TOOLS = ['Read', 'Grep', 'Glob', 'LS'] as const;
 
 export const isFoldable = (name: string): boolean => (FOLDABLE_TOOLS as readonly string[]).includes(name);
 
+// Commands fold too, but in a group of their own: a run of reads and a run of commands never share a row.
+export const COMMAND_TOOLS: readonly string[] = ['Bash', RUN_COMMAND_TOOL];
+export type FoldClass = 'look' | 'command';
+export const foldClass = (name: string): FoldClass | undefined => (isFoldable(name) ? 'look' : COMMAND_TOOLS.includes(name) ? 'command' : undefined);
+
 const FAMILIES: Readonly<Record<string, ToolFamily>> = {
 	Read: 'read',
 	NotebookRead: 'read',

@@ -119,7 +119,7 @@ export const toolsGallerySection: GallerySection = {
 		const items = [
 			ok('Glob', {pattern: 'src/**/*.ts'}, 'src/a.ts\nsrc/b.ts\nsrc/c.ts'),
 			ok('Bash', {command: 'ls src'}, lsOutput, {durationMs: 1800}),
-			fail('Bash', {command: 'npm test'}, `Exit code 1\n${testTail}`, {durationMs: 12_000}),
+			fail('Bash', {command: 'npm test', description: 'Run the test suite'}, `Exit code 1\n${testTail}`, {durationMs: 12_000}),
 			ok('Bash', {command: 'cd packages/app\nnpm run build\nnpm run lint'}, 'built', {durationMs: 4300}),
 			ok('Edit', {file_path: 'src/parse.ts'}, '', {patch, durationMs: 2100}),
 			fail('Edit', {file_path: 'src/parse.ts'}, '<tool_use_error>String to replace not found in file.</tool_use_error>'),
@@ -298,7 +298,7 @@ export const layoutGallerySection: GallerySection = {
 			({type: 'ui', event: {kind: 'tool-use', toolUseId: id, name: 'Agent', input: {subagent_type: type, description}}}) as const;
 		const state = [spawn('a1', 'coder', 'Fix the parser'), spawn('a2', 'tester', 'Run the suite')].reduce((s, e) => agents.reduceAgents(s, e), agents.initialAgents());
 		const tools = [
-			{id: 't1', name: 'Bash', input: {command: 'npm test'}, elapsedSeconds: 12, startedAt: 1000},
+			{id: 't1', name: 'Bash', input: {command: 'npm test', description: 'Run the test suite'}, elapsedSeconds: 12, startedAt: 1000},
 			{id: 't2', name: 'Read', input: {file_path: 'src/parse.ts'}, elapsedSeconds: 1, startedAt: 14_000},
 			{id: 't3', name: 'Grep', input: {pattern: 'split'}, elapsedSeconds: 1, startedAt: 14_000},
 		];

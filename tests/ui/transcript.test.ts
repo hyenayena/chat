@@ -18,6 +18,8 @@ function run(events: ChatEvent[]): {state: TranscriptState; out: Out[]} {
 	return {state, out};
 }
 
+const END: ChatEvent = {type: 'turn-end', outcome: 'ok'};
+
 test('deltas accumulate raw and the text event is the single flush', () => {
 	const {state, out} = run([
 		{type: 'state', state: 'running'},
@@ -70,7 +72,7 @@ test('tool lifecycle: running, progress, result prints once', () => {
 	];
 	const mid = run(events);
 	assert.equal(mid.state.tools.get('t1')?.elapsedSeconds, 4);
-	const end = run([...events, ui({kind: 'tool-result', toolUseId: 't1', isError: false, text: 'a\nb'})]);
+	const end = run([...events, ui({kind: 'tool-result', toolUseId: 't1', isError: false, text: 'a\nb'}), END]);
 	assert.equal(end.state.tools.size, 0);
 	assert.deepEqual(end.out, [{kind: 'tool', name: 'Bash', input: {command: 'ls'}, isError: false, text: 'a\nb', durationMs: 4000}]);
 });
@@ -245,7 +247,7 @@ test('any other Out flushes the run first, in order', () => {
 	for (const tail of events) {
 		const r = run([use('a', 'Read', {file_path: '/a'}), result('a'), use('b', 'Read', {file_path: '/b'}), result('b'), ...tail]);
 		assert.equal(r.out[0]!.kind, 'tool-group', kinds(r.out).join());
-		assert.equal(r.state.fold.length, 0);
+		assert.ok(r.state.fold.every(t => t.name !== 'Read'), 'the reads left the fold; a command may start its own');
 	}
 });
 
@@ -282,11 +284,11 @@ test('a tool-use of another tool running in parallel does not flush the run', ()
 });
 
 test('durationMs comes from the event, then from the last progress; startedAt from at', () => {
-	const timed = run([use('a', 'Bash', {command: 'x'}, 5000), result('a', 'ok', {durationMs: 1234})]);
+	const timed = run([use('a', 'Bash', {command: 'x'}, 5000), result('a', 'ok', {durationMs: 1234}), END]);
 	assert.deepEqual(timed.out[0], {kind: 'tool', name: 'Bash', input: {command: 'x'}, isError: false, text: 'ok', durationMs: 1234, startedAt: 5000});
-	const progress = run([use('a', 'Bash', {command: 'x'}), ui({kind: 'tool-progress', toolUseId: 'a', name: 'Bash', elapsedSeconds: 7}), result('a')]);
+	const progress = run([use('a', 'Bash', {command: 'x'}), ui({kind: 'tool-progress', toolUseId: 'a', name: 'Bash', elapsedSeconds: 7}), result('a'), END]);
 	assert.equal(progress.out[0]!.kind === 'tool' && progress.out[0].durationMs, 7000);
-	const none = run([use('a', 'Bash', {command: 'x'}), result('a')]);
+	const none = run([use('a', 'Bash', {command: 'x'}), result('a'), END]);
 	assert.ok(none.out[0]!.kind === 'tool' && !('durationMs' in none.out[0]) && !('startedAt' in none.out[0]));
 	assert.equal(run([use('a', 'Bash', {command: 'x'}, 42)]).state.tools.get('a')!.startedAt, 42);
 });
@@ -352,6 +354,7 @@ test('successful plan tool results leave no tool row; failed ones keep theirs', 
 		ui({kind: 'tool-result', toolUseId: 't3', isError: false, text: 'No tasks found'}),
 		ui({kind: 'tool-use', toolUseId: 't4', name: 'Bash', input: {command: 'ls'}}),
 		ui({kind: 'tool-result', toolUseId: 't4', isError: false, text: 'x'}),
+		END,
 	]);
 	assert.deepEqual(out.map(o => o.kind === 'tool' && `${o.name}:${o.isError}`), ['TaskUpdate:true', 'Bash:false']);
 });
@@ -503,4 +506,18 @@ describe('direction mode', () => {
 		const chat = run([text('Hello'), end]);
 		assert.deepEqual(chat.out.map(o => o.kind), ['assistant', 'blank']);
 	});
+});
+
+test('a run of commands folds into one group of its own; a read run and text end it, a failed command prints alone', () => {
+	const r = run([
+		use('a', 'Read', {file_path: '/a'}), result('a'),
+		use('b', 'Read', {file_path: '/b'}), result('b'),
+		use('c', 'Bash', {command: 'ls'}), result('c'),
+		use('d', 'mcp__yena__run_command', {command: 'mod list'}), result('d'),
+		use('e', 'Bash', {command: 'pwd'}), result('e'),
+		ui({kind: 'text', messageId: 'm', text: 'done'}),
+		use('f', 'Bash', {command: 'false'}), result('f', 'Exit code 1', {isError: true}),
+		END,
+	]);
+	assert.deepEqual(kinds(r.out).filter(k => k !== 'assistant' && k !== 'blank'), ['group:2', 'group:3', 'tool:Bash']);
 });

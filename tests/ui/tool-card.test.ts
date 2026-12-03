@@ -118,24 +118,25 @@ test('Bash: a multi-line command shows its first line and +N lines; background i
 	assert.match(bg, /^✓ \$ sleep 9 +in background$/);
 });
 
-test('Bash: the command leads and the description follows it, muted, so the command stays when the row is cut', () => {
-	const ok = plain({name: 'Bash', input: {command: 'npm ci\nnpm test', description: 'Install  and\ntest'}, isError: false, text: ''}).split('\n');
-	assert.deepEqual(ok, ['✓ $ npm ci  +1 lines · Install and test']);
-	assert.equal(plain({name: 'Bash', input: {command: 'rm x', description: 'Remove x'}, isError: true, text: "The user doesn't want to proceed with this tool use."}), '✗ $ rm x  · Remove x · denied');
+test('Bash: the description leads after $, the command and then the output go below it; without a description the command leads', () => {
+	const ok = plain({name: 'Bash', input: {command: 'npm ci\nnpm test', description: 'Install  and\ntest'}, isError: false, text: 'added 3\nok'}).split('\n');
+	assert.deepEqual(ok, ['✓ $ Install and test', '  │ npm ci', '  │ npm test', '  │ added 3', '  │ ok']);
+	assert.deepEqual(plain({name: 'Bash', input: {command: 'rm x', description: 'Remove x'}, isError: true, text: "The user doesn't want to proceed with this tool use."}).split('\n'), ['✗ $ Remove x  · denied', '  │ rm x']);
 	assert.equal(plain({name: 'Bash', input: {command: 'ls', description: '   '}, isError: false, text: ''}), '✓ $ ls');
-	assert.match(plain({name: 'Bash', input: {command: 'npm run build', description: 'A long description of the build'}, isError: false, text: ''}, 24), /^✓ \$ npm run build/);
+	assert.equal(plain({name: 'Bash', input: {command: 'cd a\nmake'}, isError: false, text: ''}), '✓ $ cd a  +1 lines');
 	const running = stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5', description: 'Wait'}, elapsedSeconds: 3}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ \$ sleep 5 {2}· Wait +3s$/);
+	assert.match(running, /^⠙ \$ Wait {2}· sleep 5 +3s$/);
+	assert.match(stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5'}, elapsedSeconds: 3}, id, 60, '⠙', 0)), /^⠙ \$ sleep 5 +3s$/);
 });
 
-test('yena run_command: Y leads instead of $, then the command line without the yena name, then the description', () => {
+test('yena run_command: Y leads instead of $, then the description, the command below; without one the command, no yena name', () => {
 	const name = 'mcp__yena__run_command';
-	assert.equal(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}), '✓ Y project list  · List the projects');
+	assert.deepEqual(plain({name, input: {command: 'project list', description: 'List the projects'}, isError: false, text: ''}).split('\n'), ['✓ Y List the projects', '  │ project list']);
 	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ Y project list');
 	assert.equal(plain({name: 'Bash', input: {command: 'ls'}, isError: false, text: ''}), '✓ $ ls', 'a shell command keeps $');
 	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ Read /a  · 1 line');
 	const running = stripStyles(runningToolRow({id: 't', name, input: {command: 'mod list', description: 'List modules'}, elapsedSeconds: 2}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ Y mod list {2}· List modules +2s$/);
+	assert.match(running, /^⠙ Y List modules {2}· mod list +2s$/);
 });
 
 test('Bash highlights the command once the highlighter is ready and stays plain before', async () => {
@@ -244,3 +245,14 @@ test('the running mark is muted, so the blinking dot stays gray', () =>
 		const row = runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5'}, elapsedSeconds: 3}, makeScrub(s => s), 60, '⏺', 0);
 		assert.ok(row.startsWith(`${toneSgr('muted', 'truecolor')}⏺`), JSON.stringify(row.slice(0, 40)));
 	}));
+
+test('a command group: one muted row that counts Bash and yena commands and leaves out a kind with none', () => {
+	const bash = (command: string) => ({name: 'Bash', input: {command}, isError: false, text: 'x'});
+	const yena = (input: object) => ({name: 'mcp__yena__run_command', input, isError: false, text: 'x'});
+	const row = (items: ToolLike[]) => stripStyles(formatToolGroup(items, id, 80));
+	assert.equal(row([bash('ls'), bash('pwd'), yena({command: 'mod list'}), yena({commands: ['a', 'b']})]), '✓ Ran 2 Bash commands and 3 yena commands');
+	assert.equal(row([bash('ls'), bash('pwd')]), '✓ Ran 2 Bash commands');
+	assert.equal(row([yena({command: 'a'}), yena({command: 'b'})]), '✓ Ran 2 yena commands');
+	assert.equal(row([bash('ls')]).split('\n')[0], '✓ $ ls', 'one command stays its own row');
+	withColorDepth('truecolor', () => assert.ok(formatToolGroup([bash('ls'), bash('pwd')], id, 80).includes(`${toneSgr('muted', 'truecolor')}Ran 2 Bash commands`)));
+});

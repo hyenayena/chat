@@ -4,7 +4,7 @@ import {PLAN_TOOLS, limitNoticeKey, planChanges, usageLimitLabel, type PlanItem,
 import type {AuditEntry, ChatMode} from '../public.js';
 import {DIRECTION_LIMITS, type ChatProfile, type Tier} from '../public.js';
 import type {TurnSummary} from '../public.js';
-import {isFoldable} from './tool-kind.js';
+import {foldClass} from './tool-kind.js';
 import {dropCalls, flushCalls, hasWaiting, isProfileId, newTracker, personaOfCall, trackAgentMessage, trackResult, trackTask, trackUse, type ProfileLine, type ProfileTracker} from '../contract/profile-calls.js';
 import {showSummary} from './turn-summary.js';
 
@@ -284,11 +284,11 @@ function reduceUi(state: TranscriptState, e: UiEvent): Step {
 
 const FOLD_MAX = 100;
 
-const foldable = (o: Out): o is ToolOut => o.kind === 'tool' && !o.isError && isFoldable(o.name);
+const foldable = (o: Out): o is ToolOut => o.kind === 'tool' && !o.isError && foldClass(o.name) !== undefined;
 
 const foldGroup = (items: ToolOut[]): Out => (items.length === 1 ? items[0]! : {kind: 'tool-group', items});
 
-// A run of finished Read/Grep/Glob/LS calls prints as one row, so it waits in state.fold until another Out arrives.
+// A run of finished Read/Grep/Glob/LS calls, or of finished commands (Bash, yena), prints as one row, so it waits in state.fold until another Out arrives.
 export function reduceTranscript(state: TranscriptState, event: ChatEvent): Step {
 	const step = reduceEvent(state, event);
 	let fold = step.state.fold;
@@ -300,6 +300,7 @@ export function reduceTranscript(state: TranscriptState, event: ChatEvent): Step
 	};
 	for (const o of step.out) {
 		if (foldable(o)) {
+			if (fold.length > 0 && foldClass(fold[0]!.name) !== foldClass(o.name)) flush();
 			fold = [...fold, o];
 			if (fold.length >= FOLD_MAX) flush();
 			continue;
