@@ -109,3 +109,13 @@ test('the last running tool finishing releases every subscriber', () => withColo
 	h.unmount();
 	assert.equal(frameClock.size(), 0);
 }));
+
+test('finished commands wait one row each, the newest kept, until the text folds them', () => withColorDepth('none', async () => {
+	const cmd = (i: number) => ({kind: 'tool' as const, name: 'Bash', input: {command: `c${i}`}, isError: false, text: ''});
+	const h = mountHarness(<LiveTools tools={[]} fold={[cmd(1), cmd(2)]} scrub={id} maxRows={4} width={39} />, {columns: 40, rows: 24});
+	assert.deepEqual(stripStyles(h.lastFrame()).split('\n').map(l => l.trimEnd()), ['✓ $ c1', '✓ $ c2']);
+	h.unmount();
+	const long = mountHarness(<LiveTools tools={[]} fold={[1, 2, 3, 4, 5, 6].map(cmd)} scrub={id} maxRows={4} width={39} />, {columns: 40, rows: 24});
+	assert.deepEqual(stripStyles(long.lastFrame()).split('\n').map(l => l.trimEnd()), ['+3 earlier', '✓ $ c4', '✓ $ c5', '✓ $ c6']);
+	long.unmount();
+}));

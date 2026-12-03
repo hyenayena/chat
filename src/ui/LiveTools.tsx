@@ -1,8 +1,9 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {HIGHLIGHT_STEPS, fadeStyled, inkTone} from '../kit.js';
+import {HIGHLIGHT_STEPS, fadeStyled, inkTone, truncateCells} from '../kit.js';
 import {useEntering, useEnteringKeys, useSpinner} from './kit.js';
-import {formatToolGroup, runningToolRow} from './tool-card.js';
+import {formatToolCard, formatToolGroup, runningToolRow} from './tool-card.js';
+import {foldClass} from './tool-kind.js';
 import type {Scrub} from './tool-args.js';
 import {LIVE, type RunningTool, type ToolOut} from './transcript.js';
 
@@ -21,7 +22,9 @@ export function LiveTools({
 	width: number;
 	now?: number;
 }) {
-	const folded = fold.length > 0 ? 1 : 0;
+	// Finished commands wait here one row each until the model's text folds them; reads show as their group row.
+	const commands = fold.length > 0 && foldClass(fold[0]!.name) === 'command';
+	const folded = commands ? fold.length : fold.length > 0 ? 1 : 0;
 	const active = tools.length > 0 || folded > 0;
 	const frame = useSpinner(active, 'blink');
 	const entering = useEnteringKeys(tools.map(t => t.id));
@@ -30,16 +33,24 @@ export function LiveTools({
 	const {shown, more} = toolLayout(tools.length + folded, maxRows);
 	if (!active || maxRows <= 0) return null;
 	const clock = now ?? Date.now();
-	const rows = [
-		...(folded > 0 ? [{key: 'fold', text: formatToolGroup(fold, scrub, width, lift).split('\n')[0] ?? ''}] : []),
+	const all = [
+		...(commands
+			? fold.map((t, i) => ({key: `done:${i}`, text: formatToolCard(t, scrub, width).split('\n')[0] ?? ''}))
+			: folded > 0
+				? [{key: 'fold', text: formatToolGroup(fold, scrub, width, lift).split('\n')[0] ?? ''}]
+				: []),
 		...tools.map(tool => ({key: tool.id, text: fadeStyled(runningToolRow(tool, scrub, width, frame, clock), entering.get(tool.id))})),
-	].slice(0, shown);
+	];
+	// A long run of commands keeps the newest rows; the count of the earlier ones goes on top.
+	const rows = commands && all.length > shown ? all.slice(all.length - shown) : all.slice(0, shown);
+	const earlier = commands && all.length > shown ? all.length - shown : 0;
 	return (
 		<Box flexDirection="column">
+			{earlier > 0 && <Text {...inkTone('muted')}>{truncateCells(`+${earlier} earlier`, width)}</Text>}
 			{rows.map(row => (
 				<Text key={row.key}>{row.text}</Text>
 			))}
-			{more > 0 && <Text {...inkTone('muted')}>{moreRow(shown, more, width)}</Text>}
+			{more > 0 && earlier === 0 && <Text {...inkTone('muted')}>{moreRow(shown, more, width)}</Text>}
 		</Box>
 	);
 }
