@@ -1832,13 +1832,14 @@ test('a busy live frame stays below rows and within columns - 1 at 10, 24 and 40
 	}
 });
 
-test('the live frame has no empty rule, tool or header block when nothing fills it', async () => {
+test('the live frame has no empty rule, tool or header block when nothing fills it; one blank row keeps the answer off the input rule', async () => {
 	const t = setup({columns: 80, rows: 40}, {initialModel: 'opus-4-5'});
 	await t.settle(30);
 	const lines = plainFrame(t).replace(/\n+$/, '').split('\n');
 	assert.equal(lines.filter(l => /^─+$/.test(l)).length, 1, 'the rule above the input');
 	const blank = lines.map((l, i) => (l.trim() === '' ? i : -1)).filter(i => i >= 0);
-	assert.deepEqual(blank, [lines.length - 2], 'only the hint row above the status bar is blank in the idle frame');
+	const rule = lines.findIndex(l => /^─+$/.test(l));
+	assert.deepEqual(blank, [rule - 1, lines.length - 2], 'blank: the row between the answer and the input rule, and the hint row above the status bar');
 	const small = setup({columns: 80, rows: 8});
 	await small.settle(30);
 	const tiny = plainFrame(small).replace(/\n+$/, '').split('\n');
