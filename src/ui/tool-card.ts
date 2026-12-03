@@ -3,7 +3,7 @@ import {FILE_TOOLS, formatFileCard} from './file-card.js';
 import {highlighterFor} from './highlight.js';
 import {sgr} from './sgr.js';
 import {displayName, inputField, plural, refusalSummary, resultSummary, toolArgs, toolOneLiner, type Scrub} from './tool-args.js';
-import {DURATION_MIN_MS, FAMILY_GLYPH, toolFamily, type ToolFamily} from './tool-kind.js';
+import {DURATION_MIN_MS, FAMILY_GLYPH, formatLiveElapsed, toolFamily, type ToolFamily} from './tool-kind.js';
 import {RUN_COMMAND_TOOL} from '../public.js';
 import {ROUTE_TOOL_NAME, type RunningTool, type ToolOut} from './transcript.js';
 
@@ -254,7 +254,7 @@ export function runningToolRow(tool: RunningTool, scrub: Scrub, width: number, f
 	const summary = callSummary(tool.name, tool.input, scrub);
 	const title = tool.name === 'Bash' ? toolArgs(tool.name, tool.input, scrub) : genericTitle(tool.name, tool.input, scrub);
 	const elapsed = tool.startedAt !== undefined ? Math.max(0, now - tool.startedAt) : tool.elapsedSeconds * 1000;
-	const right = durationText(elapsed);
+	const right = elapsed >= DURATION_MIN_MS ? formatLiveElapsed(elapsed) : undefined;
 	return statusRow({
 		mark: `${sg.accent}${frame}${sg.reset}`,
 		...shellGlyph(family),

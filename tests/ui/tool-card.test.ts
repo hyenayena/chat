@@ -125,7 +125,7 @@ test('Bash: the command leads and the description follows it, muted, so the comm
 	assert.equal(plain({name: 'Bash', input: {command: 'ls', description: '   '}, isError: false, text: ''}), '✓ $ ls');
 	assert.match(plain({name: 'Bash', input: {command: 'npm run build', description: 'A long description of the build'}, isError: false, text: ''}, 24), /^✓ \$ npm run build/);
 	const running = stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5', description: 'Wait'}, elapsedSeconds: 3}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ \$ sleep 5 {2}· Wait +3\.0s$/);
+	assert.match(running, /^⠙ \$ sleep 5 {2}· Wait +3s$/);
 });
 
 test('yena run_command: the command line leads, then the description', () => {
@@ -134,7 +134,7 @@ test('yena run_command: the command line leads, then the description', () => {
 	assert.equal(plain({name, input: {command: 'project list'}, isError: false, text: ''}), '✓ $ Yena project list');
 	assert.equal(plain({name: 'Read', input: {file_path: '/a', description: 'ignored'}, isError: false, text: 'x'}), '✓ Read /a  · 1 line');
 	const running = stripStyles(runningToolRow({id: 't', name, input: {command: 'mod list', description: 'List modules'}, elapsedSeconds: 2}, id, 60, '⠙', 0));
-	assert.match(running, /^⠙ \$ Yena mod list {2}· List modules +2\.0s$/);
+	assert.match(running, /^⠙ \$ Yena mod list {2}· List modules +2s$/);
 });
 
 test('Bash highlights the command once the highlighter is ready and stays plain before', async () => {
@@ -181,7 +181,7 @@ test('running rows: the frame, the family glyph, activity and the elapsed time',
 	const tool = {id: 't', name: 'Agent', input: {subagent_type: 'coder', description: 'Fix'}, elapsedSeconds: 0, startedAt: 10_000, activity: {name: 'Read', input: {file_path: '/a.ts'}}};
 	assert.equal(stripStyles(runningToolRow(tool, id, 80, '⠋', 10_500)), '⠋ Agent coder: Fix  → Read /a.ts');
 	assert.match(stripStyles(runningToolRow(tool, id, 60, '⠋', 24_000)), /14s$/);
-	assert.match(stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5'}, elapsedSeconds: 3}, id, 60, '⠙', 0)), /^⠙ \$ sleep 5 +3\.0s$/);
+	assert.match(stripStyles(runningToolRow({id: 't', name: 'Bash', input: {command: 'sleep 5'}, elapsedSeconds: 3}, id, 60, '⠙', 0)), /^⠙ \$ sleep 5 +3s$/);
 	for (const w of [8, 20, 40]) assert.ok(styledCells(runningToolRow(tool, id, w, '⠋', 99_000)) <= w);
 });
 

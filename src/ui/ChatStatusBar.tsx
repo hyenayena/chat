@@ -7,21 +7,20 @@ import {SHIMMER_STEP_MS, chatStatusRow, isActive, type StatusInput, type StatusP
 export type ChatStatusBarProps = Omit<StatusInput, 'elapsedMs' | 'quietMs' | 'verb' | 'awaiting'> & {
 	pending: number;
 	since: number;
-	beat?: number;
 	lastEventAt?: number;
 	columns: number;
 	now?: () => number;
 	part?: StatusPart;
 };
 
-export function ChatStatusBar({pending, since, beat = 0, lastEventAt, columns, now = Date.now, part = 'all', ...input}: ChatStatusBarProps) {
+export function ChatStatusBar({pending, since, lastEventAt, columns, now = Date.now, part = 'all', ...input}: ChatStatusBarProps) {
 	const turn = isActive({...input, awaiting: pending > 0});
 	const running = part === 'activity' ? turn : part === 'info' ? !turn && input.starting === true : turn || input.starting === true;
 	const frame = useSpinner(running);
 	const reduced = useReducedMotion();
 	const ft = useFrame(running, reduced ? 1000 : SHIMMER_STEP_MS);
 	const verbRef = useRef<string | undefined>(undefined);
-	const verb = useMemo(() => (verbRef.current = pickWorkingVerb(Math.random, verbRef.current)), [since, beat]);
+	const verb = useMemo(() => (verbRef.current = pickWorkingVerb(Math.random, verbRef.current)), [since]);
 	const fraction = input.context?.limit !== undefined && input.context.limit > 0 ? input.context.used / input.context.limit : undefined;
 	const shown = useTween(fraction ?? 0);
 	const toneAt = useSettled(fraction ?? 0, shown === (fraction ?? 0));
