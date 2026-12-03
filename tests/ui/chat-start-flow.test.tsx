@@ -83,14 +83,14 @@ test('keys typed in the same tick as the ready switch are not lost, whatever the
 	for (const delay of [0, 1, 3, 8]) {
 		const s = rig();
 		const h = await s.view();
-		await h.until(() => s.text().includes(STARTING_STATUS));
+		await h.until(() => /^> /m.test(s.text()));
 		h.press('ab');
 		await h.until(() => /> ab/.test(s.text()));
 		h.press('cd');
 		s.release();
 		if (delay > 0) await wait(delay);
 		h.press('ef');
-		await h.until(() => /idle/.test(s.text()));
+		await h.until(() => s.fc.subscribed > 0);
 		h.press('gh');
 		await h.until(() => /> abcdefgh/.test(s.text()), 1000);
 		assert.match(s.text(), /> abcdefgh/, `delay ${delay}`);
@@ -102,13 +102,13 @@ test('keys typed in the same tick as the ready switch are not lost, whatever the
 test('the cursor position survives the ready switch', async () => {
 	const s = rig();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	h.press('abcd');
 	await h.until(() => /> abcd/.test(s.text()));
 	h.press(LEFT + LEFT);
 	await wait(40);
 	s.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	h.press('X');
 	await h.until(() => /> abXcd/.test(s.text()), 1000);
 	assert.match(s.text(), /> abXcd/);
@@ -119,11 +119,11 @@ test('the cursor position survives the ready switch', async () => {
 test('a paste while starting is kept after the switch', async () => {
 	const s = rig();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	h.press(`${PASTE_START}pasted one${PASTE_END}`);
 	await h.until(() => /pasted one/.test(s.text()));
 	s.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	assert.match(s.text(), /> pasted one/);
 	s.end();
 	await s.done;
@@ -132,7 +132,7 @@ test('a paste while starting is kept after the switch', async () => {
 test('more than MAX_QUEUED Enter presses while starting show the busy hint and keep the draft; the queue goes out once, in order', async () => {
 	const s = rig();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	const name = (i: number) => `msg-${String(i).padStart(2, '0')}`;
 	for (let i = 1; i <= MAX_QUEUED; i++) {
 		h.press(name(i));
@@ -176,14 +176,14 @@ test('a secret in the pre-read title and history is redacted in the skeleton fra
 		req: {fresh: false, resume: 'sess-1'},
 	});
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	await wait(40);
 	assert.doesNotMatch(s.text(), /hunter2/);
 	const printed = s.lines().join('\n');
 	assert.doesNotMatch(printed, /hunter2/);
 	assert.match(printed, /my password is \*\*\*/);
 	s.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	assert.doesNotMatch(s.text(), /hunter2/);
 	assert.doesNotMatch(s.lines().join('\n'), /hunter2/);
 	s.end();
@@ -201,13 +201,13 @@ test('resume: the history is printed in the mount tick, before the open starts, 
 		req: {fresh: false, resume: 'sess-1'},
 	});
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	await wait(40);
 	assert.ok(s.atImmediate() >= 3, `history lines printed by the next macrotask, got ${s.atImmediate()}`);
 	assert.ok(s.events.indexOf('mount') < s.events.indexOf('open-start'));
 	const before = s.lines().length;
 	s.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	await wait(40);
 	assert.equal(s.lines().length, before);
 	const printed = s.lines().join('\n');
@@ -231,12 +231,12 @@ const rowsBelowInput = (frame: string): number => {
 test('the input row keeps its distance from the bottom and the live area its height across the ready switch', async () => {
 	const s = rig();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	await wait(60);
 	const seen = h.chunks.length;
 	const starting = s.text();
 	s.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	await wait(60);
 	const ready = s.text();
 	assert.ok(rowsBelowInput(starting) >= 0);
@@ -252,38 +252,17 @@ test('the input row keeps its distance from the bottom and the live area its hei
 	await s.done;
 });
 
-const statusRows = (chunks: string[]): Set<string> =>
-	new Set(chunks.map(c => c.split('\n').find(l => stripStyles(l).includes(STARTING_STATUS))).filter((r): r is string => r !== undefined));
-
-test('with motion the starting status shimmers and holds a clock subscriber', () =>
+test('the session starting holds no clock subscriber and shows no phrase under the input', () =>
 	withColorDepth('truecolor', async () => {
 		setMotionPref(false);
 		const s = rig();
 		const h = await s.view();
-		await h.until(() => s.text().includes(STARTING_STATUS));
-		await wait(400);
-		assert.ok(statusRows(h.chunks).size > 1, 'the status row changes styling over time');
-		assert.ok(frameClock.size() >= 1);
-		s.release();
-		await h.until(() => /idle/.test(s.text()));
-		s.end();
-		await s.done;
-	}));
-
-test('reduced motion: the starting status has no shimmer and no clock subscriber stays once ready and idle', () =>
-	withColorDepth('truecolor', async () => {
-		setMotionPref(true);
-		const s = rig();
-		const h = await s.view();
-		await h.until(() => s.text().includes(STARTING_STATUS));
-		await wait(400);
-		const rows = [...statusRows(h.chunks)].map(r => r.replace(/[⠁-⣿]/gu, ''));
-		assert.ok(rows.length >= 1);
-		assert.equal(new Set(rows).size, 1, 'one fixed styling of the status row');
-		s.release();
-		await h.until(() => /idle/.test(s.text()));
+		await h.until(() => /^> /m.test(s.text()));
 		await wait(200);
+		assert.doesNotMatch(s.text(), new RegExp(STARTING_STATUS));
 		assert.equal(frameClock.size(), 0);
+		s.release();
+		await h.until(() => s.fc.subscribed > 0);
 		s.end();
 		await s.done;
 	}));

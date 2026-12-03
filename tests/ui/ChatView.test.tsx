@@ -64,7 +64,7 @@ test('createChatElement returns a renderable element', async () => {
 		createChatElement({controller, print() {}, close() {}, scrub}) as never,
 	);
 	cleanup.push(() => h.unmount());
-	await h.until(() => bar(h) === 'idle');
+	await h.until(() => bar(h) === '');
 	assert.equal(activity(h), '', 'no activity row while idle');
 });
 
@@ -380,7 +380,7 @@ test('status bar starts with the session and never shows a secret', async () => 
 	await t.settle();
 	const frame = plainFrame(t);
 	assert.ok(!frame.includes(SECRET));
-	assert.equal(bar(t), 'idle · model-[redacted]');
+	assert.equal(bar(t), 'model-[redacted]');
 });
 
 test('live height stays below rows - 2 after a 50 KB stream at 24 rows', async () => {
@@ -938,7 +938,7 @@ test('with a host title bar: the chat name and status go up there, without a pri
 	const t = setup(undefined, {host});
 	await t.settle();
 	assert.deepEqual(bars.at(-1), ['New chat', undefined]);
-	assert.equal(bar(t), 'idle');
+	assert.equal(bar(t), '');
 	assert.equal(activity(t), '');
 	(t.controller as {title?: string}).title = 'Build fix';
 	t.controller.emit({type: 'title', title: 'Build fix'});
@@ -1195,7 +1195,7 @@ test('Ctrl+O shows the full transcript with scrolling; Esc closes it', async () 
 	t.press(ESC);
 	await t.settle(60);
 	assert.doesNotMatch(t.lastFrame(), /Transcript/);
-	assert.equal(bar(t), 'idle');
+	assert.equal(bar(t), '');
 	assert.equal(activity(t), '');
 	setMotionPref(false);
 });
@@ -1366,7 +1366,7 @@ test('the limit indicator shows in the status, clears on allowed and on expiry',
 	await t.settle();
 	t.controller.ui({kind: 'rate-limit', info: {status: 'allowed_warning', type: 'five_hour', utilization: 0.85, resetsAt}});
 	await t.settle();
-	assert.equal(bar(t), 'idle · 5h limit 85%, resets 11:00');
+	assert.equal(bar(t), '5h limit 85%, resets 11:00');
 	t.controller.ui({kind: 'rate-limit', info: {status: 'allowed'}});
 	await t.settle();
 	assert.doesNotMatch(bar(t), /limit/);
@@ -1750,18 +1750,18 @@ test('the status bar shows a pinned account at once and stars it once the chat r
 	const pin = fakePin(() => pinned);
 	const t = setup(undefined, {initialAccount: 'work', pin});
 	await t.settle();
-	assert.equal(bar(t), 'idle', 'the usual account is not shown');
+	assert.equal(bar(t), '', 'the usual account is not shown');
 	pinned = 'spare';
 	pin.refresh();
 	await t.settle();
-	assert.equal(bar(t), 'idle · work -> *spare');
+	assert.equal(bar(t), 'work -> *spare');
 	t.controller.emit({type: 'account', account: 'spare', previous: 'work', reason: 'pinned'});
 	await t.settle();
-	assert.equal(bar(t), 'idle · *spare');
+	assert.equal(bar(t), '*spare');
 	pinned = undefined;
 	pin.refresh();
 	await t.settle();
-	assert.equal(bar(t), 'idle');
+	assert.equal(bar(t), '');
 	assert.equal(activity(t), '');
 });
 
@@ -1785,7 +1785,7 @@ test('a turn summary is printed after the turn, the status bar stays the last ro
 	await t.settle();
 	const block = t.printed.map(stripStyles).join('\n');
 	assert.match(block, /✓ 2m 14s · 1 file \+3 −1$/m);
-	assert.equal(bar(t), 'idle · proj');
+	assert.equal(bar(t), 'proj');
 });
 
 test('a short plain turn prints no summary', async () => {
@@ -1833,7 +1833,7 @@ test('a busy live frame stays below rows and within columns - 1 at 10, 24 and 40
 });
 
 test('the live frame has no empty rule, tool or header block when nothing fills it', async () => {
-	const t = setup({columns: 80, rows: 40});
+	const t = setup({columns: 80, rows: 40}, {initialModel: 'opus-4-5'});
 	await t.settle(30);
 	const lines = plainFrame(t).replace(/\n+$/, '').split('\n');
 	assert.equal(lines.filter(l => /^─+$/.test(l)).length, 1, 'the rule above the input');
@@ -1929,7 +1929,7 @@ test('while the model works its activity sits right above the input and the bott
 	t.controller.emit({type: 'turn-end', outcome: 'ok'});
 	await t.settle();
 	assert.equal(activity(t), '');
-	assert.equal(bar(t), 'idle');
+	assert.equal(bar(t), '');
 });
 
 test('a click on a printed command group opens it into its calls; the next message closes it again', async () => {

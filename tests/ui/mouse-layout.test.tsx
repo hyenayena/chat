@@ -41,6 +41,7 @@ function setup({title = false, vim = false} = {}) {
 			close() {},
 			scrub: makeScrub(s => s),
 			host,
+			initialModel: 'opus-4-5',
 			...(vim && {inputMode: () => 'vim' as const}),
 		}),
 		{columns: COLUMNS, rows: 24},
@@ -70,7 +71,7 @@ for (const title of [false, true]) {
 		await t.h.settle();
 		t.h.press(paste('alpha\nbravo\ncharlie'));
 		await t.h.settle();
-		assert.ok(t.frame().some(l => l.startsWith('idle')), 'the status bar is the last row');
+		assert.ok(t.frame().at(-1)?.startsWith('opus-4-5'), 'the status bar is the last row');
 		assert.equal(t.clickOn('bravo', 2), true);
 		t.h.press('X');
 		await t.h.settle();

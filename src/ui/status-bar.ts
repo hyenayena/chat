@@ -38,7 +38,7 @@ export type StatusInput = {
 	scrub: Scrub;
 };
 
-// `activity`: only a running activity (the row above the input); `info`: the rest, led by `idle` when nothing runs (the bar under it); `all`: both.
+// `activity`: only a running activity (the row above the input); `info`: the rest, no phrase at all (the bar under it); `all`: both.
 export type StatusPart = 'all' | 'activity' | 'info';
 export type StatusOptions = {frame: string; ascii?: boolean; depth?: ColorDepth; glint?: number; part?: StatusPart; motion?: PhraseMotion};
 
@@ -175,7 +175,7 @@ export function chatStatusRow(input: StatusInput, width: number, o: StatusOption
 	const part = o.part ?? 'all';
 	if (part === 'activity') return isActive(input) ? activityRow(input, width, opts) : '';
 	const segments = [
-		...(part === 'all' || !isActive(input) ? [activitySegment(input, opts)] : []),
+		...(part === 'all' ? [activitySegment(input, opts)] : []),
 		modeSegment(input, depth),
 		modelSegment(input),
 		contextSegment(input.context, opts, input.contextShown),

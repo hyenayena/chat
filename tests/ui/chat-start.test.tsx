@@ -80,14 +80,14 @@ function start(over: {open?: (g: Gate, env: Parameters<NonNullable<Parameters<ty
 	return {g, fc, f, ctx, done, end: () => endView(), events, view, text, closed: () => closedView};
 }
 
-test('the first frame has the input row and the starting status, not idle', async () => {
+test('the first frame has the input row and no phrase under it while the session starts', async () => {
 	const s = start();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	assert.match(s.text(), /^>/m);
-	assert.doesNotMatch(s.text(), /idle/);
+	assert.doesNotMatch(s.text(), new RegExp(`${STARTING_STATUS}|idle`));
 	s.g.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	s.end();
 	await s.done;
 });
@@ -95,16 +95,16 @@ test('the first frame has the input row and the starting status, not idle', asyn
 test('text typed while starting survives the switch and no frame loses the status row', async () => {
 	const s = start();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	h.press('hello');
 	await h.until(() => /> hello/.test(s.text()));
 	const seen = h.chunks.length;
 	s.g.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	assert.match(s.text(), /> hello/);
 	for (const chunk of h.chunks.slice(Math.max(1, seen))) {
 		const plain = stripStyles(chunk);
-		if (plain.replace(/\s/g, '') !== '') assert.match(plain, /starting session…|idle/);
+		assert.doesNotMatch(plain, /starting session…|idle/);
 	}
 	s.end();
 	await s.done;
@@ -113,7 +113,7 @@ test('text typed while starting survives the switch and no frame loses the statu
 test('a message sent while starting is queued and goes out when the session is ready', async () => {
 	const s = start();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	h.press('hello');
 	await h.until(() => /> hello/.test(s.text()));
 	h.press(ENTER);
@@ -129,7 +129,7 @@ test('a message sent while starting is queued and goes out when the session is r
 test('a shell line while starting keeps the draft and says why', async () => {
 	const s = start();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	h.press('!ls');
 	await h.until(() => /!ls/.test(s.text()));
 	h.press(ENTER);
@@ -152,16 +152,16 @@ test('waiting for a busy session and going back to starting keeps the typed text
 		},
 	});
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	h.press('abc');
 	await h.until(() => /> abc/.test(s.text()));
 	startWaiting();
 	await h.until(() => s.text().includes('Waiting for session'));
 	free = true;
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	await h.until(() => /> abc/.test(s.text()));
 	s.g.release();
-	await h.until(() => /idle/.test(s.text()));
+	await h.until(() => s.fc.subscribed > 0);
 	assert.match(s.text(), /> abc/);
 	s.end();
 	await s.done;
@@ -170,7 +170,7 @@ test('waiting for a busy session and going back to starting keeps the typed text
 test('a failed open closes the view and the error rejects', async () => {
 	const s = start();
 	const h = await s.view();
-	await h.until(() => s.text().includes(STARTING_STATUS));
+	await h.until(() => /^> /m.test(s.text()));
 	s.g.fail(new Error('API_KEY_ONLY'));
 	await assert.rejects(s.done, /API_KEY_ONLY/);
 	assert.equal(s.closed(), true);
