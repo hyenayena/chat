@@ -38,9 +38,10 @@ test('idle, wide: every segment in the fixed order; a calm context, the account 
 	assert.match(bar({context: {used: 150_000, limit: 200_000}}, 200), /opus-4-5 \(task light · chat strong\) · ctx 75% · 5h 82%/);
 });
 
-test('running: spinner, verb, elapsed, tokens (no interrupt hint); shorter forms keep the activity', () => {
+test('running: spinner, verb, elapsed in whole seconds, no token counter (no interrupt hint); shorter forms keep the activity', () => {
 	const input = {phase: 'running' as const, elapsedMs: 72_000, status: {kind: 'thinking' as const, tokens: 1200}};
-	assert.match(bar(input, 200), /^⣾ Sniffing… 1m 12s · ↓ 1\.2k · opus/);
+	assert.match(bar(input, 200), /^⣾ Sniffing… 1m 12s · opus/);
+	assert.match(bar({...input, elapsedMs: 3_400}, 200), /^⣾ Sniffing… 3s · /, 'no tenths on a live counter');
 	assert.match(bar(input, 30), /^⣾ 1m 12s/);
 	assert.equal(bar({...input, model: undefined, route: undefined, context: undefined, account: undefined, tasks: [], project: undefined}, 14), '⣾ 1m 12s');
 	assert.match(bar({...input, model: undefined, route: undefined, context: undefined, account: undefined, tasks: [], project: undefined}, 30), /^⣾ Sniffing… 1m 12s/);
@@ -188,7 +189,8 @@ test('starting: a plain status in the activity slot, a glint only with motion', 
 test('parts: the activity alone while a turn runs, the info led by idle when nothing runs', () => {
 	const running = {phase: 'running' as const, elapsedMs: 72_000, status: {kind: 'thinking' as const, tokens: 0}};
 	const part = (input: Partial<StatusInput>, p: 'activity' | 'info') => stripStyles(withColorDepth('none', () => chatStatusRow({...BASE, ...input}, 200, {frame: '⣾', depth: 'none', part: p})));
-	assert.equal(part(running, 'activity'), '⣾ Sniffing… 1m 12s');
+	assert.equal(part(running, 'activity'), `⣾ Sniffing…${' '.repeat(200 - 11 - 6)}1m 12s`, 'the clock sits at the right edge');
+	assert.match(part({...running, status: {kind: 'tool-input', name: 'Edit', chars: 40}}, 'activity'), / 1m 12s$/, 'a new phrase leaves the clock in place');
 	assert.match(part(running, 'info'), /^opus-4-5/);
 	assert.doesNotMatch(part(running, 'info'), /Sniffing|idle/);
 	assert.equal(part({}, 'activity'), '', 'nothing above the input while idle');

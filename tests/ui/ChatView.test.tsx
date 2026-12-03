@@ -176,14 +176,16 @@ test('multi-line bracketed paste is inserted without submitting', async () => {
 	assert.deepEqual(t.controller.calls.sent, ['line one\nline two']);
 });
 
+const PACED = Array.from({length: 40}, (_, i) => `word${i}`).join(' ');
+const pacedRows = (t: {lastFrame(): string}): number => (plainFrame(t).match(/word\d+/g) ?? []).length;
+
 test('streaming text stays in the live tail; the full block goes to print', async () => {
 	setMotionPref(true);
 	try {
 		const t = setup();
 		t.controller.setState('running');
 		t.controller.ui({kind: 'text-delta', text: 'streaming now'});
-		await t.settle();
-		assert.match(t.lastFrame(), /streaming now/);
+		await t.until(() => /streaming now/.test(t.lastFrame()), 2000);
 		t.controller.ui({kind: 'text', messageId: 'm1', text: 'streaming now done'});
 		t.controller.emit({type: 'turn-end', outcome: 'ok'});
 		t.controller.setState('idle');
@@ -195,22 +197,23 @@ test('streaming text stays in the live tail; the full block goes to print', asyn
 	}
 });
 
-test('reduced motion: streaming deltas render on the next clock tick, all at once', async () => {
+test('reduced motion still paces the stream: a burst does not land at once, and it ends complete', async () => {
 	setMotionPref(true);
 	try {
-		const t = setup();
+		const t = setup({columns: 200, rows: 24});
 		t.controller.setState('running');
-		t.controller.ui({kind: 'text-delta', text: 'first part'});
-		t.controller.ui({kind: 'text-delta', text: ' second part'});
-		await new Promise(resolve => setTimeout(resolve, 150));
-		assert.match(t.lastFrame(), /first part second part/);
+		t.controller.ui({kind: 'text-delta', text: 'intro '});
+		await t.settle(60);
+		t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+		await t.settle(60);
+		assert.ok(pacedRows(t) < 40, `paced, not all at once: ${pacedRows(t)}`);
+		await t.settle(1500);
+		assert.equal(pacedRows(t), 40);
 	} finally {
 		setMotionPref(false);
 	}
 });
 
-const PACED = Array.from({length: 40}, (_, i) => `word${i}`).join(' ');
-const pacedRows = (t: {lastFrame(): string}): number => (plainFrame(t).match(/word\d+/g) ?? []).length;
 
 test('paced text grows over several ticks and ends complete', async () => {
 	const t = setup({columns: 200, rows: 24});
@@ -450,7 +453,7 @@ test('tiny terminal does not crash and keeps the status bar', async () => {
 	await t.settle(60);
 	const frame = t.lastFrame();
 	assert.ok(frame.split('\n').length < 6);
-	assert.match(stripStyles(frame), /Whooping|\d+\.\ds/, 'the status bar stays');
+	assert.match(stripStyles(frame), /…|\d+s/, 'the activity stays');
 	assert.doesNotMatch(frame, /tools? running/, 'the running tools are hidden below 12 rows');
 });
 
@@ -1327,7 +1330,7 @@ test('thinking status shows the animated spinner, one hyena verb for the turn, s
 	assert.equal(later[2], first[2]);
 });
 
-test('each answer or tool call Claude prints brings a new working verb', async () => {
+test('one working verb holds for the whole turn, so the activity row does not jump', async () => {
 	const t = setup();
 	t.controller.setState('running');
 	t.controller.ui({kind: 'thinking'});
@@ -1342,8 +1345,8 @@ test('each answer or tool call Claude prints brings a new working verb', async (
 	await t.settle();
 	verbs.push(activity(t).match(line)?.[1]);
 	for (const v of verbs) assert.ok(v && (WORKING_VERBS as readonly string[]).includes(v), String(v));
-	assert.notEqual(verbs[1], verbs[0]);
-	assert.notEqual(verbs[2], verbs[1]);
+	assert.equal(verbs[1], verbs[0]);
+	assert.equal(verbs[2], verbs[0]);
 });
 
 function limitSetup(clock: {now: () => number; timeZone?: string}) {

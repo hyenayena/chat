@@ -1,5 +1,5 @@
 import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../public.js';
-import type {GlyphName} from '../kit.js';
+import {formatElapsed, type GlyphName} from '../kit.js';
 
 export type ToolFamily = 'read' | 'search' | 'edit' | 'shell' | 'web' | 'agent' | 'task' | 'other';
 
@@ -15,6 +15,11 @@ export const FAMILY_GLYPH: Readonly<Record<ToolFamily, GlyphName>> = Object.free
 });
 
 export const DURATION_MIN_MS = 1000;
+
+// A live counter ticks in whole seconds: tenths would redraw on every spinner frame.
+export function formatLiveElapsed(ms: number): string {
+	return Number.isFinite(ms) && ms >= 0 && ms < 10_000 ? `${Math.floor(ms / 1000)}s` : formatElapsed(ms);
+}
 
 export const FOLDABLE_TOOLS = ['Read', 'Grep', 'Glob', 'LS'] as const;
 

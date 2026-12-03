@@ -52,7 +52,7 @@ import type {StartHandoff, StartStore} from '../chat-start.js';
 import {turnFilesRows} from './turn-summary.js';
 import {useViewHost, useTerminalSize, startFrameTurn, type FrameTurn} from './kit.js';
 import {createPressFlash, type PressFlash} from '../kit.js';
-import {createScrollEase, createWheelAccel, frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, reducedMotion, type ScrollEase} from '../kit.js';
+import {createScrollEase, createWheelAccel, frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, type ScrollEase} from '../kit.js';
 import {newStreamPace, streamPaceStep} from './stream-pace.js';
 import {SHELL_LIMITS, type ShellRunner} from '../contract/shell-context.js';
 import {sendWithTime} from '../send-time.js';
@@ -196,7 +196,6 @@ export function ChatView(props: ChatViewProps) {
 	const frameTurnRef = useRef<FrameTurn | undefined>(undefined);
 	const escArmedRef = useRef<number | undefined>(undefined);
 	const lastEventRef = useRef(Date.now());
-	const beatRef = useRef(0);
 	const reveal = props.reveal ?? scrub;
 	const armMs = props.armMs ?? ARM_MS;
 	const terminal = useTerminalSize();
@@ -339,7 +338,7 @@ export function ChatView(props: ChatViewProps) {
 			if (raw === '') {
 				stopPace();
 				paceRef.current = newStreamPace();
-			} else if (reducedMotion() || next.phase !== 'running' || (raw.length <= prevRaw.length && raw !== prevRaw)) {
+			} else if (next.phase !== 'running' || (raw.length <= prevRaw.length && raw !== prevRaw)) {
 				stopPace();
 				paceFlush(paceRef.current.pace, raw.length);
 			} else if (raw !== prevRaw) {
@@ -482,7 +481,6 @@ export function ChatView(props: ChatViewProps) {
 						continue;
 					}
 					if (out.kind === 'assistant') {
-						beatRef.current++;
 						const width = lastWidthRef.current > 1 ? lastWidthRef.current - 1 : undefined;
 						const block = assistantPrint(out.text, scrub, {interrupted: out.interrupted, width, copyLabel: true});
 						print(block.text, block.options);
@@ -492,7 +490,6 @@ export function ChatView(props: ChatViewProps) {
 						props.onProfileRecord?.(out.kind === 'profile-line' ? {kind: 'line', agent: out.agent, text: out.text} : out.kind === 'direction' ? {kind: 'direction', text: directionRecordText(out.text)} : {kind: 'silence'});
 					}
 					if (out.kind === 'tool' || out.kind === 'tool-group' || out.kind === 'audit' || out.kind === 'route-block' || out.kind === 'profile-line' || out.kind === 'direction' || out.kind === 'no-answer') {
-						if (out.kind === 'tool' || out.kind === 'tool-group' || out.kind === 'profile-line') beatRef.current++;
 						const width = lastWidthRef.current > 1 ? lastWidthRef.current - 1 : undefined;
 						const text = formatOut(out, scrub, reveal, width, props.profile);
 						const options: PrintOptions = {render: w => formatOut(out, scrub, reveal, w, props.profile)};
@@ -1427,7 +1424,6 @@ export function ChatView(props: ChatViewProps) {
 		mode: t.mode,
 		pending: controller.pendingPermissions.length,
 		since: sinceRef.current,
-		beat: beatRef.current,
 		lastEventAt: lastEventRef.current,
 		columns,
 		...(t.model !== undefined && {model: t.model}),

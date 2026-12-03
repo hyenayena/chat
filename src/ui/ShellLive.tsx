@@ -1,6 +1,7 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {formatElapsed, glyph, inkTone, truncateCells} from '../kit.js';
+import {glyph, inkTone, truncateCells} from '../kit.js';
+import {formatLiveElapsed} from './tool-kind.js';
 import {OutputTail, useSpinner} from './kit.js';
 import {SHELL_LIVE_MAX_ROWS} from './chat-layout.js';
 import type {Scrub} from './tool-args.js';
@@ -20,7 +21,7 @@ export function ShellLive({running, pending, width, maxRows, scrub, now}: {runni
 		if (pending === 0) return null;
 		return <Text {...inkTone('muted')}>{truncateCells(pendingText(pending), width)}</Text>;
 	}
-	const elapsed = formatElapsed((now ?? Date.now()) - running.startedAt);
+	const elapsed = formatLiveElapsed((now ?? Date.now()) - running.startedAt);
 	const head = truncateCells(`${frame} ${glyph('shell')} ${scrub(running.command).replace(/\s+/g, ' ')} · ${elapsed}`, width);
 	return (
 		<Box flexDirection="column" minHeight={maxRows}>

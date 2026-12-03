@@ -1,8 +1,8 @@
 import type {ChatMode, ContextInfo} from '../public.js';
-import {SGR_ATTR, colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
+import {SGR_ATTR, colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
+import {formatLiveElapsed} from './tool-kind.js';
 import {QUIET_NOTICE_S, modeBadge, routeBarText, statusLineText, tasksBarText} from './present.js';
 import type {Phase, StatusLine} from './transcript.js';
-import {formatTokens} from './turn-summary.js';
 import {STARTING_STATUS} from '../chat-start.js';
 
 export const CONTEXT_WARN = 0.6;
@@ -94,15 +94,12 @@ export function activitySegment(input: StatusInput, o: StatusOptions): BarSegmen
 	if (input.phase === 'idle' && input.status === null) return {forms: [paint('idle', 'muted')], keep};
 	const status = input.status;
 	const what = !status || status.kind === 'thinking' ? `${input.verb}…` : statusLineText(status) || 'Working…';
-	const elapsed = formatElapsed(input.elapsedMs);
+	const elapsed = formatLiveElapsed(input.elapsedMs);
 	const head = shimmer(`${o.frame} ${what} ${elapsed}`, 'running', o.glint, depth);
-	const tokens = status?.kind === 'thinking' ? status.tokens : status?.kind === 'tool-input' && status.chars > 0 ? status.chars / 4 : undefined;
 	const quiet = input.quietMs >= QUIET_NOTICE_S * 1000 ? paint(`no response ${formatElapsed(input.quietMs)}`, 'warn') : undefined;
-	const extra = (...parts: (string | undefined)[]): string => parts.filter((p): p is string => p !== undefined).map(p => ` ${paint('·', 'muted')} ${p}`).join('');
-	const tokenPart = tokens !== undefined && tokens > 0 ? paint(`↓ ${formatTokens(tokens)}`, 'muted') : undefined;
 	const forms = [
-		`${head}${extra(tokenPart, quiet)}`,
-		`${head}${extra(quiet)}`,
+		quiet === undefined ? head : `${head} ${paint('·', 'muted')} ${quiet}`,
+		head,
 		paint(`${o.frame} ${elapsed}`, 'running'),
 	];
 	return {forms: forms.filter((f, i) => forms.indexOf(f) === i), keep};
@@ -157,11 +154,27 @@ function projectSegment(input: StatusInput): BarSegment | undefined {
 	return {forms: [project]};
 }
 
+// The row above the input: the phrase on the left and the clock at the right edge, so a new phrase never moves the clock.
+function activityRow(input: StatusInput, width: number, o: StatusOptions & {depth: ColorDepth}): string {
+	const {depth} = o;
+	if (input.phase === 'interrupting' || input.awaiting) return segmentBar([activitySegment(input, o)], width, {depth, ascii: o.ascii === true});
+	const status = input.status;
+	const what = !status || status.kind === 'thinking' ? `${input.verb}…` : statusLineText(status) || 'Working…';
+	const quiet = input.quietMs >= QUIET_NOTICE_S * 1000 ? `no response ${formatElapsed(input.quietMs)} · ` : '';
+	const right = `${quiet}${formatLiveElapsed(input.elapsedMs)}`;
+	const room = Math.max(1, width - stringCells(right) - 2);
+	const left = truncateCells(`${o.frame} ${what}`, room);
+	const gap = ' '.repeat(Math.max(1, width - stringCells(left) - stringCells(right)));
+	const clock = quiet === '' ? paintTone(right, 'muted', depth) : `${paintTone(quiet, 'warn', depth)}${paintTone(formatLiveElapsed(input.elapsedMs), 'muted', depth)}`;
+	const row = `${shimmer(left, 'running', o.glint, depth)}${gap}${clock}`;
+	return stringCells(left) + gap.length + stringCells(right) <= width ? row : shimmer(left, 'running', o.glint, depth);
+}
+
 export function chatStatusRow(input: StatusInput, width: number, o: StatusOptions): string {
 	const depth = o.depth ?? colorDepth();
 	const opts = {...o, depth};
 	const part = o.part ?? 'all';
-	if (part === 'activity') return isActive(input) ? segmentBar([activitySegment(input, opts)], width, {depth, ascii: o.ascii === true}) : '';
+	if (part === 'activity') return isActive(input) ? activityRow(input, width, opts) : '';
 	const segments = [
 		...(part === 'all' || !isActive(input) ? [activitySegment(input, opts)] : []),
 		modeSegment(input, depth),
