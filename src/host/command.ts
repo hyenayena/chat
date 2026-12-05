@@ -1,0 +1,51 @@
+import type {Command, CommandContext, Logger} from '../../../../src/api.js';
+import type {Origin} from '../contract/provider.js';
+import {chatProvider, chatProviders} from '../registry.js';
+import {ChatHost} from './server.js';
+import {setHostOpener} from './opener.js';
+import {hostSocketPath} from './wire.js';
+
+let running: ChatHost | undefined;
+
+/** The chat host of this process, set only in yena's service. */
+export const chatHost = (): ChatHost | undefined => running;
+
+async function openHostChat(origin: Origin): Promise<void> {
+	const host = running;
+	if (!host) throw new Error("No chat host runs in this process");
+	const first = chatProviders()[0];
+	if (!first) throw new Error('No chat provider is registered');
+	await host.openNew(host.current?.provider.id ?? first.id, origin);
+}
+
+export function createChatHostCommand(deps: {log: Logger; socketPath?: string}): Command {
+	const start = async (ctx: CommandContext): Promise<void> => {
+		// Only the service starts the host: a window (it can mount views) keeps its chats as before.
+		if (running || ctx.mount || ctx.headless) return;
+		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), log: deps.log.child('host')});
+		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));
+		running = host;
+		setHostOpener(openHostChat);
+	};
+	return {
+		name: 'chat-host',
+		description: "The chat in yena's service that windows and the pin drive; it stays open when a window closes",
+		usage: 'chat-host <subcommand>',
+		args: [{name: 'subcommand', description: 'What to do; see the subcommands'}],
+		service: true,
+		autostart: true,
+		agent: 'safe',
+		subcommands: [{name: 'status', usage: 'chat-host status', description: 'Whether a chat is open in the service, its state and how many windows show it', agent: 'safe'}],
+		run: async (args, ctx) => {
+			const [sub] = args;
+			if (sub === undefined && !running && !ctx.signal) return start(ctx);
+			if (sub !== undefined && sub !== 'status') throw new Error('Usage: chat-host [status]');
+			if (!running) {
+				ctx.print('No chat host runs here (it runs in yena\'s service).');
+				return;
+			}
+			const s = running.status();
+			ctx.print(s.open ? `A ${s.providerId ?? ''} chat is open in the service: ${s.state ?? 'unknown'}${s.session8 ? `, session ${s.session8}` : ''}; ${s.windows} window${s.windows === 1 ? '' : 's'} show it.` : 'No chat is open in the service.');
+		},
+	};
+}

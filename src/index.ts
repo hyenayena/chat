@@ -2,6 +2,7 @@ import type {Logger, ModulePlugin} from '../../../src/api.js';
 import {createChatCommands} from './commands.js';
 import * as kit from './kit.js';
 import {noopLog} from './log.js';
+import {hostSocketPath} from './host/wire.js';
 import {setActivityEvents} from './activity.js';
 import {setModuleSessionLog} from './module-sessions.js';
 import {chatGallerySection, diffGallerySection, layoutGallerySection, planGallerySection, statusGallerySection, streamGallerySection, toolsGallerySection} from './ui/gallery.js';
@@ -29,7 +30,7 @@ const plugin: ModulePlugin = host => {
 	setModuleSessionLog(log);
 	setActivityEvents(host.events);
 	registerGallery(log);
-	return createChatCommands({dataDir: host.dataDir, log, events: host.events, ...(host.devFailure && {devFailure: host.devFailure}), flow: host.build ? {build: host.build} : {}});
+	return createChatCommands({dataDir: host.dataDir, log, events: host.events, ...(host.devFailure && {devFailure: host.devFailure}), flow: host.build ? {build: host.build} : {}, host: {socketPath: hostSocketPath(process.getuid?.() ?? 0)}});
 };
 
 export default plugin;
