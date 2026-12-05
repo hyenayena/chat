@@ -286,7 +286,9 @@ export class ChatHost {
 		}
 		if (frame.t === 'open') {
 			void this.#serial(() => this.#open(client, frame.provider, frame.req)).catch(err => {
-				client.send({t: 'refused', message: err instanceof Error ? err.message.slice(0, 2000) : 'The chat did not open'});
+				const redact = this.#deps.providers(frame.provider)?.redact;
+				const message = err instanceof Error ? err.message : 'The chat did not open';
+				client.send({t: 'refused', message: (redact ? redact(message) : message).slice(0, 2000)});
 			});
 			return;
 		}
@@ -404,7 +406,7 @@ export class ChatHost {
 		if (!provider) throw new Error(`Unknown chat provider "${providerId.slice(0, 32)}"`);
 		await provider.admit(req.origin);
 		await this.#drop('replaced by a new chat', true);
-		const notice = (text: string): void => client?.send({t: 'notice', text: text.slice(0, 64 * 1024)});
+		const notice = (text: string): void => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)});
 		const env: OpenEnv = {
 			print: notice,
 			notice,

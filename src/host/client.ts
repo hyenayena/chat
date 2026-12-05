@@ -1,5 +1,7 @@
 import {randomUUID} from 'node:crypto';
+import {lstatSync} from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import type {CommandBridge, CommandConfirmRequest, CommandRunResult, Logger} from '../../../../src/api.js';
 import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
 import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionRequest} from '../contract/permission.js';
@@ -238,6 +240,7 @@ export class RemoteChat implements ChatSession {
 		const reply = (result: CommandRunResult): void => this.#write({t: 'ran', id, result});
 		const bridge = this.#bridge;
 		if (!bridge) return reply({status: 'off', output: 'Console commands are not available here.', truncated: false, ms: 0});
+		if (!CALLER.test(caller)) return reply({status: 'invalid', output: 'Invalid caller.', truncated: false, ms: 0});
 		const ac = new AbortController();
 		this.#runs.set(id, ac);
 		let asked = 0;
@@ -413,7 +416,26 @@ export class RemoteChat implements ChatSession {
 	}
 }
 
-export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge};
+export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge; uid?: number};
+
+/**
+ * The window runs the console commands the host asks for and shows what it sends: it talks only to a socket of its own
+ * user in a private folder (not a link, not readable by others), never to one someone else put in /tmp.
+ */
+export function trustedSocket(socketPath: string, uid = process.getuid?.() ?? -1): string | undefined {
+	try {
+		const dir = lstatSync(path.dirname(socketPath));
+		if (!dir.isDirectory() || dir.isSymbolicLink() || (dir.mode & 0o077) !== 0 || (uid >= 0 && dir.uid !== uid)) return 'folder';
+		const sock = lstatSync(socketPath);
+		if (!sock.isSocket() || (uid >= 0 && sock.uid !== uid)) return 'socket';
+		return undefined;
+	} catch {
+		return 'missing';
+	}
+}
+
+// What the chat's console tools may run as: an assistant's label, never empty or the user (a missing caller).
+const CALLER = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
  * Opens (or joins) the chat in yena's service. HostUnavailable means the service did not answer the hello: the
@@ -421,6 +443,8 @@ export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?
  */
 export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: HostOpenOptions): Promise<OpenedChat> {
 	const log = opts.log ?? noopLog;
+	const untrusted = trustedSocket(opts.socketPath, opts.uid);
+	if (untrusted) return Promise.reject(new HostUnavailable(untrusted));
 	return new Promise((resolve, reject) => {
 		const socket = net.createConnection(opts.socketPath);
 		const decode = createLineDecoder();

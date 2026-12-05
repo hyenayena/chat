@@ -250,3 +250,18 @@ test('a window adds the extras of its provider to a hosted chat and drops them w
 		await t.done();
 	}
 });
+
+test('a window talks only to a socket in a private folder of its own user', async () => {
+	const {trustedSocket} = await import('../src/host/client.js');
+	const t = await start();
+	try {
+		assert.equal(trustedSocket(t.socketPath), undefined);
+		await chmod(path.dirname(t.socketPath), 0o755);
+		assert.equal(trustedSocket(t.socketPath), 'folder');
+		await assert.rejects(openViaHost('fake', {origin: 'user', fresh: true}, {notice() {}}, {socketPath: t.socketPath}), HostUnavailable);
+		await chmod(path.dirname(t.socketPath), 0o700);
+		assert.equal(trustedSocket(t.socketPath, (process.getuid?.() ?? 0) + 1), 'folder');
+	} finally {
+		await t.done();
+	}
+});
