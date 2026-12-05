@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import net from 'node:net';
-import type {Logger} from '../../../../src/api.js';
+import type {CommandBridge, CommandConfirmRequest, CommandRunResult, Logger} from '../../../../src/api.js';
 import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
 import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionRequest} from '../contract/permission.js';
 import type {PlanItem} from '../contract/plan.js';
@@ -37,9 +37,13 @@ export class RemoteChat implements ChatSession {
 	readonly #onLost: (reason: string) => void;
 	#closed = false;
 	wasRunning = false;
+	readonly #bridge: CommandBridge | undefined;
+	readonly #runs = new Map<string, AbortController>();
+	readonly #asks = new Map<string, (ok: boolean) => void>();
 
-	constructor(socket: net.Socket, snap: Snapshot, log: Logger, onLost: (reason: string) => void) {
+	constructor(socket: net.Socket, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge) {
 		this.#socket = socket;
+		this.#bridge = bridge;
 		this.#snap = snap;
 		this.#state = snap.state;
 		this.#pending = [...snap.pendingPermissions];
@@ -172,6 +176,11 @@ export class RemoteChat implements ChatSession {
 		};
 	}
 
+	providerCall(op: string, arg?: unknown): Promise<unknown> {
+		if (this.#closed) return Promise.reject(new Error('The chat is closed'));
+		return this.#call(id => ({t: 'call', id, op, ...(arg !== undefined && {arg})}));
+	}
+
 	/** Ends the chat in the service, for every window and the pin. */
 	end(): void {
 		this.#write({t: 'end'});
@@ -211,9 +220,55 @@ export class RemoteChat implements ChatSession {
 			case 'bye':
 				this.lose(frame.reason === '' ? 'The chat ended.' : `The chat ended: ${frame.reason}.`);
 				return;
+			case 'run':
+				this.#runConsole(frame.id, frame.line, frame.caller, frame.timeoutMs);
+				return;
+			case 'abort':
+				this.#runs.get(frame.id)?.abort();
+				return;
+			case 'answer':
+				this.#asks.get(`${frame.id}/${frame.cid}`)?.(frame.ok);
+				return;
 			default:
 				return;
 		}
+	}
+
+	#runConsole(id: string, line: string, caller: string, timeoutMs: number | undefined): void {
+		const reply = (result: CommandRunResult): void => this.#write({t: 'ran', id, result});
+		const bridge = this.#bridge;
+		if (!bridge) return reply({status: 'off', output: 'Console commands are not available here.', truncated: false, ms: 0});
+		const ac = new AbortController();
+		this.#runs.set(id, ac);
+		let asked = 0;
+		const confirm = (req: CommandConfirmRequest): Promise<boolean> =>
+			new Promise(resolve => {
+				if (this.#closed || ac.signal.aborted) return resolve(false);
+				const cid = String(++asked);
+				const key = `${id}/${cid}`;
+				const done = (ok: boolean): void => {
+					this.#asks.delete(key);
+					ac.signal.removeEventListener('abort', no);
+					resolve(ok);
+				};
+				const no = (): void => done(false);
+				ac.signal.addEventListener('abort', no, {once: true});
+				this.#asks.set(key, done);
+				this.#write({t: 'ask', id, cid, req});
+			});
+		bridge
+			.run({line, caller, confirm, signal: ac.signal, ...(timeoutMs !== undefined && {timeoutMs})})
+			.then(reply, () => reply({status: 'error', output: 'The console command failed to run.', truncated: false, ms: 0}))
+			.finally(() => {
+				this.#runs.delete(id);
+				this.offerCommands();
+			});
+	}
+
+	/** Tells the service which console commands this window runs (again after a run: a mod install may change them). */
+	offerCommands(): void {
+		const list = this.#bridge?.list();
+		if (list) this.#write({t: 'bridge', list: list.slice(0, 1000)});
 	}
 
 	lose(reason: string): void {
@@ -305,6 +360,10 @@ export class RemoteChat implements ChatSession {
 
 	#rpc(op: RpcOp, arg?: string): Promise<unknown> {
 		if (this.#closed) return Promise.reject(new Error('The chat is closed'));
+		return this.#call(id => ({t: 'rpc', id, op, ...(arg !== undefined && {arg})}));
+	}
+
+	#call(frame: (id: string) => ClientFrame): Promise<unknown> {
 		const id = randomUUID();
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
@@ -313,7 +372,7 @@ export class RemoteChat implements ChatSession {
 			}, RPC_TIMEOUT_MS);
 			timer.unref();
 			this.#rpcs.set(id, {resolve, reject, timer});
-			this.#write({t: 'rpc', id, op, ...(arg !== undefined && {arg})});
+			this.#write(frame(id));
 		});
 	}
 
@@ -332,6 +391,9 @@ export class RemoteChat implements ChatSession {
 			rpc.reject(new Error('The chat is closed'));
 		}
 		this.#rpcs.clear();
+		for (const ac of this.#runs.values()) ac.abort();
+		this.#runs.clear();
+		for (const done of [...this.#asks.values()]) done(false);
 		this.#pending = [];
 		this.#socket.destroy();
 		if (wasRunning) this.#emit({type: 'turn-end', outcome: 'interrupted'});
@@ -351,7 +413,7 @@ export class RemoteChat implements ChatSession {
 	}
 }
 
-export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number};
+export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge};
 
 /**
  * Opens (or joins) the chat in yena's service. HostUnavailable means the service did not answer the hello: the
@@ -401,6 +463,8 @@ export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<
 					if (f.t !== 'hello' || f.v !== HOST_V) return fail(new HostUnavailable('version'));
 					phase = 'open';
 					clearTimeout(timer);
+					const list = opts.bridge?.list();
+					if (list) socket.write(encode({t: 'bridge', list: list.slice(0, 1000)}));
 					timer = setTimeout(() => fail(new Error('yena did not open the chat in time')), opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
 					timer.unref();
 					socket.write(encode({t: 'open', provider: providerId, req}));
@@ -412,7 +476,7 @@ export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<
 				else if (f.t === 'opened') {
 					phase = 'done';
 					clearTimeout(timer);
-					chat = new RemoteChat(socket, f.snap, log, lost);
+					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge);
 					resolve(openedOf(chat, f.info));
 				}
 			}

@@ -47,7 +47,16 @@ export interface ChatSession extends ChatController {
 	setTitle?(title: string): void;
 	setKeep?(keep: boolean): void;
 	end?(): void;
+	// A chat in yena's service, driven from a window: the provider's own call on it there (`ChatProvider.hostCall`).
+	providerCall?(op: string, arg?: unknown): Promise<unknown>;
 }
+
+/** What a window adds to a chat that lives in yena's service: the parts that are read where the user looks. */
+export type HostedExtras = {
+	shell?: {feed: ShellFeed; hasTmp: boolean};
+	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
+	dispose(): void;
+};
 
 export type OpenRequest = {
 	origin: Origin;
@@ -138,6 +147,10 @@ export interface ChatProvider {
 	describe(session?: ChatSession): Promise<DescribeRow[]>;
 	ask(req: AskRequest, env: AskEnv): Promise<void>;
 	validModel(model: string): boolean;
+	// In yena's service: a call a window sends for the chat open here (live settings); throws on an unknown op.
+	hostCall?(op: string, arg: unknown): Promise<unknown>;
+	// In a window: the parts of a hosted chat read where the user looks (live shell, account pin); `dispose` on close.
+	hostedExtras?(session: ChatSession): HostedExtras | undefined;
 	legacyPrefs?(): Promise<LegacyChatPrefs>;
 	clearLegacyPrefs?(): Promise<void>;
 }
