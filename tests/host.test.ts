@@ -173,3 +173,80 @@ test('frames are checked both ways, lines are capped, and scrubbing reaches ever
 	assert.throws(() => decode(Buffer.from('x'.repeat(20))), /frame size/);
 	assert.deepEqual(scrubDeep({a: ['s', {b: 's', n: 1}]}, s => s.toUpperCase()), {a: ['S', {b: 'S', n: 1}]});
 });
+
+test("the chat's console commands run in the window that shows it, with its confirmations; without a window, in the service", async () => {
+	const fake = makeProvider();
+	const t = await start(fake);
+	try {
+		const runs: string[] = [];
+		const windowBridge = {
+			list: () => [{name: 'task', description: 'Tasks', policy: 'safe' as const, subcommands: []}],
+			run: async (req: {line: string; confirm?: (r: {line: string; command: string; caller: string; question?: string}) => Promise<boolean>}) => {
+				runs.push(req.line);
+				const ok = await req.confirm?.({line: req.line, command: 'task', caller: 'yena', question: 'Really?'});
+				return {status: ok ? ('ok' as const) : ('declined' as const), output: `ran ${req.line}`, truncated: false, ms: 1};
+			},
+		};
+		const opened = await openViaHost('fake', {origin: 'user', fresh: true}, {notice() {}}, {socketPath: t.socketPath, bridge: windowBridge});
+		await tick();
+		assert.deepEqual(t.host.bridge.list().map(c => c.name), ['task']);
+		const asked: string[] = [];
+		const result = await t.host.bridge.run({line: 'task list', caller: 'yena', confirm: async r => (asked.push(r.question ?? ''), true)});
+		assert.deepEqual(runs, ['task list']);
+		assert.deepEqual(asked, ['Really?']);
+		assert.equal(result.status, 'ok');
+		assert.equal(result.output, 'ran task list');
+
+		opened.close();
+		await tick();
+		assert.deepEqual(t.host.bridge.list(), []);
+		assert.equal((await t.host.bridge.run({line: 'x', caller: 'yena'})).status, 'off');
+	} finally {
+		await t.done();
+	}
+});
+
+test("a provider call reaches the provider in the service; a provider without one refuses", async () => {
+	const calls: unknown[] = [];
+	const fake = makeProvider();
+	(fake.provider as {hostCall?: (op: string, arg: unknown) => Promise<unknown>}).hostCall = async (op, arg) => {
+		calls.push([op, arg]);
+		return op === 'echo' ? {back: 'sk-secret'} : undefined;
+	};
+	const t = await start(fake);
+	try {
+		const opened = await t.open();
+		assert.deepEqual(await opened.session.providerCall!('echo', {model: 'x'}), {back: 'sk-secret'});
+		assert.deepEqual(calls, [['echo', {model: 'x'}]]);
+		await assert.rejects(Promise.resolve().then(() => readClientFrame({t: 'call', id: '1', op: 'bad op'})), /op/);
+		opened.close();
+	} finally {
+		await t.done();
+	}
+	const plain = await start();
+	try {
+		const opened = await plain.open();
+		await assert.rejects(opened.session.providerCall!('x'), /not supported/);
+		opened.close();
+	} finally {
+		await plain.done();
+	}
+});
+
+test('a window adds the extras of its provider to a hosted chat and drops them when it leaves', async () => {
+	const t = await start();
+	const {viaHost} = await import('../src/hub.js');
+	let disposed = 0;
+	(t.fake.provider as {hostedExtras?: unknown}).hostedExtras = () => ({pin: {current: () => 'work', subscribe: () => () => {}}, dispose: () => void disposed++});
+	try {
+		const p = viaHost(t.fake.provider, t.socketPath, (await import('../src/log.js')).noopLog);
+		const opened = (await p.open({origin: 'user', fresh: true}, {print() {}, notice() {}, wait: async () => false}))!;
+		assert.equal(opened.pin?.current(), 'work');
+		assert.equal(opened.hosted, true);
+		opened.close();
+		assert.equal(disposed, 1);
+		assert.equal(p.id, 'fake');
+	} finally {
+		await t.done();
+	}
+});

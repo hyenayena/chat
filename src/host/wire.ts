@@ -1,6 +1,7 @@
 import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionRequest} from '../contract/permission.js';
 import type {PlanItem} from '../contract/plan.js';
 import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
+import type {CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResult, CommandRunStatus} from '../../../../src/api.js';
 import type {OpenRequest, Origin, ProviderCommand, TaskInfo} from '../contract/provider.js';
 import {
 	ContractError,
@@ -69,7 +70,13 @@ export type ClientFrame =
 	| {t: 'queue'; lines: string[]}
 	| {t: 'title'; title: string}
 	| {t: 'end'}
-	| {t: 'rpc'; id: string; op: RpcOp; arg?: string};
+	| {t: 'rpc'; id: string; op: RpcOp; arg?: string}
+	// A provider's own call on its chat in the service (live settings): `ChatProvider.hostCall`.
+	| {t: 'call'; id: string; op: string; arg?: unknown}
+	// The window's console commands; the chat's console tools run them in this window while it shows the chat.
+	| {t: 'bridge'; list: CommandInfo[]}
+	| {t: 'ran'; id: string; result: CommandRunResult}
+	| {t: 'ask'; id: string; cid: string; req: CommandConfirmRequest};
 
 export type HostFrame =
 	| {t: 'hello'; v: number}
@@ -79,7 +86,10 @@ export type HostFrame =
 	| {t: 'snap'; snap: Snapshot}
 	| {t: 'notice'; text: string}
 	| {t: 'rpc'; id: string; ok: boolean; value?: unknown; error?: string}
-	| {t: 'bye'; reason: string};
+	| {t: 'bye'; reason: string}
+	| {t: 'run'; id: string; line: string; caller: string; timeoutMs?: number}
+	| {t: 'abort'; id: string}
+	| {t: 'answer'; id: string; cid: string; ok: boolean};
 
 type Rec = Record<string, unknown>;
 
@@ -171,10 +181,81 @@ export function readHostFrame(v: unknown): HostFrame | undefined {
 		}
 		case 'bye':
 			return {t: 'bye', reason: str(v['reason'], 'reason', 2000)};
+		case 'run': {
+			const timeoutMs = v['timeoutMs'];
+			if (timeoutMs !== undefined && !(typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0)) throw new ContractError('timeoutMs');
+			return {t: 'run', id: str(v['id'], 'id', 64), line: str(v['line'], 'line', 64 * 1024), caller: str(v['caller'], 'caller', 64), ...(timeoutMs !== undefined && {timeoutMs: timeoutMs as number})};
+		}
+		case 'abort':
+			return {t: 'abort', id: str(v['id'], 'id', 64)};
+		case 'answer':
+			return {t: 'answer', id: str(v['id'], 'id', 64), cid: str(v['cid'], 'cid', 64), ok: v['ok'] === true};
 		default:
 			return undefined;
 	}
 }
+
+const POLICIES = ['safe', 'confirm', 'deny'] as const;
+const policy = (v: unknown): CommandInfo['policy'] => {
+	if (!POLICIES.includes(v as (typeof POLICIES)[number])) throw new ContractError('policy');
+	return v as CommandInfo['policy'];
+};
+
+function readSub(v: unknown, depth: number): CommandInfoSub {
+	if (!isRec(v) || depth > 4) throw new ContractError('subcommand');
+	const subs = v['subcommands'];
+	return {
+		name: str(v['name'], 'name', 64),
+		aliases: list(v['aliases'] ?? [], 'aliases', x => str(x, 'alias', 64), 16),
+		usage: str(v['usage'] ?? '', 'usage', 1000),
+		description: str(v['description'] ?? '', 'description', 2000),
+		policy: policy(v['policy']),
+		...(subs !== undefined && {subcommands: list(subs, 'subcommands', x => readSub(x, depth + 1), 200)}),
+	};
+}
+
+export const readCommandList = (v: unknown): CommandInfo[] =>
+	list(v, 'list', x => {
+		if (!isRec(x)) throw new ContractError('command');
+		const usage = optStr(x['usage'], 'usage', 1000);
+		return {
+			name: str(x['name'], 'name', 64),
+			description: str(x['description'] ?? '', 'description', 2000),
+			...(usage !== undefined && {usage}),
+			policy: policy(x['policy']),
+			subcommands: list(x['subcommands'] ?? [], 'subcommands', s => readSub(s, 1), 200),
+		};
+	}, 1000);
+
+const RUN_STATUS: readonly CommandRunStatus[] = ['ok', 'error', 'invalid', 'unknown', 'denied', 'declined', 'off', 'busy', 'timeout', 'aborted'];
+
+export function readRunResult(v: unknown): CommandRunResult {
+	if (!isRec(v) || !RUN_STATUS.includes(v['status'] as CommandRunStatus)) throw new ContractError('result');
+	const ms = v['ms'];
+	const reason = optStr(v['reason'], 'reason', 2000);
+	return {
+		status: v['status'] as CommandRunStatus,
+		output: str(v['output'], 'output'),
+		truncated: v['truncated'] === true,
+		ms: typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : 0,
+		...(reason !== undefined && {reason}),
+	};
+}
+
+function readConfirm(v: unknown): CommandConfirmRequest {
+	if (!isRec(v)) throw new ContractError('req');
+	const subcommand = optStr(v['subcommand'], 'subcommand', 64);
+	const question = optStr(v['question'], 'question', 4000);
+	return {
+		line: str(v['line'], 'line', 64 * 1024),
+		command: str(v['command'], 'command', 64),
+		...(subcommand !== undefined && {subcommand}),
+		caller: str(v['caller'], 'caller', 64),
+		...(question !== undefined && {question}),
+	};
+}
+
+const CALL_OP = /^[a-z][A-Za-z]{0,31}$/;
 
 function readOpenRequest(v: unknown): HostOpenRequest {
 	if (!isRec(v)) throw new ContractError('req');
@@ -225,6 +306,18 @@ export function readClientFrame(v: unknown): ClientFrame | undefined {
 			const arg = optStr(v['arg'], 'arg', 400);
 			return {t: 'rpc', id: str(v['id'], 'id', 64), op: v['op'] as RpcOp, ...(arg !== undefined && {arg})};
 		}
+		case 'call': {
+			const op = str(v['op'], 'op', 32);
+			if (!CALL_OP.test(op)) throw new ContractError('op');
+			if (v['arg'] !== undefined && JSON.stringify(v['arg']).length > 64 * 1024) throw new ContractError('arg');
+			return {t: 'call', id: str(v['id'], 'id', 64), op, ...(v['arg'] !== undefined && {arg: v['arg']})};
+		}
+		case 'bridge':
+			return {t: 'bridge', list: readCommandList(v['list'])};
+		case 'ran':
+			return {t: 'ran', id: str(v['id'], 'id', 64), result: readRunResult(v['result'])};
+		case 'ask':
+			return {t: 'ask', id: str(v['id'], 'id', 64), cid: str(v['cid'], 'cid', 64), req: readConfirm(v['req'])};
 		default:
 			return undefined;
 	}

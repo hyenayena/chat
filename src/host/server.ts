@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {chmodSync, lstatSync, mkdirSync, unlinkSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import type {CommandBridge, Logger} from '../../../../src/api.js';
+import type {CommandBridge, CommandInfo, CommandRunRequest, CommandRunResult, Logger} from '../../../../src/api.js';
 import type {ChatEvent} from '../contract/events.js';
 import type {ChatProvider, ChatSession, OpenedChat, OpenEnv, Origin} from '../contract/provider.js';
 import {ContractError} from '../contract/validate.js';
@@ -31,8 +31,14 @@ type Client = {
 	id: string;
 	socket: net.Socket;
 	held: Held | undefined;
+	// The window's console commands, when it offered them.
+	commands: CommandInfo[] | undefined;
 	send(frame: HostFrame): void;
 };
+
+type Run = {client: Client; req: CommandRunRequest; resolve: (r: CommandRunResult) => void; unabort: () => void};
+
+const OFF: CommandRunResult = {status: 'off', output: 'Console commands are not available here.', truncated: false, ms: 0};
 
 type Held = {
 	provider: ChatProvider;
@@ -91,10 +97,45 @@ export class ChatHost {
 	readonly #deps: ChatHostDeps;
 	readonly #log: Logger;
 	#server: net.Server | undefined;
+	readonly #runs = new Map<string, Run>();
+	// The window that opened or joined last: the chat's console commands run there while it shows the chat.
+	#console: Client | undefined;
 
 	constructor(deps: ChatHostDeps) {
 		this.#deps = deps;
 		this.#log = deps.log ?? noopLog;
+	}
+
+	/** The chat's console tools: the commands of the window that shows it (as when the chat ran in the window), else the service's own. */
+	readonly bridge: CommandBridge = {
+		list: () => this.#consoleClient()?.commands ?? this.#deps.commandBridge?.list() ?? [],
+		run: req => {
+			const client = this.#consoleClient();
+			if (!client) return this.#deps.commandBridge ? this.#deps.commandBridge.run(req) : Promise.resolve(OFF);
+			return new Promise(resolve => {
+				const id = randomUUID();
+				const onAbort = (): void => client.send({t: 'abort', id});
+				req.signal?.addEventListener('abort', onAbort, {once: true});
+				this.#runs.set(id, {client, req, resolve, unabort: () => req.signal?.removeEventListener('abort', onAbort)});
+				client.send({t: 'run', id, line: req.line, caller: req.caller, ...(req.timeoutMs !== undefined && {timeoutMs: req.timeoutMs})});
+			});
+		},
+	};
+
+	#consoleClient(): Client | undefined {
+		const c = this.#console;
+		if (c && c.commands && !c.socket.destroyed && (c.held === undefined || c.held === this.#held)) return c;
+		for (const other of this.#held?.clients ?? []) if (other.commands) return other;
+		return undefined;
+	}
+
+	#endRuns(client: Client): void {
+		for (const [id, run] of this.#runs) {
+			if (run.client !== client) continue;
+			this.#runs.delete(id);
+			run.unabort();
+			run.resolve({status: 'aborted', output: 'The window that ran the command closed.', truncated: false, ms: 0});
+		}
 	}
 
 	get current(): {provider: ChatProvider; opened: OpenedChat; origin: Origin} | undefined {
@@ -166,6 +207,7 @@ export class ChatHost {
 			id: randomUUID().slice(0, 8),
 			socket,
 			held: undefined,
+			commands: undefined,
 			send: frame => {
 				if (socket.destroyed) return;
 				if (socket.writableLength > MAX_BUFFERED) {
@@ -212,6 +254,8 @@ export class ChatHost {
 		});
 		socket.on('error', () => undefined);
 		socket.on('close', () => {
+			this.#endRuns(client);
+			if (this.#console === client) this.#console = undefined;
 			this.#clients.delete(client);
 			client.held?.clients.delete(client);
 			client.held = undefined;
@@ -219,6 +263,27 @@ export class ChatHost {
 	}
 
 	#onFrame(client: Client, frame: ClientFrame): void {
+		if (frame.t === 'bridge') {
+			client.commands = frame.list;
+			return;
+		}
+		if (frame.t === 'ran' || frame.t === 'ask') {
+			const run = this.#runs.get(frame.id);
+			if (!run || run.client !== client) return;
+			if (frame.t === 'ran') {
+				this.#runs.delete(frame.id);
+				run.unabort();
+				run.resolve(frame.result);
+				return;
+			}
+			const confirm = run.req.confirm;
+			const cid = frame.cid;
+			void (confirm ? confirm(frame.req) : Promise.resolve(false)).then(
+				ok => client.send({t: 'answer', id: frame.id, cid, ok: ok === true}),
+				() => client.send({t: 'answer', id: frame.id, cid, ok: false}),
+			);
+			return;
+		}
 		if (frame.t === 'open') {
 			void this.#serial(() => this.#open(client, frame.provider, frame.req)).catch(err => {
 				client.send({t: 'refused', message: err instanceof Error ? err.message.slice(0, 2000) : 'The chat did not open'});
@@ -263,6 +328,18 @@ export class ChatHost {
 				case 'end':
 					void this.#serial(() => this.#drop('ended', true));
 					return;
+				case 'call': {
+					const call = held.provider.hostCall;
+					if (!call) {
+						client.send({t: 'rpc', id: frame.id, ok: false, error: 'not supported'});
+						return;
+					}
+					void call.call(held.provider, frame.op, frame.arg).then(
+						value => client.send({t: 'rpc', id: frame.id, ok: true, ...(value !== undefined && {value: scrubDeep(value, scrub)})}),
+						err => client.send({t: 'rpc', id: frame.id, ok: false, error: scrub(err instanceof Error ? err.message : 'failed').slice(0, 2000)}),
+					);
+					return;
+				}
 				case 'rpc':
 					void this.#rpc(s, frame.op, frame.arg).then(
 						value => client.send({t: 'rpc', id: frame.id, ok: true, ...(value !== undefined && {value: scrubDeep(value, scrub)})}),
@@ -312,6 +389,7 @@ export class ChatHost {
 	}
 
 	async #open(client: Client, providerId: string, req: HostOpenRequest): Promise<void> {
+		if (client.commands) this.#console = client;
 		if (this.#attachable(req, providerId)) {
 			const h = this.#held!;
 			this.#join(client, h, true);
@@ -331,7 +409,7 @@ export class ChatHost {
 			print: notice,
 			notice,
 			wait: () => Promise.resolve(false),
-			...(this.#deps.commandBridge && {commandBridge: this.#deps.commandBridge}),
+			commandBridge: this.bridge,
 		};
 		// The service is the background: the chat runs here, never in a runner of its own.
 		const opened = await provider.open({...req, attach: false, keep: false}, env);

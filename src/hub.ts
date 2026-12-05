@@ -34,7 +34,18 @@ export function viaHost(provider: ChatProvider, socketPath: string, log: Logger)
 	const open: ChatProvider['open'] = async (req, env) => {
 		const {profile: _profile, ...rest} = req;
 		try {
-			return await openViaHost(provider.id, rest, env, {socketPath, log});
+			const opened = await openViaHost(provider.id, rest, env, {socketPath, log, ...(env.commandBridge && {bridge: env.commandBridge})});
+			const extras = provider.hostedExtras?.(opened.session);
+			if (!extras) return opened;
+			return {
+				...opened,
+				...(extras.shell && {shell: extras.shell}),
+				...(extras.pin && {pin: extras.pin}),
+				close: () => {
+					extras.dispose();
+					opened.close();
+				},
+			};
 		} catch (err) {
 			if (!(err instanceof HostUnavailable)) throw err;
 			log.info('chat host unavailable', {cause: err.message});
