@@ -384,6 +384,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 			const {session} = opened;
 			const sessionId = session.sessionId;
 			const sessionModel = session.model;
+			const stillHosted = opened.hosted === true && session.state !== 'closed';
 			shellPanel?.dispose();
 			unwatchClosed?.();
 			unwatchActivity?.();
@@ -398,10 +399,11 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 			const left = opened.detachedWhileRunning();
 			const noun = nounOf(req.profile);
 			const scrub = opened.scrub;
+			const stays = stillHosted ? 'left open in yena' : undefined;
 			ctx.print(
 				scrub(
 					sessionId
-						? `[${noun} ${left ? 'left running in the background' : 'closed'} · session ${sessionId.slice(0, 8)} · model ${sessionModel ?? 'unknown'}]`
+						? `[${noun} ${left ? 'left running in the background' : (stays ?? 'closed')} · session ${sessionId.slice(0, 8)} · model ${sessionModel ?? 'unknown'}]`
 						: `[${noun} closed]`,
 				),
 			);

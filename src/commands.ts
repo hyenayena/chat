@@ -7,6 +7,7 @@ import {makeScrub} from './contract/scrub.js';
 import {usageLines} from './contract/usage.js';
 import {clockTime} from './clock-time.js';
 import {createFixCommand} from './fix.js';
+import {createChatHostCommand} from './host/command.js';
 import {createChatHub, sendRefused, type ChatHub, type HeldChat} from './hub.js';
 import {errClass, noopLog} from './log.js';
 import {setModulePoster} from './module-messages.js';
@@ -29,6 +30,8 @@ export type ChatCommandDeps = {
 	events?: EventBus;
 	devFailure?: () => Promise<DevFailure | undefined>;
 	flow?: Omit<FlowDeps, 'onOpened' | 'onMount' | 'onInbox' | 'inputMode' | 'bannerAnimation' | 'phraseMotion'>;
+	// Set in a window while yena's service runs: its chats live there (`host/`).
+	host?: {socketPath: string};
 };
 
 const START_MAX = 20_000;
@@ -176,6 +179,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const profiles = createProfileStore({dataDir: deps.dataDir, log});
 	const hub: ChatHub = createChatHub({
 		log,
+		...(deps.host && {host: deps.host}),
 		flow: () => ({...deps.flow, log, profiles, inputMode: () => (prefs.cached().inputMode === 'vim' ? 'vim' : 'normal'), bannerAnimation: () => prefs.cached().bannerAnimation !== false, phraseMotion: () => prefs.cached().phraseMotion ?? DEFAULT_PHRASE_MOTION}),
 	});
 
@@ -758,7 +762,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix];
+	return [chat, fix, createChatHostCommand({log})];
 }
 
 const STATE_TONE: Record<NonNullable<RunningInfo['state']>, SpanTone> = {running: 'ok', idle: 'muted', 'waiting-permission': 'warn'};

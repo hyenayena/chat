@@ -5,6 +5,7 @@ import {markUserChat, setCurrentChat} from './current.js';
 import {endModuleSessions} from './module-sessions.js';
 import {NEEDS_MOUNT_MESSAGE, runChatView, type FlowDeps, type FlowRequest} from './open-flow.js';
 import {noopLog} from './log.js';
+import {HostUnavailable, openViaHost} from './host/client.js';
 
 export const sendRefused = (noun = 'chat'): string => `The open ${noun} does not take messages from unattended runs`;
 export const answering = (noun = 'chat'): string => `A ${noun} is answering; start the new one when it is done (or press Esc in it).`;
@@ -24,7 +25,30 @@ export type HeldChat = {
 export type ChatHubDeps = {
 	log?: Logger;
 	flow?: () => FlowDeps;
+	// Set in a window while yena's service runs: chats open there and this window only drives them.
+	host?: {socketPath: string};
 };
+
+/** The provider with its open sent to the chat in yena's service; the window opens the chat itself when the service does not answer. */
+export function viaHost(provider: ChatProvider, socketPath: string, log: Logger): ChatProvider {
+	const open: ChatProvider['open'] = async (req, env) => {
+		const {profile: _profile, ...rest} = req;
+		try {
+			return await openViaHost(provider.id, rest, env, {socketPath, log});
+		} catch (err) {
+			if (!(err instanceof HostUnavailable)) throw err;
+			log.info('chat host unavailable', {cause: err.message});
+			return provider.open(req, env);
+		}
+	};
+	return new Proxy(provider, {
+		get(target, key) {
+			if (key === 'open') return open;
+			const value: unknown = Reflect.get(target, key, target);
+			return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+		},
+	});
+}
 
 export type ReplaceOptions = {onMounted?: () => void; refuseWhileRunning?: boolean};
 
@@ -43,7 +67,8 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 		mainCtx: undefined,
 		askRunning: false,
 
-		replaceChat: async (provider, req, ctx, options = {}) => {
+		replaceChat: async (chosen, req, ctx, options = {}) => {
+			const provider = deps.host && !req.profile ? viaHost(chosen, deps.host.socketPath, log) : chosen;
 			if (!ctx.mount) throw new Error(NEEDS_MOUNT_MESSAGE);
 			if (hub.askRunning) throw new Error('An ask is already running');
 			const unmark = markUserChat();

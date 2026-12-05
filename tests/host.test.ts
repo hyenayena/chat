@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, rm, writeFile, chmod} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {test} from 'node:test';
+import {HostUnavailable, openViaHost} from '../src/host/client.js';
+import {ChatHost} from '../src/host/server.js';
+import {createLineDecoder, readClientFrame, readHostFrame, scrubDeep} from '../src/host/wire.js';
+import {currentChat} from '../src/current.js';
+import type {ChatEvent, OpenedChat, PermissionRequest} from '../src/public.js';
+import {makeProvider, type Fake} from './helpers/fake-provider.js';
+
+const tick = (ms = 30) => new Promise<void>(r => setTimeout(r, ms));
+
+const tool: PermissionRequest = {
+	kind: 'tool',
+	id: 'p1',
+	seq: 1,
+	toolName: 'Bash',
+	input: {command: 'echo sk-secret'},
+	cwd: '/w',
+	highlights: [],
+	defaultToNo: false,
+	always: false,
+	oversize: false,
+};
+
+async function start(fake: Fake = makeProvider({opened: {scrub: t => t.replaceAll('sk-secret', '[key]')}})) {
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'chathost-'));
+	await chmod(dir, 0o700);
+	const socketPath = path.join(dir, 'chat.sock');
+	const host = new ChatHost({providers: id => (id === fake.provider.id ? fake.provider : undefined)});
+	await host.listen(socketPath);
+	const notices: string[] = [];
+	const open = (req: Parameters<typeof openViaHost>[1] = {origin: 'user', fresh: true, attach: true}) => openViaHost('fake', req, {notice: t => notices.push(t)}, {socketPath});
+	return {
+		fake,
+		host,
+		socketPath,
+		notices,
+		open,
+		async done() {
+			await host.close();
+			await rm(dir, {recursive: true, force: true});
+		},
+	};
+}
+
+test('a window opens the chat in the service and drives it; events come back redacted', async () => {
+	const t = await start();
+	try {
+		const opened: OpenedChat = await t.open();
+		assert.equal(opened.hosted, true);
+		assert.equal(t.fake.opens.length, 1);
+		assert.deepEqual(t.fake.opens[0], {origin: 'user', fresh: true, attach: false, keep: false});
+		assert.equal(currentChat()?.session, t.fake.sessions[0]);
+		const got: ChatEvent[] = [];
+		opened.session.subscribe(e => got.push(e));
+
+		opened.session.send('hello', {time: 'Current time: x'});
+		await tick();
+		assert.deepEqual(t.fake.sessions[0]!.sent, [{text: 'hello', command: false, time: 'Current time: x'}]);
+
+		const s = t.fake.sessions[0]!;
+		(s as unknown as {pendingPermissions: PermissionRequest[]}).pendingPermissions = [tool];
+		s.emit({type: 'permission-requested', request: tool, pending: 1});
+		s.emit({type: 'ui', event: {kind: 'text', messageId: 'm', text: 'key sk-secret here'}});
+		await tick();
+		assert.equal(opened.session.pendingPermissions.length, 1);
+		assert.deepEqual((opened.session.pendingPermissions[0] as typeof tool).input, {command: 'echo [key]'});
+		assert.ok(got.some(e => e.type === 'ui' && e.event.kind === 'text' && e.event.text === 'key [key] here'));
+
+		const answers: string[] = [];
+		s.answerPermission = (id: string) => {
+			answers.push(id);
+			return true;
+		};
+		assert.equal(opened.session.answerPermission('p1', {kind: 'allow'}), true);
+		assert.equal(opened.session.answerPermission('nope', {kind: 'allow'}), false);
+		await tick();
+		assert.deepEqual(answers, ['p1']);
+
+		opened.close();
+		await tick();
+		assert.equal(t.host.status().open, true, 'closing the window leaves the chat open');
+		assert.equal(s.closed, 0);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a second window joins a working chat; "continue" joins whatever is open; a new chat says bye to the old windows', async () => {
+	const t = await start();
+	try {
+		const first = await t.open();
+		const s = t.fake.sessions[0]!;
+		s.state = 'running';
+		const second = await t.open();
+		assert.equal(t.fake.opens.length, 1, 'joined, not opened again');
+		assert.ok(second.reattached);
+		assert.equal(t.host.status().windows, 2);
+
+		s.state = 'idle';
+		const third = await t.open({origin: 'user', fresh: false, attach: true});
+		assert.equal(t.fake.opens.length, 1);
+		third.close();
+
+		const ended: string[] = [];
+		const lost: string[] = [];
+		first.session.subscribe(e => e.type === 'state' && ended.push(e.state));
+		await t.open({origin: 'user', fresh: true, attach: false});
+		await tick();
+		assert.equal(t.fake.opens.length, 2);
+		assert.equal(s.closed, 1);
+		assert.deepEqual(ended, ['closed']);
+		assert.equal(first.session.state, 'closed');
+		assert.ok(t.notices.some(n => n.includes('replaced by a new chat')));
+		assert.equal(lost.length, 0);
+		second.close();
+	} finally {
+		await t.done();
+	}
+});
+
+test('a refused open reaches the window, and a missing service means HostUnavailable (the window opens it itself)', async () => {
+	const t = await start(makeProvider({admit: async () => { throw new Error('An ask is already running'); }}));
+	try {
+		await assert.rejects(t.open(), /An ask is already running/);
+		await assert.rejects(openViaHost('fake', {origin: 'user', fresh: true}, {notice() {}}, {socketPath: path.join(os.tmpdir(), 'no-such-dir-xyz', 'chat.sock')}), HostUnavailable);
+		await assert.rejects(openViaHost('other', {origin: 'user', fresh: true}, {notice() {}}, {socketPath: t.socketPath}), /Unknown chat provider/);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a send the chat refuses comes back as a notice and a fresh state', async () => {
+	const t = await start(makeProvider({session: {send: () => { throw new Error('busy elsewhere'); }}}));
+	try {
+		const opened = await t.open();
+		opened.session.send('x');
+		await tick();
+		assert.ok(t.notices.includes('busy elsewhere'));
+		assert.equal(opened.session.state, 'idle');
+		opened.close();
+	} finally {
+		await t.done();
+	}
+});
+
+test('the host refuses a folder others can read', async () => {
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'chathost-'));
+	try {
+		await chmod(dir, 0o755);
+		const host = new ChatHost({providers: () => undefined});
+		await assert.rejects(async () => host.listen(path.join(dir, 'chat.sock')), /not private/);
+		await writeFile(path.join(dir, 'x'), '');
+	} finally {
+		await rm(dir, {recursive: true, force: true});
+	}
+});
+
+test('frames are checked both ways, lines are capped, and scrubbing reaches every string', () => {
+	assert.throws(() => readClientFrame({t: 'open', provider: 'fake', req: {origin: 'root', fresh: true}}), /origin/);
+	assert.throws(() => readClientFrame({t: 'open', provider: 'fake', req: {origin: 'user', fresh: true, profile: {}}}), /profile/);
+	assert.throws(() => readClientFrame({t: 'rpc', id: '1', op: 'exec'}), /op/);
+	assert.equal(readClientFrame({t: 'what'}), undefined);
+	assert.deepEqual(readClientFrame({t: 'send', text: 'hi', command: true}), {t: 'send', text: 'hi', command: true});
+	assert.throws(() => readHostFrame({t: 'opened', info: {providerId: 'f', projectDir: '/w', admits: ['root']}, snap: {state: 'idle', mode: 'default'}}), /admits/);
+	assert.throws(() => readHostFrame({t: 'snap', snap: {state: 'odd', mode: 'default'}}), /state/);
+	const decode = createLineDecoder(16);
+	assert.deepEqual(decode(Buffer.from('{"a":1}\n{"b"')), [{a: 1}]);
+	assert.deepEqual(decode(Buffer.from(':2}\n')), [{b: 2}]);
+	assert.throws(() => decode(Buffer.from('x'.repeat(20))), /frame size/);
+	assert.deepEqual(scrubDeep({a: ['s', {b: 's', n: 1}]}, s => s.toUpperCase()), {a: ['S', {b: 'S', n: 1}]});
+});

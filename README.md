@@ -45,6 +45,9 @@ Pure files: no `node:fs`, no React or Ink, no theme tables. `src/public.ts` re-e
 
 `src/files.ts` is not in `public.ts` (it uses `node:fs/promises`): `listProjectFiles`, `matchFiles`, `mentionAt` for the `@` mentions, reached through the UI entry.
 
+## The chat in yena's service (`src/host/`)
+While yena's background service runs, the user's chat lives there (the `chat-host` service command starts the host): a window opens or joins it over `/tmp/yena-serve-<uid>/chat.sock` and only drives it, so closing the window leaves the chat open, and the pin talks to the same chat. Without a service (or with an older one) the window opens the chat itself as before. Details: `architecture/chat/host.md`.
+
 ## Public entries
 
 - `src/public.ts`: the contract, pure (the persona-line tracker's `newTracker`, `trackEvent`, `dropCalls`, `pendingPersonas` included).

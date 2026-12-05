@@ -1,0 +1,452 @@
+import {randomUUID} from 'node:crypto';
+import net from 'node:net';
+import type {Logger} from '../../../../src/api.js';
+import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
+import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionRequest} from '../contract/permission.js';
+import type {PlanItem} from '../contract/plan.js';
+import type {ChatSession, McpServerStatus, OpenedChat, OpenEnv, Origin, ProviderCommand, RewindResult, TaskInfo} from '../contract/provider.js';
+import {makeReveal} from '../contract/reveal.js';
+import {makeScrub} from '../contract/scrub.js';
+import {ContractError} from '../contract/validate.js';
+import {noopLog} from '../log.js';
+import {createLineDecoder, encode, HOST_V, readHostFrame, type ClientFrame, type HostFrame, type HostOpenRequest, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
+
+const RPC_TIMEOUT_MS = 15_000;
+const OPEN_TIMEOUT_MS = 10 * 60_000;
+const HELLO_TIMEOUT_MS = 1500;
+
+/** Nothing was sent yet: the window may open the chat itself instead. */
+export class HostUnavailable extends Error {
+	override name = 'HostUnavailable';
+}
+
+type Rpc = {resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout};
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The window's side of the chat in yena's service: the same ChatSession the view drives, over the host socket. */
+export class RemoteChat implements ChatSession {
+	readonly detachesOnClose = true;
+	#state: ChatState = 'idle';
+	#snap: Snapshot;
+	#pending: PermissionRequest[];
+	readonly #listeners = new Set<(e: ChatEvent) => void>();
+	readonly #rpcs = new Map<string, Rpc>();
+	readonly #socket: net.Socket;
+	readonly #log: Logger;
+	readonly #onLost: (reason: string) => void;
+	#closed = false;
+	wasRunning = false;
+
+	constructor(socket: net.Socket, snap: Snapshot, log: Logger, onLost: (reason: string) => void) {
+		this.#socket = socket;
+		this.#snap = snap;
+		this.#state = snap.state;
+		this.#pending = [...snap.pendingPermissions];
+		this.#log = log;
+		this.#onLost = onLost;
+	}
+
+	get state(): ChatState {
+		return this.#state;
+	}
+	get sessionId(): string | undefined {
+		return this.#snap.sessionId;
+	}
+	get model(): string | undefined {
+		return this.#snap.model;
+	}
+	get needsNewSession(): boolean {
+		return this.#snap.needsNewSession;
+	}
+	get mode(): ChatMode {
+		return this.#snap.mode;
+	}
+	get title(): string | undefined {
+		return this.#snap.title;
+	}
+	get route(): RouteInfo | undefined {
+		return this.#snap.route;
+	}
+	get context(): ContextInfo | undefined {
+		return this.#snap.context;
+	}
+	get plan(): readonly PlanItem[] {
+		return this.#snap.plan;
+	}
+	get tasks(): readonly TaskInfo[] {
+		return this.#snap.tasks;
+	}
+	get queued(): readonly string[] {
+		return this.#snap.queued;
+	}
+	get commands(): readonly ProviderCommand[] {
+		return this.#snap.commands;
+	}
+	get pendingPermissions(): readonly PermissionRequest[] {
+		return this.#pending;
+	}
+
+	subscribe(cb: (e: ChatEvent) => void): () => void {
+		this.#listeners.add(cb);
+		return () => {
+			this.#listeners.delete(cb);
+		};
+	}
+
+	send(text: string, opts: {command?: boolean; context?: string; time?: string} = {}): void {
+		if (this.#state === 'closed') throw new Error('The chat is closed');
+		if (this.#state === 'running') throw new Error('A request is already running');
+		this.#write({t: 'send', text, ...(opts.command && {command: true}), ...(opts.context !== undefined && {context: opts.context}), ...(opts.time !== undefined && {time: opts.time})});
+	}
+
+	steer(text: string): void {
+		if (this.#state !== 'running') throw new Error('No request is running');
+		this.#write({t: 'steer', text});
+	}
+
+	async interrupt(): Promise<void> {
+		if (this.#state !== 'running') return;
+		this.#write({t: 'interrupt'});
+	}
+
+	setMode(mode: ChatMode): void {
+		if (this.#state === 'closed') throw new Error('The chat is closed');
+		if (!MODE_CYCLE.includes(mode)) throw new Error('Unknown permission mode');
+		this.#snap = {...this.#snap, mode};
+		this.#write({t: 'mode', mode});
+	}
+
+	answerPermission(id: string, decision: PermissionDecision): boolean {
+		const at = this.#pending.findIndex(r => r.id === id);
+		if (at < 0) return false;
+		const req = this.#pending[at]!;
+		if (decision.kind === 'answers' && req.kind !== 'question') return false;
+		if (decision.kind === 'allow' && req.kind !== 'tool') return false;
+		this.#write({t: 'answer', id, decision});
+		return true;
+	}
+
+	reset(): void {
+		if (this.#state === 'closed') throw new Error('The chat is closed');
+		if (this.#state === 'running') throw new Error('Cannot start a new session while a request is running');
+		this.#write({t: 'reset'});
+	}
+
+	setQueued(lines: readonly string[]): void {
+		this.#snap = {...this.#snap, queued: lines.slice(0, 16)};
+		this.#write({t: 'queue', lines: [...this.#snap.queued]});
+	}
+
+	setTitle(title: string): void {
+		if (this.#state === 'closed' || title === '' || title === this.#snap.title) return;
+		this.#write({t: 'title', title});
+	}
+
+	async backgroundTasks(): Promise<boolean> {
+		if (this.#state !== 'running') return false;
+		return (await this.#rpc('backgroundTasks')) === true;
+	}
+
+	async stopTask(id: string): Promise<void> {
+		await this.#rpc('stopTask', id);
+	}
+
+	async mcpStatus(): Promise<McpServerStatus[] | undefined> {
+		const v = await this.#rpc('mcpStatus');
+		if (!Array.isArray(v)) return undefined;
+		return v.filter(isRec).flatMap(s => (typeof s['name'] === 'string' && typeof s['status'] === 'string' ? [{name: s['name'], status: s['status'], ...(typeof s['error'] === 'string' && {error: s['error']})}] : []));
+	}
+
+	async reconnectMcp(name: string): Promise<void> {
+		await this.#rpc('reconnectMcp', name);
+	}
+
+	async rewindFiles(userMessageId: string): Promise<RewindResult> {
+		const v = await this.#rpc('rewindFiles', userMessageId);
+		if (!isRec(v) || typeof v['canRewind'] !== 'boolean') return {canRewind: false, error: 'unexpected answer from yena'};
+		return {
+			canRewind: v['canRewind'],
+			...(typeof v['error'] === 'string' && {error: v['error']}),
+			...(Array.isArray(v['filesChanged']) && {filesChanged: v['filesChanged'].filter((f): f is string => typeof f === 'string')}),
+		};
+	}
+
+	/** Ends the chat in the service, for every window and the pin. */
+	end(): void {
+		this.#write({t: 'end'});
+		this.close();
+	}
+
+	/** Leaves the chat: it stays open in the service. */
+	close(): void {
+		if (this.#closed) return;
+		this.wasRunning = this.#state === 'running';
+		this.#shutdown();
+	}
+
+	onFrame(frame: HostFrame): void {
+		switch (frame.t) {
+			case 'event':
+				this.#onEvent(frame.event);
+				return;
+			case 'snap': {
+				const before = this.#state;
+				this.#applySnap(frame.snap);
+				if (before !== this.#state) this.#emit({type: 'state', state: this.#state});
+				return;
+			}
+			case 'notice':
+				this.#onLost(frame.text);
+				return;
+			case 'rpc': {
+				const rpc = this.#rpcs.get(frame.id);
+				if (!rpc) return;
+				this.#rpcs.delete(frame.id);
+				clearTimeout(rpc.timer);
+				if (frame.ok) rpc.resolve(frame.value);
+				else rpc.reject(new Error(frame.error ?? 'yena refused'));
+				return;
+			}
+			case 'bye':
+				this.lose(frame.reason === '' ? 'The chat ended.' : `The chat ended: ${frame.reason}.`);
+				return;
+			default:
+				return;
+		}
+	}
+
+	lose(reason: string): void {
+		if (this.#closed) return;
+		this.#onLost(reason);
+		this.#shutdown();
+	}
+
+	#applySnap(s: Snapshot): void {
+		this.#snap = s;
+		this.#state = s.state;
+		this.#pending = [...s.pendingPermissions];
+	}
+
+	#onEvent(e: ChatEvent): void {
+		switch (e.type) {
+			case 'state':
+				if (e.state === 'closed') {
+					this.lose('The chat ended.');
+					return;
+				}
+				this.#state = e.state;
+				break;
+			case 'mode':
+				this.#snap = {...this.#snap, mode: e.mode};
+				break;
+			case 'title':
+				this.#snap = {...this.#snap, title: e.title};
+				break;
+			case 'route':
+				this.#snap = {...this.#snap, route: e.route};
+				break;
+			case 'permission-requested':
+				if (this.#pending.some(r => r.id === e.request.id)) return;
+				this.#pending = [...this.#pending, e.request];
+				this.#emit({...e, pending: this.#pending.length});
+				return;
+			case 'permission-resolved': {
+				const had = this.#pending.length;
+				this.#pending = this.#pending.filter(r => r.id !== e.id);
+				if (had === this.#pending.length) return;
+				this.#emit({...e, pending: this.#pending.length});
+				return;
+			}
+			case 'ui':
+				this.#onUi(e.event);
+				break;
+			default:
+				break;
+		}
+		this.#emit(e);
+	}
+
+	#onUi(ev: Extract<ChatEvent, {type: 'ui'}>['event']): void {
+		switch (ev.kind) {
+			case 'session':
+				this.#snap = {...this.#snap, sessionId: ev.sessionId, ...(ev.model !== undefined && {model: ev.model}), needsNewSession: false};
+				return;
+			case 'context':
+				this.#snap = {...this.#snap, context: {used: ev.used, ...(ev.limit !== undefined && {limit: ev.limit})}};
+				return;
+			case 'plan':
+				this.#snap = {...this.#snap, plan: [...ev.items]};
+				return;
+			case 'task': {
+				const tasks = this.#snap.tasks.filter(t => t.id !== ev.id);
+				const known = this.#snap.tasks.find(t => t.id === ev.id);
+				const merged: TaskInfo = {
+					id: ev.id,
+					status: ev.status,
+					description: ev.description ?? known?.description ?? 'task',
+					background: ev.background ?? known?.background ?? false,
+					startedAt: known?.startedAt ?? Date.now(),
+					...((ev.summary ?? known?.summary) !== undefined && {summary: ev.summary ?? known?.summary}),
+					...((ev.taskType ?? known?.taskType) !== undefined && {taskType: ev.taskType ?? known?.taskType}),
+					...((ev.toolUseId ?? known?.toolUseId) !== undefined && {toolUseId: ev.toolUseId ?? known?.toolUseId}),
+					...((ev.subagentType ?? known?.subagentType) !== undefined && {subagentType: ev.subagentType ?? known?.subagentType}),
+				};
+				this.#snap = {...this.#snap, tasks: [merged, ...tasks].slice(0, 100)};
+				return;
+			}
+			case 'result':
+				if (ev.sessionId) this.#snap = {...this.#snap, sessionId: ev.sessionId};
+				return;
+			default:
+				return;
+		}
+	}
+
+	#rpc(op: RpcOp, arg?: string): Promise<unknown> {
+		if (this.#closed) return Promise.reject(new Error('The chat is closed'));
+		const id = randomUUID();
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.#rpcs.delete(id);
+				reject(new Error('yena did not answer in time'));
+			}, RPC_TIMEOUT_MS);
+			timer.unref();
+			this.#rpcs.set(id, {resolve, reject, timer});
+			this.#write({t: 'rpc', id, op, ...(arg !== undefined && {arg})});
+		});
+	}
+
+	#write(frame: ClientFrame): void {
+		if (this.#socket.destroyed || !this.#socket.writable) return;
+		this.#socket.write(encode(frame));
+	}
+
+	#shutdown(): void {
+		if (this.#closed) return;
+		this.#closed = true;
+		const wasRunning = this.#state === 'running';
+		this.#state = 'closed';
+		for (const rpc of this.#rpcs.values()) {
+			clearTimeout(rpc.timer);
+			rpc.reject(new Error('The chat is closed'));
+		}
+		this.#rpcs.clear();
+		this.#pending = [];
+		this.#socket.destroy();
+		if (wasRunning) this.#emit({type: 'turn-end', outcome: 'interrupted'});
+		this.#emit({type: 'state', state: 'closed'});
+		this.#listeners.clear();
+		this.#log.debug('chat host left');
+	}
+
+	#emit(e: ChatEvent): void {
+		for (const cb of [...this.#listeners]) {
+			try {
+				cb(e);
+			} catch {
+				// a listener's failure is its own
+			}
+		}
+	}
+}
+
+export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number};
+
+/**
+ * Opens (or joins) the chat in yena's service. HostUnavailable means the service did not answer the hello: the
+ * caller opens the chat in this window as before. After the hello every failure is the chat's own and is thrown.
+ */
+export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: HostOpenOptions): Promise<OpenedChat> {
+	const log = opts.log ?? noopLog;
+	return new Promise((resolve, reject) => {
+		const socket = net.createConnection(opts.socketPath);
+		const decode = createLineDecoder();
+		let phase: 'connect' | 'hello' | 'open' | 'done' = 'connect';
+		let chat: RemoteChat | undefined;
+		const fail = (err: Error): void => {
+			if (phase === 'done') return;
+			phase = 'done';
+			clearTimeout(timer);
+			socket.destroy();
+			reject(err);
+		};
+		let timer = setTimeout(() => fail(new HostUnavailable('no hello')), opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS);
+		timer.unref();
+		const lost = (reason: string): void => env.notice(reason);
+		socket.on('connect', () => {
+			phase = 'hello';
+			socket.write(encode({t: 'hello', v: HOST_V}));
+		});
+		socket.on('data', chunk => {
+			let frames: HostFrame[];
+			try {
+				frames = decode(chunk as Buffer).flatMap(raw => {
+					const f = readHostFrame(raw);
+					return f ? [f] : [];
+				});
+			} catch (err) {
+				const why = err instanceof ContractError ? err.message : 'data';
+				log.warn('chat host frame refused', {field: why});
+				if (chat) chat.lose('yena sent invalid data.');
+				else fail(phase === 'hello' ? new HostUnavailable(why) : new Error('yena sent invalid data'));
+				return;
+			}
+			for (const f of frames) {
+				if (chat) {
+					chat.onFrame(f);
+					continue;
+				}
+				if (phase === 'hello') {
+					if (f.t !== 'hello' || f.v !== HOST_V) return fail(new HostUnavailable('version'));
+					phase = 'open';
+					clearTimeout(timer);
+					timer = setTimeout(() => fail(new Error('yena did not open the chat in time')), opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
+					timer.unref();
+					socket.write(encode({t: 'open', provider: providerId, req}));
+					continue;
+				}
+				if (f.t === 'notice') env.notice(f.text);
+				else if (f.t === 'refused') return fail(new Error(f.message));
+				else if (f.t === 'bye') return fail(new Error(f.reason));
+				else if (f.t === 'opened') {
+					phase = 'done';
+					clearTimeout(timer);
+					chat = new RemoteChat(socket, f.snap, log, lost);
+					resolve(openedOf(chat, f.info));
+				}
+			}
+		});
+		socket.on('error', err => {
+			if (chat) chat.lose('Lost the connection to yena.');
+			else fail(phase === 'connect' || phase === 'hello' ? new HostUnavailable((err as NodeJS.ErrnoException).code ?? 'error') : new Error('Lost the connection to yena'));
+		});
+		socket.on('close', () => {
+			if (chat) chat.lose('Lost the connection to yena.');
+			else fail(phase === 'connect' || phase === 'hello' ? new HostUnavailable('closed') : new Error('yena closed the connection'));
+		});
+	});
+}
+
+function openedOf(chat: RemoteChat, info: OpenedInfo): OpenedChat {
+	const plain = (s: string): string => s;
+	const admits = new Set<Origin>(info.admits);
+	return {
+		session: chat,
+		// Redaction happened in the service; the window only makes the text safe for the terminal.
+		scrub: makeScrub(plain),
+		reveal: makeReveal(plain),
+		projectDir: info.projectDir,
+		...(info.model !== undefined && {model: info.model}),
+		...(info.account !== undefined && {account: info.account}),
+		...(info.resume !== undefined && {resume: info.resume}),
+		...(info.reattached && {reattached: info.reattached}),
+		hosted: true,
+		detachedWhileRunning: () => chat.wasRunning,
+		admitSend: origin => {
+			if (!admits.has(origin)) throw new Error('The open chat does not take messages from unattended runs');
+		},
+		close: () => chat.close(),
+		flush: () => Promise.resolve(),
+	};
+}

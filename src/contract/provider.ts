@@ -80,6 +80,8 @@ export type OpenedChat = {
 	account?: string;
 	resume?: string;
 	reattached?: {startedAt: number};
+	// The chat lives in yena's service: closing the view leaves it open there.
+	hosted?: boolean;
 	detachedWhileRunning(): boolean;
 	shell?: {feed: ShellFeed; hasTmp: boolean};
 	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
