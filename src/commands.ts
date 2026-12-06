@@ -532,7 +532,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		const answer = answers.at(-n);
 		if (!answer) throw new Error(n === 1 ? 'There is no answer to copy yet.' : `There are only ${answers.length} answers.`);
 		if (!ctx.copyToClipboard(answer.text)) throw new Error('The answer is too long for the terminal clipboard');
-		ctx.print(`Copied ${n === 1 ? 'the last answer' : `answer ${n} back`} (${answer.text.length} characters)`);
+		ctx.print(`Copied ${n === 1 ? 'the last answer' : `answer ${n} back`} (${answer.text.length} characters) · not in the clipboard? Ctrl+X shows it to select`);
 	};
 
 	const tasksCmd = async (args: string[], ctx: CommandContext): Promise<void> => {
