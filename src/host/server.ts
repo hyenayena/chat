@@ -53,6 +53,8 @@ export type ChatHostDeps = {
 	providers: (id: string) => ChatProvider | undefined;
 	commandBridge?: CommandBridge;
 	log?: Logger;
+	/** The provider in the Chat settings: what an empty provider in `open` means (the yena app does not choose one). */
+	defaultProvider?: () => Promise<string | undefined>;
 };
 
 export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number};
@@ -390,7 +392,9 @@ export class ChatHost {
 		return req.fresh ? s.state === 'running' || s.pendingPermissions.length > 0 : true;
 	}
 
-	async #open(client: Client, providerId: string, req: HostOpenRequest): Promise<void> {
+	async #open(client: Client, requested: string, req: HostOpenRequest): Promise<void> {
+		// Empty: the open chat's provider, else the one in the Chat settings.
+		const providerId = requested !== '' ? requested : (this.#held?.provider.id ?? (await this.#deps.defaultProvider?.()) ?? '');
 		if (client.commands) this.#console = client;
 		if (this.#attachable(req, providerId)) {
 			const h = this.#held!;

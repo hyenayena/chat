@@ -265,3 +265,27 @@ test('a window talks only to a socket in a private folder of its own user', asyn
 		await t.done();
 	}
 });
+
+test('an empty provider (the yena app) means the open chat, else the one in the Chat settings', async () => {
+	const fake = makeProvider();
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'chathost-'));
+	await chmod(dir, 0o700);
+	const socketPath = path.join(dir, 'chat.sock');
+	let asked = 0;
+	const host = new ChatHost({providers: id => (id === fake.provider.id ? fake.provider : undefined), defaultProvider: async () => (asked++, fake.provider.id)});
+	await host.listen(socketPath);
+	try {
+		const a = await openViaHost('', {origin: 'user', fresh: false, attach: true}, {notice: () => {}}, {socketPath});
+		assert.equal(fake.opens.length, 1);
+		assert.equal(asked, 1, 'nothing was open: the settings chose');
+		const b = await openViaHost('', {origin: 'user', fresh: false, attach: true}, {notice: () => {}}, {socketPath});
+		assert.equal(fake.opens.length, 1, 'joined the open chat');
+		assert.equal(asked, 1, 'the open chat chose');
+		assert.ok(b.reattached);
+		a.close();
+		b.close();
+	} finally {
+		await host.close();
+		await rm(dir, {recursive: true, force: true});
+	}
+});

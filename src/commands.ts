@@ -762,7 +762,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix, createChatHostCommand({log})];
+	return [chat, fix, createChatHostCommand({log, defaultProvider: async () => (await defaultProvider()).id})];
 }
 
 const STATE_TONE: Record<NonNullable<RunningInfo['state']>, SpanTone> = {running: 'ok', idle: 'muted', 'waiting-permission': 'warn'};
