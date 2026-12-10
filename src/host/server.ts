@@ -11,6 +11,8 @@ import {noopLog} from '../log.js';
 import {
 	createLineDecoder,
 	encode,
+	HISTORY_MAX,
+	HISTORY_TEXT,
 	HOST_V,
 	ORIGINS,
 	readClientFrame,
@@ -345,7 +347,7 @@ export class ChatHost {
 					return;
 				}
 				case 'rpc':
-					void this.#rpc(s, frame.op, frame.arg).then(
+					void this.#rpc(held, frame.op, frame.arg).then(
 						value => client.send({t: 'rpc', id: frame.id, ok: true, ...(value !== undefined && {value: scrubDeep(value, scrub)})}),
 						err => client.send({t: 'rpc', id: frame.id, ok: false, error: scrub(err instanceof Error ? err.message : 'failed').slice(0, 2000)}),
 					);
@@ -358,7 +360,8 @@ export class ChatHost {
 		}
 	}
 
-	async #rpc(s: ChatSession, op: RpcOp, arg: string | undefined): Promise<unknown> {
+	async #rpc(held: Held, op: RpcOp, arg: string | undefined): Promise<unknown> {
+		const s = held.opened.session;
 		const need = (): string => {
 			if (arg === undefined) throw new Error('missing argument');
 			return arg;
@@ -379,6 +382,14 @@ export class ChatHost {
 			case 'rewindFiles':
 				if (!s.rewindFiles) return {canRewind: false, error: 'not supported'};
 				return s.rewindFiles(need());
+			case 'history': {
+				const id = s.sessionId ?? held.opened.resume;
+				if (id === undefined) return [];
+				const n = arg === undefined ? 40 : Number(arg);
+				if (!Number.isSafeInteger(n) || n < 1 || n > HISTORY_MAX) throw new Error(`history takes 1 to ${HISTORY_MAX} messages`);
+				const messages = await held.provider.history(id, {limit: n});
+				return messages.slice(-n).map(m => ({role: m.role, text: m.text.length > HISTORY_TEXT ? `${m.text.slice(0, HISTORY_TEXT)}…` : m.text}));
+			}
 		}
 	}
 

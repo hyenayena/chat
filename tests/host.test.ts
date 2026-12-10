@@ -289,3 +289,42 @@ test('an empty provider (the yena app) means the open chat, else the one in the 
 		await rm(dir, {recursive: true, force: true});
 	}
 });
+
+test('history: the last messages of the open chat, redacted and cut, for a window without its files (the yena app)', async () => {
+	const {connect} = await import('node:net');
+	const asked: {id: string; limit?: number}[] = [];
+	const t = await start(
+		makeProvider({
+			opened: {scrub: x => x.replaceAll('sk-secret', '[key]')},
+			history: async (id, o) => (asked.push({id, ...(o?.limit !== undefined && {limit: o.limit})}), [{role: 'user', text: 'hi sk-secret'}, {role: 'assistant', text: 'x'.repeat(20_000)}]),
+		}),
+	);
+	try {
+		const sock = connect(t.socketPath);
+		const frames: Record<string, unknown>[] = [];
+		const decode = createLineDecoder();
+		sock.on('data', (d: Buffer) => frames.push(...(decode(d) as Record<string, unknown>[])));
+		const send = (f: object) => sock.write(`${JSON.stringify(f)}\n`);
+		const until = async (pred: () => boolean) => {
+			for (let i = 0; i < 100 && !pred(); i++) await tick(10);
+		};
+		send({t: 'hello', v: 1});
+		send({t: 'open', provider: 'fake', req: {origin: 'user', fresh: false, attach: true}});
+		await until(() => frames.some(f => f.t === 'opened'));
+		send({t: 'rpc', id: 'h1', op: 'history', arg: '2'});
+		send({t: 'rpc', id: 'h2', op: 'history', arg: '500'});
+		await until(() => frames.filter(f => f.t === 'rpc').length === 2);
+		const rpcs = frames.filter(f => f.t === 'rpc') as {id: string; ok: boolean; value?: {role: string; text: string}[]; error?: string}[];
+		const h1 = rpcs.find(r => r.id === 'h1');
+		const h2 = rpcs.find(r => r.id === 'h2');
+		assert.deepEqual(asked, [{id: 'aaaaaaaa-1111', limit: 2}]);
+		assert.equal(h1?.ok, true);
+		assert.equal(h1?.value?.[0]?.text, 'hi [key]');
+		assert.equal(h1?.value?.[1]?.text.length, 16 * 1024 + 1);
+		assert.equal(h2?.ok, false);
+		assert.match(String(h2?.error), /1 to 100/);
+		sock.destroy();
+	} finally {
+		await t.done();
+	}
+});
