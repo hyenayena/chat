@@ -781,6 +781,17 @@ test('a ui\'s run (the yena app): the chat opens in the app\'s view, pickers are
 		assert.deepEqual(held.sent.at(-1), {text: '/compact', command: true});
 		const unattended = makeCtx({signal: true});
 		await assert.rejects(run(env.chat, ['compact'], unattended), /does not take messages from unattended runs/);
+		// A module post reaches it through its admitSend; a module chat there is joined as one and takes no module posts.
+		const admitted: string[] = [];
+		setCurrentChat({providerId: 'other', origin: 'user', session: held, opened: {session: held, admitSend: (o: string) => void admitted.push(o)} as never});
+		assert.equal(await postToChat({owner: 'task', text: 'build done'}), 'sent');
+		assert.deepEqual(admitted, ['module']);
+		assert.deepEqual(held.sent.at(-1), {text: 'build done', command: false});
+		const profile = {id: 'clan', owner: 'clan', appendSystemPrompt: 'M.', mainTools: ['Agent'], agents: {a: {description: 'd', prompt: 'p', label: 'A', tone: 'teal' as const}}};
+		setCurrentChat({providerId: 'other', origin: 'user', session: held, profile});
+		await assert.rejects(postToChat({owner: 'task', text: 'x'}), /takes messages only from the user/);
+		await run(env.chat, ['continue'], ctx);
+		assert.equal((views.at(-1)?.data.req.profile as {id?: string} | undefined)?.id, 'clan');
 	} finally {
 		setCurrentChat(undefined);
 		unregister();

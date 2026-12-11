@@ -522,7 +522,7 @@ export class ChatHost {
 		this.#feed(held);
 		if (req.profile && this.#deps.profiles) this.#bindProfile(held, req.profile, this.#deps.profiles);
 		this.#held = held;
-		setCurrentChat({providerId: provider.id, origin: req.origin, session: opened.session});
+		setCurrentChat({providerId: provider.id, origin: req.origin, session: opened.session, opened, ...(req.profile && {profile: req.profile})});
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh});
 		if (client) this.#join(client, held, false);
 	}

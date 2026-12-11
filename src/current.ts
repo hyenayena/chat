@@ -1,6 +1,8 @@
-import type {ChatSession, Origin} from './contract/provider.js';
+import type {ChatProfile} from './contract/profile.js';
+import type {ChatSession, OpenedChat, Origin} from './contract/provider.js';
 
-export type CurrentChat = {providerId: string; origin: Origin; session: ChatSession};
+// `opened` and `profile`: set by yena's chat host for the chat it holds (its admitSend, a module chat's profile).
+export type CurrentChat = {providerId: string; origin: Origin; session: ChatSession; opened?: OpenedChat; profile?: ChatProfile};
 
 let current: CurrentChat | undefined;
 

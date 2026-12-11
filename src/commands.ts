@@ -298,6 +298,17 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	setModulePoster(async ({owner, text}) => {
 		const held = hub.current;
 		const deliver = held?.deliver;
+		const service = held ? undefined : currentChat();
+		if (service && service.session.state !== 'closed') {
+			// The chat yena's service holds for its windows (the yena app's): the same gate as a window's own chat.
+			if (service.profile) throw new Error(PROFILE_SEND_REFUSED);
+			const admit = service.opened?.admitSend;
+			if (typeof admit !== 'function') throw new Error(sendRefused());
+			admit.call(service.opened, 'module');
+			service.session.send(text);
+			log.info('module message sent to the service chat', {owner, chars: text.length});
+			return 'sent';
+		}
 		if (!held || !deliver) return 'no-chat';
 		try {
 			gateSend(held, 'module');
@@ -374,7 +385,9 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		if (args.length > 0) throw new Error('Usage: chat continue');
 		remember(ctx);
 		const provider = await activeProvider();
-		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: false, attach: true, ...(await prefsFor(provider))}, ctx);
+		// A module chat the service holds is joined as one (its view shows its agents).
+		const profile = openSession() ? undefined : currentChat()?.profile;
+		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: false, attach: true, ...(profile && {profile}), ...(await prefsFor(provider))}, ctx);
 	};
 
 	const startWith = async (text: string, ctx: CommandContext, providerId: string | undefined): Promise<void> => {

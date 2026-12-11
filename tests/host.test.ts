@@ -444,6 +444,7 @@ test('a module chat opens in the service from the yena app: the host binds its s
 		const opened = await openOverStream(sock, 'fake', {origin: 'user', fresh: true, attach: false, profile}, {notice: () => {}}, {onChat: c => (chat = c)});
 		assert.ok(chat);
 		assert.deepEqual(t.fake.opens[0]?.profile, profile, 'the provider opens it with the profile');
+		assert.equal(currentChat()?.profile?.id, 'clan', 'the service\'s commands know it is a module chat');
 		const s = t.fake.sessions[0]!;
 		s.emit({type: 'ui', event: {kind: 'session', sessionId: s.sessionId!}} as never);
 		let bound: Awaited<ReturnType<ProfileStore['lookup']>>;
