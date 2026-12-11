@@ -3,6 +3,8 @@ import type {PlanItem} from '../contract/plan.js';
 import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
 import type {CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResult, CommandRunStatus} from '../../../../src/api.js';
 import type {OpenRequest, Origin, ProviderCommand, TaskInfo} from '../contract/provider.js';
+import type {ShellSnapshot} from '../contract/shell.js';
+import {SHELL_LIMITS, type ShellOutcome, type ShellRun} from '../contract/shell-context.js';
 import {
 	ContractError,
 	readChatEvent,
@@ -51,6 +53,8 @@ export type OpenedInfo = {
 	reattached?: {startedAt: number};
 	// Origins whose messages this chat takes (`admitSend`), checked when it opened.
 	admits: Origin[];
+	// The live parts the host sends with `shell` and `pin` frames (chat 0.7.43).
+	feeds?: {shell?: {hasTmp: boolean}; pin?: true};
 };
 
 export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files';
@@ -79,7 +83,10 @@ export type ClientFrame =
 	// The window's console commands; the chat's console tools run them in this window while it shows the chat.
 	| {t: 'bridge'; list: CommandInfo[]}
 	| {t: 'ran'; id: string; result: CommandRunResult}
-	| {t: 'ask'; id: string; cid: string; req: CommandConfirmRequest};
+	| {t: 'ask'; id: string; cid: string; req: CommandConfirmRequest}
+	// A `!` line of the window's chat, run in the chat's project folder in the service (chat 0.7.43).
+	| {t: 'shell.run'; id: string; command: string}
+	| {t: 'shell.stop'; id: string};
 
 export type HostFrame =
 	| {t: 'hello'; v: number}
@@ -92,7 +99,11 @@ export type HostFrame =
 	| {t: 'bye'; reason: string}
 	| {t: 'run'; id: string; line: string; caller: string; timeoutMs?: number}
 	| {t: 'abort'; id: string}
-	| {t: 'answer'; id: string; cid: string; ok: boolean};
+	| {t: 'answer'; id: string; cid: string; ok: boolean}
+	| {t: 'shell'; snap: ShellSnapshot}
+	| {t: 'pin'; name?: string}
+	| {t: 'shell.out'; id: string; stream: 'stdout' | 'stderr'; text: string}
+	| {t: 'shell.done'; id: string; run: ShellRun};
 
 type Rec = Record<string, unknown>;
 
@@ -154,6 +165,7 @@ function readInfo(v: unknown): OpenedInfo {
 		...(account !== undefined && {account}),
 		...(resume !== undefined && {resume}),
 		...(r !== undefined && {reattached: {startedAt: (r as Rec)['startedAt'] as number}}),
+		...(isRec(v['feeds']) && {feeds: readFeeds(v['feeds'])}),
 		admits: list(v['admits'] ?? [], 'admits', x => {
 			if (!ORIGINS.includes(x as Origin)) throw new ContractError('admits');
 			return x as Origin;
@@ -193,9 +205,80 @@ export function readHostFrame(v: unknown): HostFrame | undefined {
 			return {t: 'abort', id: str(v['id'], 'id', 64)};
 		case 'answer':
 			return {t: 'answer', id: str(v['id'], 'id', 64), cid: str(v['cid'], 'cid', 64), ok: v['ok'] === true};
+		case 'shell':
+			return {t: 'shell', snap: readShellSnapshot(v['snap'])};
+		case 'pin': {
+			const name = optStr(v['name'], 'name', 200);
+			return {t: 'pin', ...(name !== undefined && {name})};
+		}
+		case 'shell.out':
+			if (v['stream'] !== 'stdout' && v['stream'] !== 'stderr') throw new ContractError('stream');
+			return {t: 'shell.out', id: str(v['id'], 'id', 64), stream: v['stream'], text: str(v['text'], 'text', SHELL_LIMITS.streamChars * 4)};
+		case 'shell.done':
+			return {t: 'shell.done', id: str(v['id'], 'id', 64), run: readShellRun(v['run'])};
 		default:
 			return undefined;
 	}
+}
+
+function readFeeds(v: Rec): NonNullable<OpenedInfo['feeds']> {
+	const shell = v['shell'];
+	return {
+		...(isRec(shell) && {shell: {hasTmp: shell['hasTmp'] === true}}),
+		...(v['pin'] === true && {pin: true as const}),
+	};
+}
+
+const SNAP_CALLS = 32;
+const SNAP_LINES = 500;
+const SNAP_LINE = 4000;
+
+/** The live Bash panel's snapshot from the service: bounded in calls, lines and line length. */
+export function readShellSnapshot(v: unknown): ShellSnapshot {
+	if (!isRec(v)) throw new ContractError('snap');
+	return {
+		calls: list(v['calls'], 'calls', c => {
+			if (!isRec(c)) throw new ContractError('call');
+			const num = (x: unknown, field: string): number => {
+				if (typeof x !== 'number' || !Number.isFinite(x) || x < 0) throw new ContractError(field);
+				return x;
+			};
+			if (c['bound'] !== 'file' && c['bound'] !== 'task') throw new ContractError('bound');
+			return {
+				toolUseId: str(c['toolUseId'], 'toolUseId', 200),
+				command: str(c['command'], 'command', 8192),
+				startedAt: num(c['startedAt'], 'startedAt'),
+				lines: list(c['lines'], 'lines', x => str(x, 'line', SNAP_LINE), SNAP_LINES),
+				bytes: num(c['bytes'], 'bytes'),
+				bound: c['bound'],
+			};
+		}, SNAP_CALLS),
+	};
+}
+
+const OUTCOMES: readonly ShellOutcome[] = ['exited', 'stopped', 'timed-out', 'failed'];
+
+export function readShellRun(v: unknown): ShellRun {
+	if (!isRec(v)) throw new ContractError('run');
+	if (!OUTCOMES.includes(v['outcome'] as ShellOutcome)) throw new ContractError('outcome');
+	const exitCode = v['exitCode'];
+	if (exitCode !== undefined && !Number.isSafeInteger(exitCode)) throw new ContractError('exitCode');
+	const ms = v['ms'];
+	if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) throw new ContractError('ms');
+	const signal = optStr(v['signal'], 'signal', 32);
+	const error = optStr(v['error'], 'error', 2000);
+	const cap = SHELL_LIMITS.contextChars * 2;
+	return {
+		command: str(v['command'], 'command', SHELL_LIMITS.commandChars),
+		stdout: str(v['stdout'], 'stdout', cap),
+		stderr: str(v['stderr'], 'stderr', cap),
+		outcome: v['outcome'] as ShellOutcome,
+		...(exitCode !== undefined && {exitCode: exitCode as number}),
+		...(signal !== undefined && {signal}),
+		...(error !== undefined && {error}),
+		truncated: v['truncated'] === true,
+		ms,
+	};
 }
 
 const POLICIES = ['safe', 'confirm', 'deny'] as const;
@@ -321,6 +404,13 @@ export function readClientFrame(v: unknown): ClientFrame | undefined {
 			return {t: 'ran', id: str(v['id'], 'id', 64), result: readRunResult(v['result'])};
 		case 'ask':
 			return {t: 'ask', id: str(v['id'], 'id', 64), cid: str(v['cid'], 'cid', 64), req: readConfirm(v['req'])};
+		case 'shell.run': {
+			const command = str(v['command'], 'command', SHELL_LIMITS.commandChars);
+			if (command.trim() === '') throw new ContractError('command');
+			return {t: 'shell.run', id: str(v['id'], 'id', 64), command};
+		}
+		case 'shell.stop':
+			return {t: 'shell.stop', id: str(v['id'], 'id', 64)};
 		default:
 			return undefined;
 	}

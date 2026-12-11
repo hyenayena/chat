@@ -8,6 +8,8 @@ import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionReque
 import type {PlanItem} from '../contract/plan.js';
 import type {ChatSession, McpServerStatus, OpenedChat, OpenEnv, Origin, ProviderCommand, RewindResult, TaskInfo} from '../contract/provider.js';
 import {makeReveal} from '../contract/reveal.js';
+import type {ShellFeed, ShellSnapshot} from '../contract/shell.js';
+import type {ShellRun, ShellRunner} from '../contract/shell-context.js';
 import {makeScrub} from '../contract/scrub.js';
 import {ContractError} from '../contract/validate.js';
 import {noopLog} from '../log.js';
@@ -51,6 +53,11 @@ export class RemoteChat implements ChatSession {
 	readonly #bridge: CommandBridge | undefined;
 	readonly #runs = new Map<string, AbortController>();
 	readonly #asks = new Map<string, (ok: boolean) => void>();
+	#shellSnap: ShellSnapshot = {calls: []};
+	readonly #shellSubs = new Set<() => void>();
+	#pin: string | undefined;
+	readonly #pinSubs = new Set<() => void>();
+	readonly #shells = new Map<string, {resolve: (r: ShellRun) => void; onOutput?: (stream: 'stdout' | 'stderr', text: string) => void; off: () => void}>();
 
 	constructor(socket: HostStream, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge) {
 		this.#socket = socket;
@@ -264,10 +271,68 @@ export class RemoteChat implements ChatSession {
 			case 'answer':
 				this.#asks.get(`${frame.id}/${frame.cid}`)?.(frame.ok);
 				return;
+			case 'shell':
+				this.#shellSnap = frame.snap;
+				this.#ping(this.#shellSubs);
+				return;
+			case 'pin':
+				this.#pin = frame.name;
+				this.#ping(this.#pinSubs);
+				return;
+			case 'shell.out':
+				this.#shells.get(frame.id)?.onOutput?.(frame.stream, frame.text);
+				return;
+			case 'shell.done': {
+				const run = this.#shells.get(frame.id);
+				if (!run) return;
+				this.#shells.delete(frame.id);
+				run.off();
+				run.resolve(frame.run);
+				return;
+			}
 			default:
 				return;
 		}
 	}
+
+	#ping(subs: Set<() => void>): void {
+		for (const cb of [...subs]) {
+			try {
+				cb();
+			} catch {}
+		}
+	}
+
+	/** The live Bash panel of the chat, as the service reads it (its `shell` frames). */
+	readonly shellFeed: ShellFeed = {
+		get: () => this.#shellSnap,
+		subscribe: cb => {
+			this.#shellSubs.add(cb);
+			return () => void this.#shellSubs.delete(cb);
+		},
+	};
+
+	/** The account pinned for the chat, as the service reads it (its `pin` frames). */
+	readonly pinFeed = {
+		current: (): string | undefined => this.#pin,
+		subscribe: (cb: () => void): (() => void) => {
+			this.#pinSubs.add(cb);
+			return () => void this.#pinSubs.delete(cb);
+		},
+	};
+
+	/** Runs a `!` line in the chat's project folder in the service; its output streams back. */
+	readonly runShell: ShellRunner = req =>
+		new Promise<ShellRun>(resolve => {
+			const ended = (error: string): ShellRun => ({command: req.command, stdout: '', stderr: '', outcome: 'failed', error, truncated: false, ms: 0});
+			if (this.#closed) return resolve(ended('The chat is closed'));
+			const id = randomUUID().slice(0, 12);
+			const stop = (): void => this.#write({t: 'shell.stop', id});
+			if (req.signal.aborted) return resolve({...ended('Stopped'), outcome: 'stopped'});
+			req.signal.addEventListener('abort', stop, {once: true});
+			this.#shells.set(id, {resolve, ...(req.onOutput && {onOutput: req.onOutput}), off: () => req.signal.removeEventListener('abort', stop)});
+			this.#write({t: 'shell.run', id, command: req.command});
+		});
 
 	#runConsole(id: string, line: string, caller: string, timeoutMs: number | undefined): void {
 		const reply = (result: CommandRunResult): void => this.#write({t: 'ran', id, result});
@@ -430,6 +495,11 @@ export class RemoteChat implements ChatSession {
 		for (const ac of this.#runs.values()) ac.abort();
 		this.#runs.clear();
 		for (const done of [...this.#asks.values()]) done(false);
+		for (const [, run] of this.#shells) {
+			run.off();
+			run.resolve({command: '', stdout: '', stderr: '', outcome: 'failed', error: 'The chat is closed', truncated: false, ms: 0});
+		}
+		this.#shells.clear();
 		this.#pending = [];
 		this.#socket.destroy();
 		if (wasRunning) this.#emit({type: 'turn-end', outcome: 'interrupted'});
@@ -572,6 +642,8 @@ function openedOf(chat: RemoteChat, info: OpenedInfo): OpenedChat {
 		scrub: makeScrub(plain),
 		reveal: makeReveal(plain),
 		projectDir: info.projectDir,
+		...(info.feeds?.shell && {shell: {feed: chat.shellFeed, hasTmp: info.feeds.shell.hasTmp}}),
+		...(info.feeds?.pin && {pin: chat.pinFeed}),
 		...(info.model !== undefined && {model: info.model}),
 		...(info.account !== undefined && {account: info.account}),
 		...(info.resume !== undefined && {resume: info.resume}),

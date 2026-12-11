@@ -4,12 +4,14 @@ import net from 'node:net';
 import path from 'node:path';
 import type {CommandBridge, CommandInfo, CommandRunRequest, CommandRunResult, Logger} from '../../../../src/api.js';
 import type {ChatEvent} from '../contract/events.js';
-import type {ChatProvider, ChatSession, OpenedChat, OpenEnv, Origin} from '../contract/provider.js';
+import type {ChatProvider, ChatSession, HostFeeds, OpenedChat, OpenEnv, Origin} from '../contract/provider.js';
 import {ContractError} from '../contract/validate.js';
 import {setCurrentChat} from '../current.js';
 import {noopLog} from '../log.js';
 import {readGitBranch} from '../git-head.js';
 import {listProjectFiles} from '../files.js';
+import {createShellRunner} from '../shell-run.js';
+import type {ShellRun} from '../contract/shell-context.js';
 import {
 	createLineDecoder,
 	encode,
@@ -35,6 +37,8 @@ type Client = {
 	id: string;
 	socket: net.Socket;
 	held: Held | undefined;
+	// Its `!` lines running in the service, by id.
+	shells: Map<string, AbortController>;
 	// The window's console commands, when it offered them.
 	commands: CommandInfo[] | undefined;
 	send(frame: HostFrame): void;
@@ -51,7 +55,13 @@ type Held = {
 	startedAt: number;
 	clients: Set<Client>;
 	unsubscribe: () => void;
+	// The provider's live parts (`hostFeeds`) and what to undo when the chat closes.
+	feeds?: HostFeeds;
+	unfeed?: () => void;
 };
+
+const SHELL_SNAP_MS = 100;
+const SHELLS_PER_CLIENT = 2;
 
 export type ChatHostDeps = {
 	providers: (id: string) => ChatProvider | undefined;
@@ -91,6 +101,8 @@ const admitted = (opened: OpenedChat): Origin[] =>
 			return false;
 		}
 	});
+
+const pinFrame = (name: string | undefined, scrub: (t: string) => string): HostFrame => ({t: 'pin', ...(name !== undefined && {name: scrub(name).slice(0, 200)})});
 
 // A frame is at most 4 MiB: the transcript and the file list stay well under it.
 const DETAIL_BYTES = 2 * 1024 * 1024;
@@ -233,6 +245,7 @@ export class ChatHost {
 			id: randomUUID().slice(0, 8),
 			socket,
 			held: undefined,
+			shells: new Map(),
 			commands: undefined,
 			send: frame => {
 				if (socket.destroyed) return;
@@ -281,6 +294,8 @@ export class ChatHost {
 		socket.on('error', () => undefined);
 		socket.on('close', () => {
 			this.#endRuns(client);
+			for (const ac of client.shells.values()) ac.abort();
+			client.shells.clear();
 			if (this.#console === client) this.#console = undefined;
 			this.#clients.delete(client);
 			client.held?.clients.delete(client);
@@ -308,6 +323,10 @@ export class ChatHost {
 				ok => client.send({t: 'answer', id: frame.id, cid, ok: ok === true}),
 				() => client.send({t: 'answer', id: frame.id, cid, ok: false}),
 			);
+			return;
+		}
+		if (frame.t === 'shell.stop') {
+			client.shells.get(frame.id)?.abort();
 			return;
 		}
 		if (frame.t === 'open') {
@@ -352,6 +371,9 @@ export class ChatHost {
 					return;
 				case 'title':
 					s.setTitle?.(frame.title);
+					return;
+				case 'shell.run':
+					this.#shell(client, held, frame.id, frame.command);
 					return;
 				case 'end':
 					void this.#serial(() => this.#drop('ended', true));
@@ -474,6 +496,7 @@ export class ChatHost {
 		if (!opened) throw new Error('Another session is running; close it first');
 		const held: Held = {provider, opened, origin: req.origin, startedAt: Date.now(), clients: new Set(), unsubscribe: () => undefined};
 		held.unsubscribe = opened.session.subscribe(e => this.#onEvent(held, e));
+		this.#feed(held);
 		this.#held = held;
 		setCurrentChat({providerId: provider.id, origin: req.origin, session: opened.session});
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh});
@@ -493,8 +516,75 @@ export class ChatHost {
 			...(o.resume !== undefined && {resume: o.resume}),
 			...(reattached && {reattached: {startedAt: held.startedAt}}),
 			admits: admitted(o),
+			...(held.feeds && (held.feeds.shell || held.feeds.pin) && {feeds: {...(held.feeds.shell && {shell: {hasTmp: held.feeds.shell.hasTmp}}), ...(held.feeds.pin && {pin: true as const})}}),
 		};
 		client.send({t: 'opened', info: scrubDeep(info, o.scrub), snap: snapshotOf(o.session, o.scrub)});
+		const f = held.feeds;
+		if (f?.shell) client.send({t: 'shell', snap: scrubDeep(f.shell.feed.get(), o.scrub)});
+		if (f?.pin) client.send(pinFrame(f.pin.current(), o.scrub));
+	}
+
+	/** The provider's live parts of this chat, read here and sent to its windows (a snapshot at most every 100 ms). */
+	#feed(held: Held): void {
+		let feeds: HostFeeds | undefined;
+		try {
+			feeds = held.provider.hostFeeds?.(held.opened.session);
+		} catch (err) {
+			this.#log.warn('chat host feeds failed', {err: err instanceof Error ? err.name : 'error'});
+		}
+		if (!feeds) return;
+		held.feeds = feeds;
+		const scrub = held.opened.scrub;
+		const offs: (() => void)[] = [];
+		let timer: NodeJS.Timeout | undefined;
+		if (feeds.shell) {
+			const feed = feeds.shell.feed;
+			offs.push(
+				feed.subscribe(() => {
+					timer ??= setTimeout(() => {
+						timer = undefined;
+						const snap = scrubDeep(feed.get(), scrub);
+						for (const c of held.clients) c.send({t: 'shell', snap});
+					}, SHELL_SNAP_MS);
+				}),
+			);
+		}
+		if (feeds.pin) {
+			const pin = feeds.pin;
+			offs.push(pin.subscribe(() => {
+				for (const c of held.clients) c.send(pinFrame(pin.current(), scrub));
+			}));
+		}
+		held.unfeed = () => {
+			if (timer) clearTimeout(timer);
+			for (const off of offs) off();
+			try {
+				feeds.dispose();
+			} catch {}
+		};
+	}
+
+	/** A `!` line of a window's chat, run in its project folder here; output streams back, redacted like the chat. */
+	#shell(client: Client, held: Held, id: string, command: string): void {
+		const scrub = held.opened.scrub;
+		const done = (run: ShellRun): void => client.send({t: 'shell.done', id, run: scrubDeep(run, scrub)});
+		const failed = (error: string): void => done({command, stdout: '', stderr: '', outcome: 'failed', error, truncated: false, ms: 0});
+		if (client.shells.has(id)) return;
+		if (client.shells.size >= SHELLS_PER_CLIENT) return failed('Too many shell lines are running');
+		const ac = new AbortController();
+		client.shells.set(id, ac);
+		const run = createShellRunner({cwd: held.opened.projectDir, log: this.#log});
+		this.#log.info('chat shell line', {client: client.id});
+		void run({command, signal: ac.signal, onOutput: (stream, text) => client.send({t: 'shell.out', id, stream, text: scrub(text)})}).then(
+			r => {
+				client.shells.delete(id);
+				done(r);
+			},
+			err => {
+				client.shells.delete(id);
+				failed(err instanceof Error ? err.message : 'failed');
+			},
+		);
 	}
 
 	#onEvent(held: Held, e: ChatEvent): void {
@@ -509,6 +599,7 @@ export class ChatHost {
 		this.#held = undefined;
 		setCurrentChat(undefined);
 		held.unsubscribe();
+		held.unfeed?.();
 		for (const c of held.clients) {
 			c.send({t: 'bye', reason});
 			c.held = undefined;

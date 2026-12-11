@@ -92,6 +92,7 @@ export type FakeOptions = {
 	stop?: (id?: string) => Promise<StopResult | undefined>;
 	history?: ChatProvider['history'];
 	detail?: ChatProvider['detail'];
+	hostFeeds?: ChatProvider['hostFeeds'];
 	legacy?: Awaited<ReturnType<NonNullable<ChatProvider['legacyPrefs']>>>;
 	legacyThrows?: boolean;
 	clearLegacy?: () => Promise<void>;
@@ -156,6 +157,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 		history: o.history ?? (async () => []),
 		prompts: async () => o.prompts ?? [],
 		detail: o.detail ?? (async () => []),
+		...(o.hostFeeds && {hostFeeds: o.hostFeeds}),
 		title: async id => o.titles?.[id],
 		rename: async () => {},
 		projectDir: () => o.projectDir ?? '/tmp/fake-project',

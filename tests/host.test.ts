@@ -7,7 +7,7 @@ import {HostUnavailable, openOverStream, openViaHost, type RemoteChat} from '../
 import {ChatHost} from '../src/host/server.js';
 import {createLineDecoder, readClientFrame, readHostFrame, scrubDeep} from '../src/host/wire.js';
 import {currentChat} from '../src/current.js';
-import type {ChatEvent, OpenedChat, PermissionRequest} from '../src/public.js';
+import type {ChatEvent, OpenedChat, PermissionRequest, ShellSnapshot} from '../src/public.js';
 import {makeProvider, type Fake} from './helpers/fake-provider.js';
 
 const tick = (ms = 30) => new Promise<void>(r => setTimeout(r, ms));
@@ -360,3 +360,71 @@ test('over a stream already open (the yena app\'s tunnel) the chat opens at once
 		await rm(project, {recursive: true, force: true});
 	}
 });
+
+test('the yena app\'s window: the live Bash panel and the pin come from the service, `!` lines run in the project folder there', async () => {
+	const {connect} = await import('node:net');
+	const project = await mkdtemp(path.join(os.tmpdir(), 'chatproj-'));
+	const subs = new Set<() => void>();
+	let snap: ShellSnapshot = {calls: []};
+	let pinName: string | undefined = 'work';
+	const pinSubs = new Set<() => void>();
+	let disposed = 0;
+	const t = await start(
+		makeProvider({
+			projectDir: project,
+			opened: {scrub: x => x.replaceAll('sk-secret', '[key]')},
+			hostFeeds: () => ({
+				shell: {feed: {get: () => snap, subscribe: cb => (subs.add(cb), () => void subs.delete(cb))}, hasTmp: true},
+				pin: {current: () => pinName, subscribe: cb => (pinSubs.add(cb), () => void pinSubs.delete(cb))},
+				dispose: () => void disposed++,
+			}),
+		}),
+	);
+	try {
+		const sock = connect(t.socketPath);
+		await new Promise<void>(r => sock.once('connect', () => r()));
+		let chat: RemoteChat | undefined;
+		const opened = await openOverStream(sock, 'fake', {origin: 'user', fresh: true, attach: true}, {notice: () => {}}, {onChat: c => (chat = c)});
+		assert.ok(chat && opened.shell && opened.pin);
+		assert.equal(opened.shell.hasTmp, true);
+		await waitFor(() => opened.pin!.current() === 'work');
+
+		let shown = 0;
+		opened.shell.feed.subscribe(() => shown++);
+		snap = {calls: [{toolUseId: 't1', command: 'echo sk-secret', startedAt: 1, lines: ['a', 'sk-secret'], bytes: 10, bound: 'file'}]};
+		for (const cb of subs) cb();
+		for (const cb of subs) cb();
+		await waitFor(() => opened.shell!.feed.get().calls.length === 1);
+		assert.deepEqual(opened.shell.feed.get().calls[0]!.lines, ['a', '[key]']);
+		assert.equal(shown, 1);
+		pinName = undefined;
+		for (const cb of pinSubs) cb();
+		await waitFor(() => opened.pin!.current() === undefined);
+
+		const out: string[] = [];
+		const run = await chat.runShell({command: 'pwd; echo sk-secret; exit 3', signal: new AbortController().signal, onOutput: (_s, text) => out.push(text)});
+		assert.equal(run.outcome, 'exited');
+		assert.equal(run.exitCode, 3);
+		assert.match(run.stdout, new RegExp(path.basename(project)));
+		assert.ok(!run.stdout.includes('sk-secret') && !out.join('').includes('sk-secret'));
+		const ac = new AbortController();
+		const slow = chat.runShell({command: 'sleep 30', signal: ac.signal});
+		setTimeout(() => ac.abort(), 100);
+		assert.equal((await slow).outcome, 'stopped');
+
+		opened.close();
+		assert.equal(disposed, 0, 'the chat stays open in the service when a window leaves');
+	} finally {
+		await t.done();
+		await rm(project, {recursive: true, force: true});
+	}
+	assert.equal(disposed, 1, 'its live parts end with the chat');
+});
+
+async function waitFor(ok: () => boolean, ms = 3000): Promise<void> {
+	const end = Date.now() + ms;
+	while (!ok()) {
+		if (Date.now() > end) throw new Error('timed out waiting');
+		await new Promise(r => setTimeout(r, 10));
+	}
+}

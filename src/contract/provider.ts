@@ -52,6 +52,16 @@ export interface ChatSession extends ChatController {
 }
 
 /** What a window adds to a chat that lives in yena's service: the parts that are read where the user looks. */
+/**
+ * In yena's service: the live parts of the chat open there, read where it runs (the live Bash panel, the account pin);
+ * the chat host sends them to every window that shows it (the yena app). `dispose` when the chat closes.
+ */
+export type HostFeeds = {
+	shell?: {feed: ShellFeed; hasTmp: boolean};
+	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
+	dispose(): void;
+};
+
 export type HostedExtras = {
 	shell?: {feed: ShellFeed; hasTmp: boolean};
 	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
@@ -151,6 +161,8 @@ export interface ChatProvider {
 	hostCall?(op: string, arg: unknown): Promise<unknown>;
 	// In a window: the parts of a hosted chat read where the user looks (live shell, account pin); `dispose` on close.
 	hostedExtras?(session: ChatSession): HostedExtras | undefined;
+	// In yena's service: the live parts of its open chat the chat host sends to the windows.
+	hostFeeds?(session: ChatSession): HostFeeds | undefined;
 	legacyPrefs?(): Promise<LegacyChatPrefs>;
 	clearLegacyPrefs?(): Promise<void>;
 }
