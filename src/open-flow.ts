@@ -3,6 +3,7 @@ import type {BuildInfo, CommandContext, Logger, MountControl, PrintOptions, UiEl
 import {NO_ANSWER_TEXT, nounOf} from './contract/profile.js';
 import type {ChatProvider, OpenedChat, OpenEnv, OpenRequest} from './contract/provider.js';
 import type {ShellFeed} from './contract/shell.js';
+import type {ShellRunner} from './contract/shell-context.js';
 import {clockTime} from './clock-time.js';
 import {colorDepth, reducedMotion, type ColorDepth} from './kit.js';
 import {readGitBranch} from './git-head.js';
@@ -43,6 +44,11 @@ export type FlowDeps = {
 	profiles?: ProfileStore;
 	bannerAnimation?: () => boolean;
 	isTTY?: () => boolean;
+	/**
+	 * The project lives elsewhere (the yena app on another machine): its branch and files are read there, and `!` shell
+	 * lines run there or not at all (no runShell: the view says they are not available).
+	 */
+	remote?: {readBranch: (dir: string) => Promise<string | undefined>; listFiles: (dir: string) => Promise<string[]>; runShell?: ShellRunner};
 };
 
 const defaultIsTTY = (): boolean => process.stdout.isTTY === true;
@@ -96,6 +102,8 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const projectDir0 = provider.projectDir();
 	const preScrub = makeScrub(t => provider.redact(t));
 	const freshGuess = req.fresh && !req.resume;
+	const branchOf = deps.remote?.readBranch ?? readGitBranch;
+	const listFiles = deps.remote?.listFiles ?? listProjectFiles;
 
 	const readReplay = async (id: string) => {
 		const wide = profileStore ? await provider.history(id, {limit: Number.MAX_SAFE_INTEGER}).catch(() => []) : undefined;
@@ -134,7 +142,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const files = (): readonly string[] => {
 		if (!filesRequested) {
 			filesRequested = true;
-			void listProjectFiles(projectDir).then(
+			void listFiles(projectDir).then(
 				list => {
 					projectFiles = list;
 				},
@@ -230,7 +238,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					...(live && {intro: live}),
 					...(control.host && {host: control.host}),
 					scrub: preScrub,
-					readBranch: () => readGitBranch(projectDir0),
+					readBranch: () => branchOf(projectDir0),
 					projectDir: projectDir0,
 					...(req.profile && {profile: req.profile}),
 					...(hint !== undefined && {initialModel: hint}),
@@ -292,7 +300,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 				})
 			: undefined;
 
-		const runShell = createShellRunner({cwd: projectDir, log});
+		const runShell: ShellRunner | undefined = deps.remote ? deps.remote.runShell : createShellRunner({cwd: projectDir, log});
 		const lifetime = new AbortController();
 		unregister = (deps.registerAbort ?? registerExitAbort)(lifetime);
 		lifetime.signal.addEventListener('abort', () => session.close());
@@ -339,7 +347,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					...(chatHost && {host: chatHost}),
 					scrub,
 					reveal,
-					readBranch: () => readGitBranch(projectDir),
+					readBranch: () => branchOf(projectDir),
 					projectDir,
 					...(opened.pin && {pin: opened.pin}),
 					...(req.profile && {profile: req.profile}),
@@ -354,7 +362,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					...(resume && !req.fork && {initialSessionId: resume}),
 					...(send && {initialSend: send}),
 					...(deps.onInbox && {onInbox: deps.onInbox}),
-					runShell: req => runShell({...req, signal: AbortSignal.any([req.signal, lifetime.signal])}),
+					...(runShell && {runShell: (req: Parameters<ShellRunner>[0]) => runShell({...req, signal: AbortSignal.any([req.signal, lifetime.signal])})}),
 					files,
 					loadTranscript: async () => {
 						const id = session.sessionId;

@@ -11,7 +11,7 @@ import {makeReveal} from '../contract/reveal.js';
 import {makeScrub} from '../contract/scrub.js';
 import {ContractError} from '../contract/validate.js';
 import {noopLog} from '../log.js';
-import {createLineDecoder, encode, HOST_V, readHostFrame, type ClientFrame, type HostFrame, type HostOpenRequest, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
+import {createLineDecoder, encode, HISTORY_MAX, HOST_V, readHostFrame, type ClientFrame, type HostFrame, type HostOpenRequest, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
 
 const RPC_TIMEOUT_MS = 15_000;
 const OPEN_TIMEOUT_MS = 10 * 60_000;
@@ -24,6 +24,15 @@ export class HostUnavailable extends Error {
 
 type Rpc = {resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout};
 
+/** What a window talks to the chat host over: the host's unix socket, or the yena app's link tunnel to it. */
+export type HostStream = {
+	write(data: string): unknown;
+	destroy(): unknown;
+	readonly destroyed: boolean;
+	readonly writable: boolean;
+	on(event: 'data' | 'error' | 'close' | 'connect', listener: (arg?: never) => void): unknown;
+};
+
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The window's side of the chat in yena's service: the same ChatSession the view drives, over the host socket. */
@@ -34,7 +43,7 @@ export class RemoteChat implements ChatSession {
 	#pending: PermissionRequest[];
 	readonly #listeners = new Set<(e: ChatEvent) => void>();
 	readonly #rpcs = new Map<string, Rpc>();
-	readonly #socket: net.Socket;
+	readonly #socket: HostStream;
 	readonly #log: Logger;
 	readonly #onLost: (reason: string) => void;
 	#closed = false;
@@ -43,7 +52,7 @@ export class RemoteChat implements ChatSession {
 	readonly #runs = new Map<string, AbortController>();
 	readonly #asks = new Map<string, (ok: boolean) => void>();
 
-	constructor(socket: net.Socket, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge) {
+	constructor(socket: HostStream, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge) {
 		this.#socket = socket;
 		this.#bridge = bridge;
 		this.#snap = snap;
@@ -176,6 +185,30 @@ export class RemoteChat implements ChatSession {
 			...(typeof v['error'] === 'string' && {error: v['error']}),
 			...(Array.isArray(v['filesChanged']) && {filesChanged: v['filesChanged'].filter((f): f is string => typeof f === 'string')}),
 		};
+	}
+
+	/** The open chat's last messages (at most HISTORY_MAX), read in the service. */
+	async history(limit: number): Promise<{role: 'user' | 'assistant'; text: string}[]> {
+		const v = await this.#rpc('history', String(Math.max(1, Math.min(HISTORY_MAX, Math.floor(limit)))));
+		if (!Array.isArray(v)) return [];
+		return v.flatMap(m => (isRec(m) && (m['role'] === 'user' || m['role'] === 'assistant') && typeof m['text'] === 'string' ? [{role: m['role'], text: m['text']}] : []));
+	}
+
+	/** The open chat's transcript in full (the view's Ctrl+O), read in the service. */
+	detail(): Promise<unknown> {
+		return this.#rpc('detail');
+	}
+
+	/** The git branch of the chat's project folder, read in the service. */
+	async branch(): Promise<string | undefined> {
+		const v = await this.#rpc('branch');
+		return typeof v === 'string' ? v : undefined;
+	}
+
+	/** The files of the chat's project folder (for @ mentions), listed in the service. */
+	async files(): Promise<string[]> {
+		const v = await this.#rpc('files');
+		return Array.isArray(v) ? v.filter((f): f is string => typeof f === 'string') : [];
 	}
 
 	providerCall(op: string, arg?: unknown): Promise<unknown> {
@@ -442,11 +475,22 @@ const CALLER = /^[a-z][a-z0-9-]{0,39}$/;
  * caller opens the chat in this window as before. After the hello every failure is the chat's own and is thrown.
  */
 export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: HostOpenOptions): Promise<OpenedChat> {
-	const log = opts.log ?? noopLog;
 	const untrusted = trustedSocket(opts.socketPath, opts.uid);
 	if (untrusted) return Promise.reject(new HostUnavailable(untrusted));
+	return openOverStream(net.createConnection(opts.socketPath), providerId, req, env, {...opts, connecting: true});
+}
+
+export type StreamOpenOptions = Omit<HostOpenOptions, 'socketPath' | 'uid'> & {
+	/** The stream is still connecting: the hello goes out on its `connect` (a socket); otherwise at once (a tunnel). */
+	connecting?: boolean;
+	/** Called with the chat once it is open (e.g. to read its project's branch and files through it). */
+	onChat?: (chat: RemoteChat) => void;
+};
+
+/** Opens (or joins) the chat in yena's service over a stream to its chat host: the hello, the open, then the chat. */
+export function openOverStream(socket: HostStream, providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: StreamOpenOptions = {}): Promise<OpenedChat> {
+	const log = opts.log ?? noopLog;
 	return new Promise((resolve, reject) => {
-		const socket = net.createConnection(opts.socketPath);
 		const decode = createLineDecoder();
 		let phase: 'connect' | 'hello' | 'open' | 'done' = 'connect';
 		let chat: RemoteChat | undefined;
@@ -460,11 +504,13 @@ export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<
 		let timer = setTimeout(() => fail(new HostUnavailable('no hello')), opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS);
 		timer.unref();
 		const lost = (reason: string): void => env.notice(reason);
-		socket.on('connect', () => {
+		const hello = (): void => {
 			phase = 'hello';
 			socket.write(encode({t: 'hello', v: HOST_V}));
-		});
-		socket.on('data', chunk => {
+		};
+		if (opts.connecting) socket.on('connect', hello);
+		else queueMicrotask(hello);
+		socket.on('data', (chunk?: Buffer) => {
 			let frames: HostFrame[];
 			try {
 				frames = decode(chunk as Buffer).flatMap(raw => {
@@ -501,13 +547,14 @@ export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<
 					phase = 'done';
 					clearTimeout(timer);
 					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge);
+					opts.onChat?.(chat);
 					resolve(openedOf(chat, f.info));
 				}
 			}
 		});
-		socket.on('error', err => {
+		socket.on('error', (err?: Error) => {
 			if (chat) chat.lose('Lost the connection to yena.');
-			else fail(phase === 'connect' || phase === 'hello' ? new HostUnavailable((err as NodeJS.ErrnoException).code ?? 'error') : new Error('Lost the connection to yena'));
+			else fail(phase === 'connect' || phase === 'hello' ? new HostUnavailable((err as NodeJS.ErrnoException | undefined)?.code ?? 'error') : new Error('Lost the connection to yena'));
 		});
 		socket.on('close', () => {
 			if (chat) chat.lose('Lost the connection to yena.');

@@ -3,7 +3,7 @@ import {mkdtemp, rm, writeFile, chmod} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {HostUnavailable, openViaHost} from '../src/host/client.js';
+import {HostUnavailable, openOverStream, openViaHost, type RemoteChat} from '../src/host/client.js';
 import {ChatHost} from '../src/host/server.js';
 import {createLineDecoder, readClientFrame, readHostFrame, scrubDeep} from '../src/host/wire.js';
 import {currentChat} from '../src/current.js';
@@ -326,5 +326,37 @@ test('history: the last messages of the open chat, redacted and cut, for a windo
 		sock.destroy();
 	} finally {
 		await t.done();
+	}
+});
+
+test('over a stream already open (the yena app\'s tunnel) the chat opens at once; its transcript, branch and files come from the service', async () => {
+	const {connect} = await import('node:net');
+	const project = await mkdtemp(path.join(os.tmpdir(), 'chatproj-'));
+	await writeFile(path.join(project, 'a.ts'), 'x');
+	await import('node:fs/promises').then(fs => fs.mkdir(path.join(project, '.git'))).then(() => writeFile(path.join(project, '.git', 'HEAD'), 'ref: refs/heads/feature/x\n'));
+	const t = await start(
+		makeProvider({
+			projectDir: project,
+			opened: {scrub: x => x.replaceAll('sk-secret', '[key]')},
+			detail: async () => ['said sk-secret', {kind: 'text', text: 'y'.repeat(300_000)}, ...Array.from({length: 10}, () => 'z'.repeat(300_000))],
+		}),
+	);
+	try {
+		const sock = connect(t.socketPath);
+		await new Promise<void>(r => sock.once('connect', () => r()));
+		let chat: RemoteChat | undefined;
+		const opened = await openOverStream(sock, 'fake', {origin: 'user', fresh: true, attach: true}, {notice: () => {}}, {onChat: c => (chat = c)});
+		assert.ok(chat);
+		assert.equal(opened.session, chat);
+		assert.equal(await chat.branch(), 'feature/x');
+		assert.deepEqual(await chat.files(), ['a.ts']);
+		const detail = (await chat.detail()) as unknown[];
+		assert.ok(JSON.stringify(detail).length < 2.2 * 1024 * 1024);
+		assert.match(String(detail[0]), /earlier part of this chat is too long/);
+		assert.ok(!JSON.stringify(detail).includes('sk-secret'));
+		opened.close();
+	} finally {
+		await t.done();
+		await rm(project, {recursive: true, force: true});
 	}
 });

@@ -8,6 +8,8 @@ import type {ChatProvider, ChatSession, OpenedChat, OpenEnv, Origin} from '../co
 import {ContractError} from '../contract/validate.js';
 import {setCurrentChat} from '../current.js';
 import {noopLog} from '../log.js';
+import {readGitBranch} from '../git-head.js';
+import {listProjectFiles} from '../files.js';
 import {
 	createLineDecoder,
 	encode,
@@ -89,6 +91,26 @@ const admitted = (opened: OpenedChat): Origin[] =>
 			return false;
 		}
 	});
+
+// A frame is at most 4 MiB: the transcript and the file list stay well under it.
+const DETAIL_BYTES = 2 * 1024 * 1024;
+const FILES_BYTES = 512 * 1024;
+
+/** The transcript's last lines that fit; an earlier part cut off says so. */
+function capDetail(lines: readonly unknown[]): unknown[] {
+	const out: unknown[] = [];
+	let size = 0;
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const n = JSON.stringify(lines[i]).length;
+		if (size + n > DETAIL_BYTES) {
+			out.unshift('… (the earlier part of this chat is too long to show here)');
+			break;
+		}
+		size += n;
+		out.unshift(lines[i]);
+	}
+	return out;
+}
 
 /**
  * The chat that lives in yena's service: it opens through a provider here and outlives the windows; a window (and
@@ -389,6 +411,25 @@ export class ChatHost {
 				if (!Number.isSafeInteger(n) || n < 1 || n > HISTORY_MAX) throw new Error(`history takes 1 to ${HISTORY_MAX} messages`);
 				const messages = await held.provider.history(id, {limit: n});
 				return messages.slice(-n).map(m => ({role: m.role, text: m.text.length > HISTORY_TEXT ? `${m.text.slice(0, HISTORY_TEXT)}…` : m.text}));
+			}
+			// What a window elsewhere (the yena app) cannot read itself: the transcript, the project's branch and files.
+			case 'detail': {
+				const id = s.sessionId ?? held.opened.resume;
+				if (id === undefined) return [];
+				return capDetail(await held.provider.detail(id));
+			}
+			case 'branch':
+				return (await readGitBranch(held.opened.projectDir).catch(() => undefined)) ?? null;
+			case 'files': {
+				const files = await listProjectFiles(held.opened.projectDir).catch(() => []);
+				const out: string[] = [];
+				let size = 0;
+				for (const f of files) {
+					size += f.length + 4;
+					if (size > FILES_BYTES) break;
+					out.push(f);
+				}
+				return out;
 			}
 		}
 	}

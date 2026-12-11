@@ -91,6 +91,7 @@ export type FakeOptions = {
 	running?: RunningState;
 	stop?: (id?: string) => Promise<StopResult | undefined>;
 	history?: ChatProvider['history'];
+	detail?: ChatProvider['detail'];
 	legacy?: Awaited<ReturnType<NonNullable<ChatProvider['legacyPrefs']>>>;
 	legacyThrows?: boolean;
 	clearLegacy?: () => Promise<void>;
@@ -154,7 +155,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 		sessions: async () => o.sessionList ?? [],
 		history: o.history ?? (async () => []),
 		prompts: async () => o.prompts ?? [],
-		detail: async () => [],
+		detail: o.detail ?? (async () => []),
 		title: async id => o.titles?.[id],
 		rename: async () => {},
 		projectDir: () => o.projectDir ?? '/tmp/fake-project',

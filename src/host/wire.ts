@@ -53,8 +53,8 @@ export type OpenedInfo = {
 	admits: Origin[];
 };
 
-export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history';
-const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history'];
+export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files';
+const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history', 'detail', 'branch', 'files'];
 /** `history`: the last messages of the open chat (at most this many, each cut), for a window that joins it without its files. */
 export const HISTORY_MAX = 100;
 export const HISTORY_TEXT = 16 * 1024;
