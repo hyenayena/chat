@@ -5,6 +5,8 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {checkCommandDocs} from '../src/kit.js';
 import {createChatCommands} from '../src/commands.js';
+import {setCurrentChat} from '../src/current.js';
+import {makeSession} from './helpers/fake-provider.js';
 import {currentChat, openProfileChat, postToChat, profileSessions, registerChatProfile, registerChatProvider, type ChatProfile} from '../src/public.js';
 import {makeCtx} from './helpers/fake-ctx.js';
 import {makeProvider} from './helpers/fake-provider.js';
@@ -723,4 +725,63 @@ test('fork and rewind are refused for a module session and continue is untouched
 	assert.equal(env.fake.opens.at(-1)?.resume, undefined);
 	next.ctx.closeAll();
 	await next.done;
+});
+
+test('a ui\'s run (the yena app): the chat opens in the app\'s view, pickers are choice prompts, module chats are refused', async () => {
+	const env = setup({
+		sessionList: [
+			{sessionId: 'abc111', title: 'one', modified: Date.now(), prompts: 1},
+			{sessionId: 'abc222', title: 'one', modified: Date.now(), prompts: 1},
+		],
+	});
+	const views: {kind: string; data: {provider: string; req: Record<string, unknown>}}[] = [];
+	const asked: {kind: string; label: string; choices?: readonly string[]}[] = [];
+	let answer: (choices: readonly string[]) => string | undefined = () => undefined;
+	const ctx = Object.assign(makeCtx({mount: false, signal: true}), {
+		origin: 'ui' as const,
+		view: async (spec: never) => void views.push(spec),
+		dialog: {
+			ask: async () => true,
+			edit: async () => undefined,
+			prompt: async (req: (typeof asked)[number]) => (asked.push(req), answer(req.choices ?? [])),
+		},
+	});
+	await run(env.chat, [], ctx);
+	await run(env.chat, ['new', '--provider', 'fake', 'm1'], ctx);
+	await run(env.chat, ['continue'], ctx);
+	assert.deepEqual(views.map(v => [v.kind, v.data.req.origin, v.data.provider, v.data.req.fresh, v.data.req.attach, v.data.req.model]), [
+		['chat', 'user', 'fake', true, true, undefined],
+		['chat', 'user', 'fake', true, false, 'm1'],
+		['chat', 'user', 'fake', false, true, undefined],
+	]);
+	assert.equal(env.fake.opens.length, 0, 'the chat opens in the service when the app asks the chat host');
+
+	answer = choices => choices[1];
+	await run(env.chat, ['resume'], ctx);
+	assert.equal(asked[0]?.kind, 'choice');
+	assert.equal(asked[0]?.label, 'Resume a chat');
+	assert.equal(new Set(asked[0]?.choices).size, 2, 'two chats of the same title stay two choices');
+	assert.equal(views.at(-1)?.data.req.resume, 'abc222');
+	answer = () => undefined;
+	await run(env.chat, ['resume'], ctx);
+	assert.equal(views.length, 4, 'cancelled: nothing opens');
+
+	await assert.rejects(openProfile(ctx), /Module chats do not open in the yena app yet/);
+
+	// The chat the service holds for its windows (the chat host sets it): continue, session and passthrough reach it.
+	const other = makeProvider({id: 'other'});
+	const unregister = registerChatProvider(other.provider)!;
+	const held = makeSession({sessionId: 'held-1', state: 'idle', commands: [{name: 'compact', description: 'Compact'}]} as never);
+	setCurrentChat({providerId: 'other', origin: 'user', session: held});
+	try {
+		await run(env.chat, ['continue'], ctx);
+		assert.equal(views.at(-1)?.data.provider, 'other');
+		await run(env.chat, ['compact'], ctx);
+		assert.deepEqual(held.sent.at(-1), {text: '/compact', command: true});
+		const unattended = makeCtx({signal: true});
+		await assert.rejects(run(env.chat, ['compact'], unattended), /does not take messages from unattended runs/);
+	} finally {
+		setCurrentChat(undefined);
+		unregister();
+	}
 });

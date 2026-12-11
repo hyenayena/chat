@@ -508,12 +508,14 @@ export class ChatHost {
 		client.held = held;
 		held.clients.add(client);
 		const o = held.opened;
+		// A window that joins a chat with messages shows them: the session it is in now (a fresh chat has one after its first answer).
+		const resume = reattached ? (o.session.sessionId ?? o.resume) : o.resume;
 		const info: OpenedInfo = {
 			providerId: held.provider.id,
 			projectDir: o.projectDir,
 			...(o.model !== undefined && {model: o.model}),
 			...(o.account !== undefined && {account: o.account}),
-			...(o.resume !== undefined && {resume: o.resume}),
+			...(resume !== undefined && {resume}),
 			...(reattached && {reattached: {startedAt: held.startedAt}}),
 			admits: admitted(o),
 			...(held.feeds && (held.feeds.shell || held.feeds.pin) && {feeds: {...(held.feeds.shell && {shell: {hasTmp: held.feeds.shell.hasTmp}}), ...(held.feeds.pin && {pin: true as const})}}),

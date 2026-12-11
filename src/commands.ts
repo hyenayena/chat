@@ -1,14 +1,15 @@
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import type {ArgumentDoc, Command, CommandContext, DevFailure, EventBus, Logger, SettingsTab, SpanTone, StyledSpan, Subcommand} from '../../../src/api.js';
+import type {ArgumentDoc, Command, CommandContext, DevFailure, Dialog, EventBus, Logger, SettingsTab, SpanTone, StyledSpan, Subcommand} from '../../../src/api.js';
 import {line, printStyled, RELOAD_TOPIC, readReload, span} from './kit.js';
-import {isInteractive, type ChatProvider, type OpenedChat, type Origin, type ProviderCommand, type RunningInfo} from './contract/provider.js';
+import {isInteractive, type ChatProvider, type ChatSession, type OpenedChat, type Origin, type ProviderCommand, type RunningInfo} from './contract/provider.js';
 import {makeScrub} from './contract/scrub.js';
 import {usageLines} from './contract/usage.js';
 import {clockTime} from './clock-time.js';
 import {createFixCommand} from './fix.js';
 import {createChatHostCommand} from './host/command.js';
 import {createChatHub, sendRefused, type ChatHub, type HeldChat} from './hub.js';
+import {currentChat} from './current.js';
 import {errClass, noopLog} from './log.js';
 import {setModulePoster} from './module-messages.js';
 import {isAssistantCaller, originOf} from './origin.js';
@@ -173,6 +174,26 @@ const OWN_SUBCOMMANDS: Subcommand[] = [
 ];
 const OWN_NAMES = new Set([...OWN_SUBCOMMANDS.map(s => s.name), 'help']);
 
+const CHOICE_CHARS = 200;
+const CHOICES = 50;
+
+/** A picker as the yena app's choice prompt: each item a line of its own (its label, then what the picker shows beside it). */
+export async function pickInApp(dialog: Dialog, what: {title: string; empty: string; items: readonly PickerItem[]}, print: (text: string) => void): Promise<string | undefined> {
+	if (what.items.length === 0) {
+		print(what.empty);
+		return undefined;
+	}
+	const byChoice = new Map<string, string>();
+	for (const item of what.items.slice(0, CHOICES)) {
+		const text = plain(`${item.label.replace(/\s+/g, ' ').trim()}${item.meta ? ` · ${item.meta}` : ''}`);
+		let choice = Array.from(text).slice(0, CHOICE_CHARS - 6).join('');
+		for (let n = 2; byChoice.has(choice); n++) choice = `${Array.from(text).slice(0, CHOICE_CHARS - 6).join('')} (${n})`;
+		byChoice.set(choice, item.id);
+	}
+	const picked = await dialog.prompt({kind: 'choice', label: what.title, choices: [...byChoice.keys()]});
+	return picked === undefined ? undefined : byChoice.get(picked);
+}
+
 export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const log = deps.log ?? noopLog;
 	const prefs: Prefs = createPrefs({dataDir: deps.dataDir, log});
@@ -213,7 +234,19 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		return prefs.defaultProvider();
 	};
 
-	const activeProvider = async (): Promise<ChatProvider> => (openSession() ? hub.current!.provider : defaultProvider());
+	/**
+	 * The chat open now: this window's, else the one yena's service holds for its windows (the chat host sets it; a
+	 * yena app's line runs in the service, where no window holds a chat).
+	 */
+	const live = (): {provider: ChatProvider; session: ChatSession} | undefined => {
+		const opened = openSession();
+		if (opened) return {provider: hub.current!.provider, session: opened.session};
+		const c = currentChat();
+		const provider = c && c.session.state !== 'closed' ? chatProvider(c.providerId) : undefined;
+		return provider && c ? {provider, session: c.session} : undefined;
+	};
+
+	const activeProvider = async (): Promise<ChatProvider> => live()?.provider ?? defaultProvider();
 
 	const requested = async (id: string | undefined): Promise<ChatProvider> => (id !== undefined ? providerById(id) : defaultProvider());
 
@@ -382,6 +415,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const pick = async (ctx: CommandContext, what: {title: string; empty: string; action: string; items: PickerItem[]}): Promise<string | undefined> => {
+		if (!ctx.mount && ctx.dialog) return pickInApp(ctx.dialog, what, text => ctx.print(text));
 		if (!ctx.mount) throw new Error('This command needs an interface that can show views');
 		const ui: ChatUi = await (deps.flow?.loadUi ?? loadChatUi)();
 		let picked: string | undefined;
@@ -401,7 +435,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		return picked;
 	};
 
-	const currentSessionId = async (provider: ChatProvider): Promise<string | undefined> => openSession()?.session.sessionId ?? (await provider.lastSession());
+	const currentSessionId = async (provider: ChatProvider): Promise<string | undefined> => live()?.session.sessionId ?? (await provider.lastSession());
 
 	const resumeChat = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 1) throw new Error(RESUME_USAGE);
@@ -451,11 +485,11 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const rewindChat = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 0) throw new Error('Usage: chat rewind');
 		remember(ctx);
-		const opened = openSession();
+		const opened = live();
 		const id = opened?.session.sessionId;
 		if (!opened || !id) throw new Error('There is no open chat to rewind yet.');
 		await refuseBound(id);
-		const provider = hub.current!.provider;
+		const provider = opened.provider;
 		if (opened.session.state === 'running') throw new Error('yena is still answering; wait or press Esc in the chat.');
 		const prompts = (await provider.prompts(id)).reverse();
 		const picked = await pick(ctx, {
@@ -537,7 +571,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 
 	const tasksCmd = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 0) throw new Error('Usage: chat tasks');
-		const session = openSession()?.session;
+		const session = live()?.session;
 		if (!session) throw new Error(NO_CHAT);
 		if (session.tasks === undefined || typeof session.stopTask !== 'function') {
 			ctx.print('The open chat has no tasks');
@@ -566,7 +600,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const mcpCmd = async (args: string[], ctx: CommandContext): Promise<void> => {
-		const session = openSession()?.session;
+		const session = live()?.session;
 		if (args[0] === 'reconnect') {
 			if (args.length !== 2) throw new Error(MCP_USAGE);
 			if (!session) throw new Error(NO_CHAT);
@@ -597,8 +631,9 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 
 	const sessionCmd = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 0) throw new Error('Usage: chat session');
-		const provider = await activeProvider();
-		const session = openSession()?.session;
+		const opened = live();
+		const provider = opened?.provider ?? (await activeProvider());
+		const session = opened?.session;
 		ctx.print(`Provider: ${plain(provider.label)}`);
 		for (const row of await provider.describe(session)) ctx.print(`${row.label}: ${row.value}`);
 		if (session?.usage) {
@@ -641,8 +676,8 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const passthroughHints = (): {label: string; hints: readonly ProviderCommand[]} => {
-		const open = openSession();
-		let provider: ChatProvider | undefined = open ? hub.current!.provider : undefined;
+		const open = live();
+		let provider: ChatProvider | undefined = open?.provider;
 		if (!provider) {
 			try {
 				provider = prefs.defaultProvider();
@@ -664,14 +699,16 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const runPassthrough = async (name: string, args: string[], ctx: CommandContext): Promise<void> => {
 		if (!COMMAND_NAME.test(name)) throw new Error(`Unknown subcommand "${plain(name).slice(0, 64)}". See "chat help"`);
 		const held = hub.current;
-		const session = openSession()?.session;
-		if (!held || !session) throw new Error(NO_CHAT);
+		const session = live()?.session;
+		if (!session) throw new Error(NO_CHAT);
 		const known = session.commands ?? [];
 		if (known.length > 0 && !known.some(c => c.name === name)) {
 			throw new Error(`Unknown command "${name}" of the open chat. Type "chat " in the console to see the list.`);
 		}
 		if (session.state === 'running') throw new Error('yena is still answering; wait or press Esc in the chat.');
-		gateSend(held, originOf(ctx));
+		// The service's chat (a yena app's line): only the user sends it commands; a window's own chat has its gate.
+		if (held?.opened?.session === session) gateSend(held, originOf(ctx));
+		else if (!isInteractive(originOf(ctx))) throw new Error(sendRefused());
 		session.send(`/${name}${args.length > 0 ? ` ${args.join(' ')}` : ''}`, {command: true});
 		log.info('chat command sent', {command: name, args: args.length});
 		ctx.print(`Sent /${name} to the chat`);
@@ -717,7 +754,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 			return [...OWN_SUBCOMMANDS, ...passthroughSubcommands()];
 		},
 		get settings(): SettingsTab {
-			return chatTab({prefs, applyMode: mode => openSession()?.session.setMode(mode), applyKeep: keep => openSession()?.session.setKeep?.(keep), log});
+			return chatTab({prefs, applyMode: mode => live()?.session.setMode(mode), applyKeep: keep => live()?.session.setKeep?.(keep), log});
 		},
 		run: async ([sub, ...args], ctx) => {
 			switch (sub) {

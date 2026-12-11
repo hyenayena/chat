@@ -11,6 +11,7 @@ test('originOf: no signal is the user, the yena caller is the assistant, anythin
 	assert.equal(originOf({signal: new AbortController().signal, caller: 'yena'}), 'assistant');
 	assert.equal(originOf({signal: new AbortController().signal, caller: 'scheduler'}), 'unattended');
 	assert.equal(originOf({signal: new AbortController().signal}), 'unattended');
+	assert.equal(originOf({signal: new AbortController().signal, origin: 'ui'}), 'user', 'a line the user typed in the yena app');
 });
 
 test('isAssistantCaller is true only for the yena caller', () => {

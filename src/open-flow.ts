@@ -116,7 +116,8 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const [hint, title, replay0] = await Promise.all([
 		openReq.model !== undefined ? Promise.resolve(openReq.model) : (provider.openingModel?.(openReq) ?? Promise.resolve(undefined)).catch(() => undefined),
 		req.resume ? provider.title(req.resume).catch(() => undefined) : Promise.resolve(undefined),
-		req.resume ? readReplay(req.resume) : Promise.resolve(undefined),
+		// A remote chat (the yena app) reads its history once it opened: the server has it then.
+		req.resume && !deps.remote ? readReplay(req.resume) : Promise.resolve(undefined),
 	]);
 
 	let opened: OpenedChat | undefined;
@@ -306,7 +307,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 		lifetime.signal.addEventListener('abort', () => session.close());
 
 		deps.onOpened?.(opened);
-		const replay = resume ? (resume === req.resume ? replay0 : await readReplay(resume)) : undefined;
+		const replay = resume ? (resume === req.resume && replay0 ? replay0 : await readReplay(resume)) : undefined;
 		let sentCount = replay?.wide?.filter(m => m.role === 'user').length ?? 0;
 		let boundId: string | undefined;
 		const failed = (err: unknown): void => log.warn('profile record failed', {errClass: errClass(err)});
@@ -331,7 +332,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 
 		if (!viewClosed && out) {
 			const print = out;
-			if (replay && resume !== req.resume) {
+			if (replay && (resume !== req.resume || !replay0)) {
 				printReplay(print, scrub, replay);
 				replayed = true;
 			} else if (!freshGuess && !replayed && !resume && !opened.reattached) print(banner(chatHost?.columns() || 80), {render: w => banner(w)});

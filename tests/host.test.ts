@@ -98,6 +98,7 @@ test('a second window joins a working chat; "continue" joins whatever is open; a
 		const second = await t.open();
 		assert.equal(t.fake.opens.length, 1, 'joined, not opened again');
 		assert.ok(second.reattached);
+		assert.equal(second.resume, s.sessionId, 'the joining window shows the messages of the session the chat is in');
 		assert.equal(t.host.status().windows, 2);
 
 		s.state = 'idle';

@@ -29,6 +29,20 @@ export type ChatHubDeps = {
 	host?: {socketPath: string};
 };
 
+export const PROFILE_IN_APP = 'Module chats do not open in the yena app yet; open them in yena\'s own console';
+
+/**
+ * A ui's run (the yena app): the app shows chat's view on the chat in the service, opened there with this request
+ * (the chat host's `open`); resolves when the user leaves the view.
+ */
+async function showInApp(provider: ChatProvider, req: FlowRequest, view: NonNullable<CommandContext['view']>, log: Logger): Promise<void> {
+	if (req.profile) throw new Error(PROFILE_IN_APP);
+	await provider.admit(req.origin);
+	const {send, notice, ...open} = req;
+	log.info('chat view asked of the app', {provider: provider.id, fresh: req.fresh, resume: req.resume !== undefined, fork: req.fork === true});
+	await view({kind: 'chat', data: {provider: provider.id, req: open, ...(send !== undefined && {send}), ...(notice !== undefined && {notice})}});
+}
+
 /** The provider with its open sent to the chat in yena's service; the window opens the chat itself when the service does not answer. */
 export function viaHost(provider: ChatProvider, socketPath: string, log: Logger): ChatProvider {
 	const open: ChatProvider['open'] = async (req, env) => {
@@ -79,6 +93,7 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 		askRunning: false,
 
 		replaceChat: async (chosen, req, ctx, options = {}) => {
+			if (!ctx.mount && ctx.view) return showInApp(chosen, req, ctx.view, log);
 			const provider = deps.host && !req.profile ? viaHost(chosen, deps.host.socketPath, log) : chosen;
 			if (!ctx.mount) throw new Error(NEEDS_MOUNT_MESSAGE);
 			if (hub.askRunning) throw new Error('An ask is already running');
