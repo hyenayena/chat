@@ -9,6 +9,7 @@ import {createLineDecoder, readClientFrame, readHostFrame, scrubDeep} from '../s
 import {currentChat} from '../src/current.js';
 import type {ChatEvent, OpenedChat, PermissionRequest, ShellSnapshot} from '../src/public.js';
 import {makeProvider, type Fake} from './helpers/fake-provider.js';
+import {createProfileStore, type ProfileStore} from '../src/profile-bindings.js';
 
 const tick = (ms = 30) => new Promise<void>(r => setTimeout(r, ms));
 
@@ -25,11 +26,11 @@ const tool: PermissionRequest = {
 	oversize: false,
 };
 
-async function start(fake: Fake = makeProvider({opened: {scrub: t => t.replaceAll('sk-secret', '[key]')}})) {
+async function start(fake: Fake = makeProvider({opened: {scrub: t => t.replaceAll('sk-secret', '[key]')}}), profiles?: ProfileStore) {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'chathost-'));
 	await chmod(dir, 0o700);
 	const socketPath = path.join(dir, 'chat.sock');
-	const host = new ChatHost({providers: id => (id === fake.provider.id ? fake.provider : undefined)});
+	const host = new ChatHost({providers: id => (id === fake.provider.id ? fake.provider : undefined), ...(profiles && {profiles})});
 	await host.listen(socketPath);
 	const notices: string[] = [];
 	const open = (req: Parameters<typeof openViaHost>[1] = {origin: 'user', fresh: true, attach: true}) => openViaHost('fake', req, {notice: t => notices.push(t)}, {socketPath});
@@ -429,3 +430,53 @@ async function waitFor(ok: () => boolean, ms = 3000): Promise<void> {
 		await new Promise(r => setTimeout(r, 10));
 	}
 }
+
+test('a module chat opens in the service from the yena app: the host binds its session, keeps what the view showed, gives it back', async () => {
+	const {connect} = await import('node:net');
+	const data = await mkdtemp(path.join(os.tmpdir(), 'chatprof-'));
+	const store = createProfileStore({dataDir: data});
+	const profile = {id: 'clan', owner: 'clan', noun: 'clan', args: ['skeptic'], appendSystemPrompt: 'M.', mainTools: ['Agent'], agents: {skeptic: {description: 'd', prompt: 'p', label: 'Skeptic', tone: 'teal' as const}}};
+	const t = await start(makeProvider({session: {sessionId: 'abcdef01-0000-4000-8000-000000000001'}}), store);
+	try {
+		const sock = connect(t.socketPath);
+		await new Promise<void>(r => sock.once('connect', () => r()));
+		let chat: RemoteChat | undefined;
+		const opened = await openOverStream(sock, 'fake', {origin: 'user', fresh: true, attach: false, profile}, {notice: () => {}}, {onChat: c => (chat = c)});
+		assert.ok(chat);
+		assert.deepEqual(t.fake.opens[0]?.profile, profile, 'the provider opens it with the profile');
+		const s = t.fake.sessions[0]!;
+		s.emit({type: 'ui', event: {kind: 'session', sessionId: s.sessionId!}} as never);
+		let bound: Awaited<ReturnType<ProfileStore['lookup']>>;
+		const until = Date.now() + 2000;
+		while (!(bound = await store.lookup(s.sessionId!)) && Date.now() < until) await new Promise(r => setTimeout(r, 10));
+		assert.deepEqual({id: bound?.id, owner: bound?.owner, args: bound?.args}, {id: 'clan', owner: 'clan', args: ['skeptic']});
+		chat.record({n: 1, kind: 'line', agent: 'skeptic', text: 'I doubt it'});
+		chat.record({n: 1, kind: 'silence'});
+		let lines = await chat.lines();
+		for (let i = 0; i < 100 && lines.length < 2; i++) lines = (await new Promise(r => setTimeout(r, 10)), await chat.lines());
+		assert.deepEqual(lines.map(l => ('agent' in l ? l.agent : l.kind)), ['skeptic', 'silence']);
+		opened.close();
+
+		const bad = connect(t.socketPath);
+		await new Promise<void>(r => bad.once('connect', () => r()));
+		await assert.rejects(openOverStream(bad, 'fake', {origin: 'unattended', fresh: true, profile}, {notice: () => {}}), /only from the user/);
+	} finally {
+		await t.done();
+		await rm(data, {recursive: true, force: true});
+	}
+	assert.throws(() => readClientFrame({t: 'open', provider: 'x', req: {origin: 'user', fresh: true, profile: {id: 'Bad'}}}), /profile/);
+	assert.throws(() => readClientFrame({t: 'record', record: {n: -1, kind: 'silence'}}), /n/);
+});
+
+test('without a profile store the host refuses a module chat', async () => {
+	const {connect} = await import('node:net');
+	const t = await start();
+	try {
+		const sock = connect(t.socketPath);
+		await new Promise<void>(r => sock.once('connect', () => r()));
+		const profile = {id: 'clan', owner: 'clan', appendSystemPrompt: 'M.', mainTools: ['Agent'], agents: {a: {description: 'd', prompt: 'p', label: 'A', tone: 'teal' as const}}};
+		await assert.rejects(openOverStream(sock, 'fake', {origin: 'user', fresh: true, profile}, {notice: () => {}}), /Module chats do not open here/);
+	} finally {
+		await t.done();
+	}
+});

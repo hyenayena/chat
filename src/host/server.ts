@@ -5,6 +5,8 @@ import path from 'node:path';
 import type {CommandBridge, CommandInfo, CommandRunRequest, CommandRunResult, Logger} from '../../../../src/api.js';
 import type {ChatEvent} from '../contract/events.js';
 import type {ChatProvider, ChatSession, HostFeeds, OpenedChat, OpenEnv, Origin} from '../contract/provider.js';
+import type {ChatProfile} from '../contract/profile.js';
+import type {ProfileStore} from '../profile-bindings.js';
 import {ContractError} from '../contract/validate.js';
 import {setCurrentChat} from '../current.js';
 import {noopLog} from '../log.js';
@@ -57,6 +59,9 @@ type Held = {
 	unsubscribe: () => void;
 	// The provider's live parts (`hostFeeds`) and what to undo when the chat closes.
 	feeds?: HostFeeds;
+	// A module chat: its profile, its session bound in the profile store here.
+	profile?: ChatProfile;
+	unbind?: () => void;
 	unfeed?: () => void;
 };
 
@@ -69,6 +74,8 @@ export type ChatHostDeps = {
 	log?: Logger;
 	/** The provider in the Chat settings: what an empty provider in `open` means (the yena app does not choose one). */
 	defaultProvider?: () => Promise<string | undefined>;
+	/** Module chats' sessions and what their views showed (chat's own store); without it a module chat does not open here. */
+	profiles?: ProfileStore;
 };
 
 export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number};
@@ -375,6 +382,13 @@ export class ChatHost {
 				case 'shell.run':
 					this.#shell(client, held, frame.id, frame.command);
 					return;
+				case 'record': {
+					const id = s.sessionId;
+					if (held.profile && id && this.#deps.profiles) {
+						this.#deps.profiles.addRecord(id, frame.record).catch(() => this.#log.warn('chat host profile record failed'));
+					}
+					return;
+				}
 				case 'end':
 					void this.#serial(() => this.#drop('ended', true));
 					return;
@@ -442,6 +456,10 @@ export class ChatHost {
 			}
 			case 'branch':
 				return (await readGitBranch(held.opened.projectDir).catch(() => undefined)) ?? null;
+			case 'lines': {
+				const id = s.sessionId;
+				return held.profile && id && this.#deps.profiles ? this.#deps.profiles.lines(id) : [];
+			}
 			case 'files': {
 				const files = await listProjectFiles(held.opened.projectDir).catch(() => []);
 				const out: string[] = [];
@@ -482,6 +500,11 @@ export class ChatHost {
 	async #replace(providerId: string, req: HostOpenRequest, client: Client | undefined): Promise<void> {
 		const provider = this.#deps.providers(providerId);
 		if (!provider) throw new Error(`Unknown chat provider "${providerId.slice(0, 32)}"`);
+		if (req.profile) {
+			if (provider.profiles !== true) throw new Error(`The chat provider "${provider.id.slice(0, 32)}" does not support module profiles`);
+			if (req.origin !== 'user') throw new Error('A module chat opens only from the user\'s console');
+			if (!this.#deps.profiles) throw new Error('Module chats do not open here');
+		}
 		await provider.admit(req.origin);
 		await this.#drop('replaced by a new chat', true);
 		const notice = (text: string): void => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)});
@@ -497,6 +520,7 @@ export class ChatHost {
 		const held: Held = {provider, opened, origin: req.origin, startedAt: Date.now(), clients: new Set(), unsubscribe: () => undefined};
 		held.unsubscribe = opened.session.subscribe(e => this.#onEvent(held, e));
 		this.#feed(held);
+		if (req.profile && this.#deps.profiles) this.#bindProfile(held, req.profile, this.#deps.profiles);
 		this.#held = held;
 		setCurrentChat({providerId: provider.id, origin: req.origin, session: opened.session});
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh});
@@ -566,6 +590,23 @@ export class ChatHost {
 		};
 	}
 
+	/** A module chat's session goes in the profile store as its view in a window would bind it (the session is here). */
+	#bindProfile(held: Held, profile: ChatProfile, store: ProfileStore): void {
+		held.profile = profile;
+		const session = held.opened.session;
+		const failed = (err: unknown): void => this.#log.warn('chat host profile record failed', {err: err instanceof Error ? err.name : 'error'});
+		let bound: string | undefined;
+		held.unbind = session.subscribe(e => {
+			if (e.type === 'ui' && e.event.kind === 'session' && bound !== e.event.sessionId) {
+				bound = e.event.sessionId;
+				store.bind(bound, {id: profile.id, owner: profile.owner, ...(profile.noun !== undefined && {noun: profile.noun}), args: profile.args ?? []}).catch(failed);
+			} else if (e.type === 'sent') {
+				const id = session.sessionId;
+				if (id) store.touch(id).catch(failed);
+			}
+		});
+	}
+
 	/** A `!` line of a window's chat, run in its project folder here; output streams back, redacted like the chat. */
 	#shell(client: Client, held: Held, id: string, command: string): void {
 		const scrub = held.opened.scrub;
@@ -602,6 +643,7 @@ export class ChatHost {
 		setCurrentChat(undefined);
 		held.unsubscribe();
 		held.unfeed?.();
+		held.unbind?.();
 		for (const c of held.clients) {
 			c.send({t: 'bye', reason});
 			c.held = undefined;

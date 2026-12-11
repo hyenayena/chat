@@ -9,6 +9,7 @@ import type {PlanItem} from '../contract/plan.js';
 import type {ChatSession, McpServerStatus, OpenedChat, OpenEnv, Origin, ProviderCommand, RewindResult, TaskInfo} from '../contract/provider.js';
 import {makeReveal} from '../contract/reveal.js';
 import type {ShellFeed, ShellSnapshot} from '../contract/shell.js';
+import type {NewRecord, SavedRecord} from '../profile-bindings.js';
 import type {ShellRun, ShellRunner} from '../contract/shell-context.js';
 import {makeScrub} from '../contract/scrub.js';
 import {ContractError} from '../contract/validate.js';
@@ -20,6 +21,15 @@ const OPEN_TIMEOUT_MS = 10 * 60_000;
 const HELLO_TIMEOUT_MS = 1500;
 
 /** Nothing was sent yet: the window may open the chat itself instead. */
+const isSavedRecord = (v: unknown): v is SavedRecord => {
+	if (typeof v !== 'object' || v === null) return false;
+	const r = v as Record<string, unknown>;
+	if (!Number.isSafeInteger(r['n']) || typeof r['at'] !== 'number') return false;
+	if (r['kind'] === 'silence') return true;
+	if (r['kind'] === 'direction') return typeof r['text'] === 'string';
+	return r['kind'] === undefined && typeof r['agent'] === 'string' && typeof r['text'] === 'string';
+};
+
 export class HostUnavailable extends Error {
 	override name = 'HostUnavailable';
 }
@@ -216,6 +226,17 @@ export class RemoteChat implements ChatSession {
 	async files(): Promise<string[]> {
 		const v = await this.#rpc('files');
 		return Array.isArray(v) ? v.filter((f): f is string => typeof f === 'string') : [];
+	}
+
+	/** A module chat: what its view showed of the agents, kept with its session in the service. */
+	record(record: NewRecord): void {
+		if (!this.#closed) this.#write({t: 'record', record});
+	}
+
+	/** A module chat: the records kept with its session in the service (its view shows them again). */
+	async lines(): Promise<SavedRecord[]> {
+		const v = await this.#rpc('lines');
+		return Array.isArray(v) ? v.filter(isSavedRecord) : [];
 	}
 
 	providerCall(op: string, arg?: unknown): Promise<unknown> {

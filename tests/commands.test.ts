@@ -766,7 +766,8 @@ test('a ui\'s run (the yena app): the chat opens in the app\'s view, pickers are
 	await run(env.chat, ['resume'], ctx);
 	assert.equal(views.length, 4, 'cancelled: nothing opens');
 
-	await assert.rejects(openProfile(ctx), /Module chats do not open in the yena app yet/);
+	await openProfile(ctx);
+	assert.equal((views.at(-1)?.data.req.profile as {id?: string} | undefined)?.id, 'clan', 'a module chat opens in the app too');
 
 	// The chat the service holds for its windows (the chat host sets it): continue, session and passthrough reach it.
 	const other = makeProvider({id: 'other'});

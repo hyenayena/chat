@@ -4,6 +4,8 @@ import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/eve
 import type {CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResult, CommandRunStatus} from '../../../../src/api.js';
 import type {OpenRequest, Origin, ProviderCommand, TaskInfo} from '../contract/provider.js';
 import type {ShellSnapshot} from '../contract/shell.js';
+import {checkProfile} from '../contract/profile.js';
+import type {NewRecord} from '../profile-bindings.js';
 import {SHELL_LIMITS, type ShellOutcome, type ShellRun} from '../contract/shell-context.js';
 import {
 	ContractError,
@@ -57,13 +59,14 @@ export type OpenedInfo = {
 	feeds?: {shell?: {hasTmp: boolean}; pin?: true};
 };
 
-export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files';
-const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history', 'detail', 'branch', 'files'];
+export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files' | 'lines';
+const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history', 'detail', 'branch', 'files', 'lines'];
 /** `history`: the last messages of the open chat (at most this many, each cut), for a window that joins it without its files. */
 export const HISTORY_MAX = 100;
 export const HISTORY_TEXT = 16 * 1024;
 
-export type HostOpenRequest = Omit<OpenRequest, 'profile'>;
+// A module profile (chat 0.7.45) is plain data, checked as chat checks a module's (`checkProfile`).
+export type HostOpenRequest = OpenRequest;
 
 export type ClientFrame =
 	| {t: 'hello'; v: number}
@@ -86,7 +89,9 @@ export type ClientFrame =
 	| {t: 'ask'; id: string; cid: string; req: CommandConfirmRequest}
 	// A `!` line of the window's chat, run in the chat's project folder in the service (chat 0.7.43).
 	| {t: 'shell.run'; id: string; command: string}
-	| {t: 'shell.stop'; id: string};
+	| {t: 'shell.stop'; id: string}
+	// What the window's view showed of a module chat's agents, kept with its session in the service (chat 0.7.45).
+	| {t: 'record'; record: NewRecord};
 
 export type HostFrame =
 	| {t: 'hello'; v: number}
@@ -171,6 +176,26 @@ function readInfo(v: unknown): OpenedInfo {
 			return x as Origin;
 		}, 4),
 	};
+}
+
+const RECORD_TEXT = 8 * 1024;
+
+/** A module chat's record from a window: one of the shapes the profile store keeps (it checks them again). */
+export function readNewRecord(v: unknown): NewRecord {
+	if (!isRec(v)) throw new ContractError('record');
+	const n = v['n'];
+	if (!Number.isSafeInteger(n) || (n as number) < 0) throw new ContractError('n');
+	switch (v['kind']) {
+		case undefined:
+		case 'line':
+			return {n: n as number, kind: 'line', agent: str(v['agent'], 'agent', 32), text: str(v['text'], 'text', RECORD_TEXT)};
+		case 'direction':
+			return {n: n as number, kind: 'direction', text: str(v['text'], 'text', RECORD_TEXT)};
+		case 'silence':
+			return {n: n as number, kind: 'silence'};
+		default:
+			throw new ContractError('kind');
+	}
 }
 
 export function readHostFrame(v: unknown): HostFrame | undefined {
@@ -345,7 +370,6 @@ const CALL_OP = /^[a-z][A-Za-z]{0,31}$/;
 
 function readOpenRequest(v: unknown): HostOpenRequest {
 	if (!isRec(v)) throw new ContractError('req');
-	if (v['profile'] !== undefined) throw new ContractError('profile');
 	if (!ORIGINS.includes(v['origin'] as Origin)) throw new ContractError('origin');
 	const req: HostOpenRequest = {origin: v['origin'] as Origin, fresh: v['fresh'] === true};
 	if (v['attach'] !== undefined) req.attach = v['attach'] === true;
@@ -358,6 +382,13 @@ function readOpenRequest(v: unknown): HostOpenRequest {
 	}
 	const draft = optStr(v['draft'], 'draft', 64 * 1024);
 	if (draft !== undefined) req.draft = draft;
+	if (v['profile'] !== undefined) {
+		try {
+			req.profile = checkProfile(v['profile']);
+		} catch {
+			throw new ContractError('profile');
+		}
+	}
 	return req;
 }
 
@@ -411,6 +442,8 @@ export function readClientFrame(v: unknown): ClientFrame | undefined {
 		}
 		case 'shell.stop':
 			return {t: 'shell.stop', id: str(v['id'], 'id', 64)};
+		case 'record':
+			return {t: 'record', record: readNewRecord(v['record'])};
 		default:
 			return undefined;
 	}
