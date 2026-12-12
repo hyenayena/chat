@@ -5,17 +5,16 @@ import {pickWorkingVerb} from './present.js';
 import type {PhraseMotion} from './phrase-motion.js';
 import {SHIMMER_STEP_MS, chatStatusRow, isActive, type StatusInput, type StatusPart} from './status-bar.js';
 
-export type ChatStatusBarProps = Omit<StatusInput, 'elapsedMs' | 'quietMs' | 'verb' | 'awaiting'> & {
+export type ChatStatusBarProps = Omit<StatusInput, 'elapsedMs' | 'verb' | 'awaiting'> & {
 	pending: number;
 	since: number;
-	lastEventAt?: number;
 	columns: number;
 	now?: () => number;
 	part?: StatusPart;
 	motion?: PhraseMotion;
 };
 
-export function ChatStatusBar({pending, since, lastEventAt, columns, now = Date.now, part = 'all', motion, ...input}: ChatStatusBarProps) {
+export function ChatStatusBar({pending, since, columns, now = Date.now, part = 'all', motion, ...input}: ChatStatusBarProps) {
 	const turn = isActive({...input, awaiting: pending > 0});
 	const running = part === 'activity' ? turn : part === 'info' ? false : turn || input.starting === true;
 	const frame = useSpinner(running, 'star');
@@ -28,7 +27,7 @@ export function ChatStatusBar({pending, since, lastEventAt, columns, now = Date.
 	const toneAt = useSettled(fraction ?? 0, shown === (fraction ?? 0));
 	const t = now();
 	const row = chatStatusRow(
-		{...input, ...(fraction !== undefined && {contextShown: {fraction: shown, toneAt}}), awaiting: pending > 0, elapsedMs: Math.max(0, t - since), quietMs: lastEventAt === undefined || pending > 0 ? 0 : Math.max(0, t - lastEventAt), verb},
+		{...input, ...(fraction !== undefined && {contextShown: {fraction: shown, toneAt}}), awaiting: pending > 0, elapsedMs: Math.max(0, t - since), verb},
 		Math.max(1, columns - 1),
 		{frame, part, ...(motion !== undefined && {motion}), ...(running && !reduced && {glint: Math.floor(ft / SHIMMER_STEP_MS)})},
 	);

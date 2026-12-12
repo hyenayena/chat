@@ -10,7 +10,6 @@ const BASE: StatusInput = {
 	status: null,
 	awaiting: false,
 	elapsedMs: 0,
-	quietMs: 0,
 	verb: 'Sniffing',
 	model: 'claude-opus-4-5-20251101',
 	route: 'task: light · chat: strong',
@@ -47,10 +46,10 @@ test('running: spinner, verb, elapsed in whole seconds, no token counter (no int
 	assert.match(bar({...input, model: undefined, route: undefined, context: undefined, account: undefined, tasks: [], project: undefined}, 30), /^⣾ Sniffing… 1m 12s/);
 });
 
-test('awaiting approval, interrupting and quiet', () => {
+test('awaiting approval and interrupting; a long silence adds no notice', () => {
 	assert.match(bar({awaiting: true, phase: 'running'}, 100), /^awaiting approval · /);
 	assert.match(bar({phase: 'interrupting'}, 100), /^Interrupting… · /);
-	assert.match(bar({phase: 'running', status: {kind: 'thinking', tokens: 0}, quietMs: 65_000}, 200), /no response 1m 05s/);
+	assert.doesNotMatch(bar({phase: 'running', status: {kind: 'thinking', tokens: 0}, elapsedMs: 600_000}, 200), /no response/);
 });
 
 test('context: tones by fraction, percent clamps, tokens only without a limit', () => {
@@ -191,7 +190,6 @@ test('parts: the activity alone while a turn runs; the info never has a phrase',
 	const part = (input: Partial<StatusInput>, p: 'activity' | 'info') => stripStyles(withColorDepth('none', () => chatStatusRow({...BASE, ...input}, 200, {frame: '⣾', depth: 'none', part: p})));
 	assert.equal(part(running, 'activity'), '⣾ Sniffing… (1m 12s)');
 	assert.equal(part({...running, status: {kind: 'thinking', tokens: 1200}}, 'activity'), '⣾ Sniffing… (1m 12s · ↓ 1.2k tokens)');
-	assert.equal(part({...running, quietMs: 65_000}, 'activity'), '⣾ Sniffing… (1m 12s · no response 1m 05s)');
 	assert.match(part(running, 'info'), /^opus-4-5/);
 	assert.doesNotMatch(part(running, 'info'), /Sniffing|idle/);
 	assert.equal(part({}, 'activity'), '', 'nothing above the input while idle');

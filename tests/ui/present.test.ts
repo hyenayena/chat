@@ -52,7 +52,7 @@ test('every field type is scrubbed and only constants add SGR', () => {
 		formatOut({kind: 'outcome', outcome: 'error', error: dirty}, scrub),
 		formatOut({kind: 'api-error', code: dirty}, scrub),
 		...liveTail(dirty, scrub, 10, 80),
-		chatStatusRow({phase: 'idle', status: null, awaiting: false, elapsedMs: 0, quietMs: 0, verb: 'Sniffing', model: dirty, account: dirty, limit: dirty, project: dirty, branch: dirty, scrub}, 200, {frame: '*'}),
+		chatStatusRow({phase: 'idle', status: null, awaiting: false, elapsedMs: 0, verb: 'Sniffing', model: dirty, account: dirty, limit: dirty, project: dirty, branch: dirty, scrub}, 200, {frame: '*'}),
 	];
 	for (const o of outputs) {
 		assert.ok(!o.includes(SECRET), o);

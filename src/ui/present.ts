@@ -479,8 +479,6 @@ export function statusLineText(status: StatusLine): string {
 	}
 }
 
-export const QUIET_NOTICE_S = 60;
-
 export const WORKING_VERBS = [
 	'Sniffing',
 	'Prowling',

@@ -201,7 +201,6 @@ export function ChatView(props: ChatViewProps) {
 	readBranchRef.current = props.readBranch;
 	const frameTurnRef = useRef<FrameTurn | undefined>(undefined);
 	const escArmedRef = useRef<number | undefined>(undefined);
-	const lastEventRef = useRef(Date.now());
 	const reveal = props.reveal ?? scrub;
 	const armMs = props.armMs ?? ARM_MS;
 	const terminal = useTerminalSize();
@@ -468,7 +467,6 @@ export function ChatView(props: ChatViewProps) {
 	const feed = useCallback(
 		(event: ChatEvent) => {
 			if (closedRef.current) return;
-			lastEventRef.current = Date.now();
 			const reduced = reduceAgents(agents.get(), event, Date.now());
 			const tracker = tRef.current.profile;
 			agents.set(tracker ? hideBoxes(reduced, box => isProfileBox(tracker, box)) : reduced);
@@ -1454,7 +1452,6 @@ export function ChatView(props: ChatViewProps) {
 		mode: t.mode,
 		pending: controller.pendingPermissions.length,
 		since: sinceRef.current,
-		lastEventAt: lastEventRef.current,
 		columns,
 		...(t.model !== undefined && {model: t.model}),
 		route: routeBarText(controller.route),

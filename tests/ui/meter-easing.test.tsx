@@ -61,7 +61,6 @@ const BASE: StatusInput = {
 	status: null,
 	awaiting: false,
 	elapsedMs: 0,
-	quietMs: 0,
 	verb: 'Sniffing',
 	model: 'claude-opus-4-5-20251101',
 	route: 'task: light · chat: strong',
