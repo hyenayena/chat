@@ -644,3 +644,43 @@ test('env.wait after the view closed returns false', async () => {
 	assert.equal(outcome, false);
 	assert.equal(fu.waits.length, 0);
 });
+
+test('the banner is drawn again when the opened chat names another model than the guess', async () => {
+	const run = async (guess: string | undefined, real: string | undefined) => {
+		const f = makeProvider({opened: real === undefined ? {} : {model: real}, ...(guess !== undefined && {openingModel: async () => guess})});
+		const fu = makeUi();
+		const ctx = makeCtx();
+		let refreshed = 0;
+		const mount = ctx.mount!;
+		ctx.mount = (build, o) => mount(control => build({...control, refresh: () => void refreshed++}), o);
+		const done = runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui, log: makeFakeLog(), registerAbort: () => () => {}});
+		await tick();
+		ctx.closeAll();
+		await done;
+		return refreshed;
+	};
+	assert.equal(await run(undefined, 'claude-opus-5-5'), 1);
+	assert.equal(await run('opus', 'opus'), 0);
+});
+
+test('the banner shows the updates offered and is drawn again when one comes while the chat is open', async () => {
+	const {createBannerNotes} = await import('../src/kit.js');
+	const notes = createBannerNotes();
+	notes.add({text: 'Updates: chat 0.7.47 → 0.7.48'});
+	const f = makeProvider();
+	const fu = makeUi();
+	const ctx = makeCtx();
+	let refreshed = 0;
+	const mount = ctx.mount!;
+	ctx.mount = (build, o) => mount(control => build({...control, refresh: () => void refreshed++}), o);
+	const done = runChatView(f.provider, {origin: 'user', fresh: true}, ctx, {loadUi: async () => fu.ui, log: makeFakeLog(), registerAbort: () => () => {}, bannerNotes: notes, bannerAnimation: () => false});
+	await tick();
+	assert.ok(ctx.lines.some(l => l.includes('Updates: chat 0.7.47 → 0.7.48')), 'the banner carries the note');
+	const before = refreshed;
+	notes.add({text: 'Yena 0.1.1 is installed'});
+	assert.equal(refreshed, before + 1);
+	ctx.closeAll();
+	await done;
+	notes.add({text: 'after the view'});
+	assert.equal(refreshed, before + 1, 'a closed view is not drawn again');
+});

@@ -5,7 +5,7 @@ import type {ChatProvider, OpenedChat, OpenEnv, OpenRequest} from './contract/pr
 import type {ShellFeed} from './contract/shell.js';
 import type {ShellRunner} from './contract/shell-context.js';
 import {clockTime} from './clock-time.js';
-import {colorDepth, reducedMotion, type ColorDepth} from './kit.js';
+import {colorDepth, reducedMotion, type BannerNotes, type ColorDepth} from './kit.js';
 import {readGitBranch} from './git-head.js';
 import {errClass, noopLog} from './log.js';
 import type {ProfileStore} from './profile-bindings.js';
@@ -43,6 +43,8 @@ export type FlowDeps = {
 	waitPollMs?: number;
 	profiles?: ProfileStore;
 	bannerAnimation?: () => boolean;
+	/** Updates the banner offers (the yena app's: the server's and its own); it is drawn again when they change. */
+	bannerNotes?: BannerNotes;
 	isTTY?: () => boolean;
 	/**
 	 * The project lives elsewhere (the yena app on another machine): its branch and files are read there, and `!` shell
@@ -136,7 +138,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 		viewControl?.close();
 	};
 	const banner = (columns: number, pawStep?: number, glint?: number): string =>
-		formatBanner({build: deps.build, model: opened?.model ?? model, columns}, opened?.scrub ?? preScrub, pawStep === undefined ? undefined : {pawStep, ...(glint !== undefined && {glint})});
+		formatBanner({build: deps.build, model: opened?.model ?? model, columns, ...(deps.bannerNotes && {notes: deps.bannerNotes.get()})}, opened?.scrub ?? preScrub, pawStep === undefined ? undefined : {pawStep, ...(glint !== undefined && {glint})});
 
 	let projectFiles: readonly string[] = [];
 	let filesRequested = false;
@@ -215,6 +217,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	let unwatchClosed: (() => void) | undefined;
 	let unwatchActivity: (() => void) | undefined;
 	let unwatchRecord: (() => void) | undefined;
+	let unwatchNotes: (() => void) | undefined;
 	try {
 		const placeholder = createStartingController({mode: req.mode ?? 'default', ...(hint !== undefined && {model: hint}), ...(title !== undefined && {title})});
 		const mounted = mount(control => {
@@ -228,6 +231,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					? ui.createBannerIntro({render: banner, columns: () => chatHost?.columns() || 80, print: base})
 					: undefined;
 			const live = intro;
+			unwatchNotes ??= deps.bannerNotes?.subscribe(() => viewControl?.refresh?.());
 			out = live ? live.print : base;
 			deps.onMount?.(closeView);
 			return ui.createStartElement({
@@ -256,6 +260,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 			});
 		});
 		const ended = (): void => {
+			unwatchNotes?.();
 			viewClosed = true;
 			endWait?.();
 		};
@@ -289,6 +294,8 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 		const {session, scrub, reveal, resume} = opened;
 		projectDir = opened.projectDir;
 		model = opened.model;
+		// The banner drawn before the chat opened named the model it guessed: drawn again with the chat's.
+		if (opened.model !== hint) viewControl?.refresh?.();
 		const shell = opened.shell;
 		shellPanel = shell
 			? createShellPanel({
