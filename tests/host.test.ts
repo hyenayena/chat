@@ -124,6 +124,24 @@ test('a second window joins a working chat; "continue" joins whatever is open; a
 	}
 });
 
+test('"continue" does not join an empty new chat: it opens the last session instead', async () => {
+	const t = await start();
+	try {
+		const first = await t.open();
+		const s = t.fake.sessions[0]!;
+		(s as unknown as {sessionId: string | undefined}).sessionId = undefined;
+		const cont = await t.open({origin: 'user', fresh: false, attach: true});
+		assert.equal(t.fake.opens.length, 2, 'opened again, not joined');
+		assert.deepEqual(t.fake.opens[1], {origin: 'user', fresh: false, attach: false, keep: false});
+		assert.ok(!cont.reattached);
+		assert.equal(s.closed, 1);
+		first.close();
+		cont.close();
+	} finally {
+		await t.done();
+	}
+});
+
 test('a refused open reaches the window, and a missing service means HostUnavailable (the window opens it itself)', async () => {
 	const t = await start(makeProvider({admit: async () => { throw new Error('An ask is already running'); }}));
 	try {

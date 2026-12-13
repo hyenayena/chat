@@ -480,8 +480,9 @@ export class ChatHost {
 		const s = h.opened.session;
 		if (s.state === 'closed') return false;
 		if (req.resume !== undefined) return !req.fork && (s.sessionId === req.resume || h.opened.resume === req.resume);
-		// A new chat joins only one that is working; "continue" joins whatever is open.
-		return req.fresh ? s.state === 'running' || s.pendingPermissions.length > 0 : true;
+		// A new chat joins only one that is working; "continue" also joins one with a session, while an empty one gives way to the last session.
+		const working = s.state === 'running' || s.pendingPermissions.length > 0;
+		return req.fresh ? working : working || s.sessionId !== undefined;
 	}
 
 	async #open(client: Client, requested: string, req: HostOpenRequest): Promise<void> {
