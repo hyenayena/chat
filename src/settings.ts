@@ -8,7 +8,18 @@ const MODE_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Default', description: 'edits and commands ask first'},
 	{value: 'acceptEdits', label: 'Accept edits', description: 'project edits go through without asking'},
 	{value: 'plan', label: 'Plan', description: 'yena researches and proposes a plan first, no edits'},
-	{value: 'auto', label: 'Auto', description: 'a classifier approves or denies, asks when unsure'},
+	{
+		value: 'auto',
+		label: 'Auto',
+		description: 'a classifier decides; what needs you is deferred and asked in a batch',
+		details: [
+			'a classifier approves or denies tool calls by itself',
+			'deferred decisions: a call that needs your approval, or a question, is not put to you at once',
+			'the assistant is told it was deferred and goes on with the work that does not depend on it',
+			'when it cannot go on without you, it asks everything that piled up in one batch, then continues',
+			'you answer in batches instead of watching every step; deny rules still refuse',
+		],
+	},
 ];
 const INPUT_OPTIONS: SettingOption[] = [
 	{value: '', label: 'Normal'},

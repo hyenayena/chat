@@ -53,6 +53,7 @@ const AUDIT_OUTCOMES = [
 	'always-allowed',
 	'denied',
 	'denied-by-policy',
+	'deferred',
 	'cancelled',
 	'answered',
 	'dismissed',

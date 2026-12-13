@@ -307,6 +307,8 @@ export function formatAudit(entry: AuditEntry, scrub: Scrub, reveal: Scrub = scr
 				return `Denied ${tool}: ${summary}`;
 			case 'denied-by-policy':
 				return `Blocked ${tool}: ${summary}`;
+			case 'deferred':
+				return `Deferred ${tool}: ${summary}`;
 			case 'cancelled':
 				return `Cancelled ${tool}: the turn was interrupted`;
 			case 'answered':
@@ -331,7 +333,7 @@ const modeLines = (noun: string): Record<ChatMode, string> => ({
 	default: 'Mode: default (edits ask for approval)',
 	acceptEdits: `Mode: auto-accept edits (this ${noun} only)`,
 	plan: 'Mode: plan (yena researches and proposes a plan; nothing is changed until you approve it)',
-	auto: `Mode: auto (a classifier approves or denies tool calls, asks when unsure; this ${noun} only)`,
+	auto: `Mode: auto (a classifier approves or denies tool calls; what needs you is deferred and asked in a batch; this ${noun} only)`,
 });
 
 export function formatModeLine(mode: ChatMode, error?: string, scrub: Scrub = s => s, noun = 'chat'): string {

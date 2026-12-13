@@ -69,6 +69,7 @@ export type AuditEntry = {
 		| 'always-allowed'
 		| 'denied'
 		| 'denied-by-policy'
+		| 'deferred'
 		| 'cancelled'
 		| 'answered'
 		| 'dismissed';
