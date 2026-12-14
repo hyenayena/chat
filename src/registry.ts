@@ -17,13 +17,24 @@ const valid = (p: ChatProvider): boolean =>
 	typeof p.admit === 'function' &&
 	typeof p.ask === 'function';
 
+let gone: ((id: string) => void) | undefined;
+
+/** Told when a provider is unregistered (its module's reload), so a chat of it can end. */
+export function onProviderGone(listener: ((id: string) => void) | undefined): void {
+	gone = listener;
+}
+
 export function registerChatProvider(p: ChatProvider): (() => void) | undefined {
 	if (!valid(p) || entries.some(e => e.id === p.id)) return undefined;
 	const entry = {id: p.id, provider: p};
 	entries.push(entry);
 	return () => {
 		const at = entries.indexOf(entry);
-		if (at >= 0) entries.splice(at, 1);
+		if (at < 0) return;
+		entries.splice(at, 1);
+		try {
+			gone?.(entry.id);
+		} catch {}
 	};
 }
 

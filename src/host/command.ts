@@ -1,6 +1,6 @@
 import type {Command, CommandContext, Logger} from '../../../../src/api.js';
 import type {Origin} from '../contract/provider.js';
-import {chatProvider, chatProviders} from '../registry.js';
+import {chatProvider, chatProviders, onProviderGone} from '../registry.js';
 import {ChatHost} from './server.js';
 import {setHostOpener} from './opener.js';
 import type {ProfileStore} from '../profile-bindings.js';
@@ -10,6 +10,15 @@ let running: ChatHost | undefined;
 
 /** The chat host of this process, set only in yena's service. */
 export const chatHost = (): ChatHost | undefined => running;
+
+/** Stops the chat host (the module's reload): its chat ends and its windows are let go; they join the next one. */
+export async function stopChatHost(): Promise<void> {
+	const host = running;
+	running = undefined;
+	setHostOpener(undefined);
+	onProviderGone(undefined);
+	await host?.close();
+}
 
 async function openHostChat(origin: Origin): Promise<void> {
 	const host = running;
@@ -27,6 +36,7 @@ export function createChatHostCommand(deps: {log: Logger; socketPath?: string; d
 		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));
 		running = host;
 		setHostOpener(openHostChat);
+		onProviderGone(id => void host.dropProvider(id).catch(err => deps.log.warn('chat host drop failed', {err})));
 	};
 	return {
 		name: 'chat-host',

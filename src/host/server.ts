@@ -231,10 +231,21 @@ export class ChatHost {
 		});
 	}
 
+	/** A provider left (its module's reload): its chat here ends; the windows are told and can open one again. */
+	dropProvider(id: string): Promise<void> {
+		return this.#serial(async () => {
+			if (this.#held?.provider.id === id) await this.#drop('its provider was reloaded');
+		});
+	}
+
 	async close(): Promise<void> {
-		this.#server?.close();
+		const server = this.#server;
+		this.#server = undefined;
+		// Resolves once the socket is gone, so a new host (the module's reload) can listen on the same path.
+		const closed = server ? new Promise<void>(resolve => server.close(() => resolve())) : Promise.resolve();
 		for (const c of this.#clients) c.socket.destroy();
 		await this.#drop('yena stopped');
+		await closed;
 	}
 
 	#serial(fn: () => Promise<void>): Promise<void> {

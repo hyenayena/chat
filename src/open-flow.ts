@@ -66,20 +66,30 @@ export const isMissingModule = (err: unknown): boolean => {
 export const loadChatUi = async (): Promise<ChatUi> => import('./public-ui.js');
 
 const active = new Set<AbortController>();
-let exitHookInstalled = false;
+let exitHook: (() => void) | undefined;
+
+const abortAll = (): void => {
+	for (const c of active) c.abort();
+};
 
 const registerExitAbort = (controller: AbortController): (() => void) => {
 	active.add(controller);
-	if (!exitHookInstalled) {
-		exitHookInstalled = true;
-		process.once('exit', () => {
-			for (const c of active) c.abort();
-		});
+	if (!exitHook) {
+		exitHook = abortAll;
+		process.once('exit', exitHook);
 	}
 	return () => {
 		active.delete(controller);
 	};
 };
+
+/** The module's reload: the chats this copy opened stop, and its exit hook goes. */
+export function releaseOpenFlows(): void {
+	abortAll();
+	active.clear();
+	if (exitHook) process.off('exit', exitHook);
+	exitHook = undefined;
+}
 
 export async function loadUiChecked(load: () => Promise<ChatUi>, log: Logger): Promise<ChatUi> {
 	try {
