@@ -113,6 +113,8 @@ export interface ChatController {
 	backgroundTasks?(): Promise<boolean>;
 	readonly pendingPermissions: readonly PermissionRequest[];
 	readonly detachesOnClose?: boolean;
+	// True while a window that was away is handed what it missed, all at once: the view shows it at once, not paced.
+	readonly catchingUp?: boolean;
 	readonly queued?: readonly string[];
 	setQueued?(lines: readonly string[]): void;
 	setMode(mode: ChatMode): void;

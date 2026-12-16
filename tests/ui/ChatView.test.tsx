@@ -234,6 +234,19 @@ test('paced text grows over several ticks and ends complete', async () => {
 	assert.equal(pacedRows(t), 40);
 });
 
+test('what a window missed while away (a replay, catchingUp) shows at once, not paced; what streams after it is paced again', async () => {
+	const t = setup({columns: 200, rows: 24});
+	const c = t.controller as {catchingUp?: boolean};
+	t.controller.setState('running');
+	t.controller.ui({kind: 'text-delta', text: 'intro '});
+	await t.settle(40);
+	c.catchingUp = true;
+	t.controller.ui({kind: 'text-delta', text: `${PACED} `});
+	c.catchingUp = false;
+	await t.settle(40);
+	assert.equal(pacedRows(t), 40);
+});
+
 test('a key press shows all paced text at once', async () => {
 	const t = setup({columns: 200, rows: 24});
 	t.controller.setState('running');

@@ -76,6 +76,9 @@ export class RemoteChat implements ChatSession {
 	// The host's id of this chat and the number of the last event seen: what a window that lost its connection asks back with.
 	#chatId: string | undefined;
 	#seq = 0;
+	// The events of a replay, held until its snapshot so the view gets them in one go.
+	#replay: {event: ChatEvent; seq: number | undefined}[] | undefined;
+	#catchingUp = false;
 	// While the connection is gone: frames the view writes wait here and go out once the chat is joined again.
 	#away: ClientFrame[] | undefined;
 	#rejoin: ((since: number) => void) | undefined;
@@ -138,6 +141,10 @@ export class RemoteChat implements ChatSession {
 	}
 	get reconnecting(): boolean {
 		return this.#away !== undefined;
+	}
+
+	get catchingUp(): boolean {
+		return this.#catchingUp;
 	}
 
 	subscribe(cb: (e: ChatEvent) => void): () => void {
@@ -282,15 +289,35 @@ export class RemoteChat implements ChatSession {
 		switch (frame.t) {
 			case 'event':
 				// A replay after a reconnect may repeat what was seen: each event counts once.
+				if (this.#replay) {
+					// Counted once shown: a window that goes away again mid-replay asks for these again.
+					const last = this.#replay.at(-1)?.seq ?? this.#seq;
+					if (frame.seq !== undefined && frame.seq <= last) return;
+					this.#replay.push({event: frame.event, seq: frame.seq});
+					return;
+				}
 				if (frame.seq !== undefined) {
 					if (frame.seq <= this.#seq) return;
 					this.#seq = frame.seq;
 				}
 				this.#onEvent(frame.event);
 				return;
-			case 'snap':
-				this.#reconcile(frame.snap);
+			case 'snap': {
+				const replay = this.#replay;
+				this.#replay = undefined;
+				this.#catchingUp = replay !== undefined;
+				try {
+					for (const r of replay ?? []) {
+						if (this.#closed) return;
+						if (r.seq !== undefined) this.#seq = r.seq;
+						this.#onEvent(r.event);
+					}
+					if (!this.#closed) this.#reconcile(frame.snap);
+				} finally {
+					this.#catchingUp = false;
+				}
 				return;
+			}
 			case 'notice':
 				this.#onLost(frame.text);
 				return;
@@ -449,6 +476,7 @@ export class RemoteChat implements ChatSession {
 		}
 		if (this.#away) return;
 		this.#away = [];
+		this.#replay = undefined;
 		for (const rpc of this.#rpcs.values()) {
 			clearTimeout(rpc.timer);
 			rpc.reject(new Error('Lost the connection to yena'));
@@ -478,7 +506,8 @@ export class RemoteChat implements ChatSession {
 			this.#onLost('Some of what the chat did while this window was away is not shown here; Ctrl+O shows the whole transcript.');
 		}
 		// A replay brings its own snapshot after the events; otherwise this one is the chat as it is now.
-		if (info.back !== 'replay') this.#reconcile(snap);
+		if (info.back === 'replay') this.#replay = [];
+		else this.#reconcile(snap);
 		for (const f of queued) this.#write(f);
 		this.offerCommands();
 		this.#log.info('chat host joined again', {back: info.back ?? 'none', queued: queued.length});

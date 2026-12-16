@@ -343,8 +343,10 @@ export function ChatView(props: ChatViewProps) {
 			if (raw === '') {
 				stopPace();
 				paceRef.current = newStreamPace();
-			} else if (next.phase !== 'running' || (raw.length <= prevRaw.length && raw !== prevRaw)) {
+			} else if (next.phase !== 'running' || (raw.length <= prevRaw.length && raw !== prevRaw) || controller.catchingUp === true) {
+				// What a window missed while away (a replay) shows at once, not as a fast replay of the turn.
 				stopPace();
+				if (prevRaw === '') paceRef.current = newStreamPace();
 				paceFlush(paceRef.current.pace, raw.length);
 			} else if (raw !== prevRaw) {
 				if (prevRaw === '') paceRef.current = newStreamPace();
@@ -372,7 +374,7 @@ export function ChatView(props: ChatViewProps) {
 				render();
 			});
 		},
-		[render, planStore, clock, onPaceTick, stopPace],
+		[render, planStore, clock, onPaceTick, stopPace, controller],
 	);
 	useEffect(
 		() => () => {

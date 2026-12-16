@@ -620,7 +620,11 @@ test('a window that lost its stream joins its chat again: what it missed comes i
 		const w = await streamWindow(t);
 		const s = t.fake.sessions[0]!;
 		const got: ChatEvent[] = [];
-		w.opened.session.subscribe(e => got.push(e));
+		const caught: boolean[] = [];
+		w.opened.session.subscribe(e => {
+			got.push(e);
+			caught.push(w.chat.catchingUp);
+		});
 		s.emit({type: 'ui', event: {kind: 'text', messageId: 'm', text: 'one'}});
 		await tick();
 		w.cut();
@@ -639,6 +643,9 @@ test('a window that lost its stream joins its chat again: what it missed comes i
 		assert.equal(w.remakes, 1);
 		const texts = got.flatMap(e => (e.type === 'ui' && e.event.kind === 'text' ? [e.event.text] : []));
 		assert.deepEqual(texts, ['one', 'two [key]'], 'each event once, in order, redacted');
+		assert.equal(caught[0], false);
+		assert.ok(caught.length > 2 && caught.slice(1).every(c => c), 'what it missed comes at once, marked so the view shows it unpaced');
+		assert.equal(w.chat.catchingUp, false);
 		assert.ok(got.some(e => e.type === 'permission-requested'));
 		assert.equal(w.chat.state, 'running');
 		assert.equal(w.chat.pendingPermissions.length, 1);
