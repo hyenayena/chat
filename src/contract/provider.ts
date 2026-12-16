@@ -158,7 +158,8 @@ export interface ChatProvider {
 	ask(req: AskRequest, env: AskEnv): Promise<void>;
 	validModel(model: string): boolean;
 	// In yena's service: a call a window sends for the chat open here (live settings); throws on an unknown op.
-	hostCall?(op: string, arg: unknown): Promise<unknown>;
+	// `session`: the chat it is for (the service holds several, chat 0.7.52).
+	hostCall?(op: string, arg: unknown, session?: ChatSession): Promise<unknown>;
 	// In a window: the parts of a hosted chat read where the user looks (live shell, account pin); `dispose` on close.
 	hostedExtras?(session: ChatSession): HostedExtras | undefined;
 	// In yena's service: the live parts of its open chat the chat host sends to the windows.

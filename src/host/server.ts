@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {randomBytes, randomUUID} from 'node:crypto';
 import {chmodSync, lstatSync, mkdirSync, unlinkSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -51,6 +51,8 @@ type Run = {client: Client; req: CommandRunRequest; resolve: (r: CommandRunResul
 const OFF: CommandRunResult = {status: 'off', output: 'Console commands are not available here.', truncated: false, ms: 0};
 
 type Held = {
+	// The host's own id of this chat: a window that lost its connection joins it again by it (OpenedInfo.chat).
+	id: string;
 	provider: ChatProvider;
 	opened: OpenedChat;
 	origin: Origin;
@@ -63,6 +65,34 @@ type Held = {
 	profile?: ChatProfile;
 	unbind?: () => void;
 	unfeed?: () => void;
+	// The chat's events, numbered: a window that comes back gets what it missed (`since`), as far as they are kept.
+	log: EventLog;
+	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
+	lastActive: number;
+};
+
+type EventLog = {seq: number; items: {seq: number; frame: HostFrame; bytes: number}[]; bytes: number};
+
+// What a chat's log keeps for a window that comes back (a night of work fits; more and the window is told it missed some).
+export const LOG_LIMITS = {bytes: 8 * 1024 * 1024, events: 50_000} as const;
+/** Chats the service holds at once; past it the oldest idle one with no window and no question ends. */
+export const MAX_CHATS = 8;
+
+/** One chat the service holds, as the chat menu shows it. */
+export type HeldChatInfo = {
+	id: string;
+	providerId: string;
+	origin: Origin;
+	sessionId?: string;
+	title?: string;
+	state: string;
+	// Questions and permissions waiting for the user.
+	pending: number;
+	windows: number;
+	startedAt: number;
+	lastActive: number;
+	current: boolean;
+	profile?: string;
 };
 
 const SHELL_SNAP_MS = 100;
@@ -78,7 +108,7 @@ export type ChatHostDeps = {
 	profiles?: ProfileStore;
 };
 
-export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number};
+export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number; chats: number; waiting: number};
 
 export function snapshotOf(s: ChatSession, scrub: (t: string) => string): Snapshot {
 	const snap: Snapshot = {
@@ -131,19 +161,25 @@ function capDetail(lines: readonly unknown[]): unknown[] {
 	return out;
 }
 
+const pendingOf = (h: Held): number => h.opened.session.pendingPermissions.length;
+const working = (h: Held): boolean => h.opened.session.state === 'running' || pendingOf(h) > 0;
+
 /**
- * The chat that lives in yena's service: it opens through a provider here and outlives the windows; a window (and
- * the pin, through currentChat) only passes requests to it. One chat at a time, any number of attached windows.
+ * The chats that live in yena's service: each opens through a provider here and outlives the windows; a window (and
+ * the pin, through currentChat) only passes requests to one. Several chats at once (MAX_CHATS), each with any number
+ * of windows; a window that lost its connection joins its chat again and gets the events it missed.
  */
 export class ChatHost {
-	#held: Held | undefined;
+	readonly #chats = new Map<string, Held>();
+	// The chat used last (opened, joined, or sent to): the pin's and "chat continue"'s chat.
+	#current: Held | undefined;
 	#busy: Promise<void> = Promise.resolve();
 	readonly #clients = new Set<Client>();
 	readonly #deps: ChatHostDeps;
 	readonly #log: Logger;
 	#server: net.Server | undefined;
 	readonly #runs = new Map<string, Run>();
-	// The window that opened or joined last: the chat's console commands run there while it shows the chat.
+	// The window that opened or joined last: a chat's console commands run there while it shows that chat.
 	#console: Client | undefined;
 
 	constructor(deps: ChatHostDeps) {
@@ -151,26 +187,34 @@ export class ChatHost {
 		this.#log = deps.log ?? noopLog;
 	}
 
-	/** The chat's console tools: the commands of the window that shows it (as when the chat ran in the window), else the service's own. */
+	/** The console tools of the current chat (see #bridgeFor). */
 	readonly bridge: CommandBridge = {
-		list: () => this.#consoleClient()?.commands ?? this.#deps.commandBridge?.list() ?? [],
-		run: req => {
-			const client = this.#consoleClient();
-			if (!client) return this.#deps.commandBridge ? this.#deps.commandBridge.run(req) : Promise.resolve(OFF);
-			return new Promise(resolve => {
-				const id = randomUUID();
-				const onAbort = (): void => client.send({t: 'abort', id});
-				req.signal?.addEventListener('abort', onAbort, {once: true});
-				this.#runs.set(id, {client, req, resolve, unabort: () => req.signal?.removeEventListener('abort', onAbort)});
-				client.send({t: 'run', id, line: req.line, caller: req.caller, ...(req.timeoutMs !== undefined && {timeoutMs: req.timeoutMs})});
-			});
-		},
+		list: () => this.#bridgeFor(() => this.#current).list(),
+		run: req => this.#bridgeFor(() => this.#current).run(req),
 	};
 
-	#consoleClient(): Client | undefined {
+	/** A chat's console tools: the commands of a window that shows it (as when the chat ran in the window), else the service's own. */
+	#bridgeFor(held: () => Held | undefined): CommandBridge {
+		return {
+			list: () => this.#consoleClient(held())?.commands ?? this.#deps.commandBridge?.list() ?? [],
+			run: req => {
+				const client = this.#consoleClient(held());
+				if (!client) return this.#deps.commandBridge ? this.#deps.commandBridge.run(req) : Promise.resolve(OFF);
+				return new Promise(resolve => {
+					const id = randomUUID();
+					const onAbort = (): void => client.send({t: 'abort', id});
+					req.signal?.addEventListener('abort', onAbort, {once: true});
+					this.#runs.set(id, {client, req, resolve, unabort: () => req.signal?.removeEventListener('abort', onAbort)});
+					client.send({t: 'run', id, line: req.line, caller: req.caller, ...(req.timeoutMs !== undefined && {timeoutMs: req.timeoutMs})});
+				});
+			},
+		};
+	}
+
+	#consoleClient(held: Held | undefined): Client | undefined {
 		const c = this.#console;
-		if (c && c.commands && !c.socket.destroyed && (c.held === undefined || c.held === this.#held)) return c;
-		for (const other of this.#held?.clients ?? []) if (other.commands) return other;
+		if (c && c.commands && !c.socket.destroyed && (c.held === undefined || c.held === held)) return c;
+		for (const other of held?.clients ?? []) if (other.commands) return other;
 		return undefined;
 	}
 
@@ -184,17 +228,42 @@ export class ChatHost {
 	}
 
 	get current(): {provider: ChatProvider; opened: OpenedChat; origin: Origin} | undefined {
-		return this.#held && {provider: this.#held.provider, opened: this.#held.opened, origin: this.#held.origin};
+		const h = this.#current;
+		return h && {provider: h.provider, opened: h.opened, origin: h.origin};
+	}
+
+	/** The chats held here, the current one first, then the most recently active. */
+	list(): HeldChatInfo[] {
+		const all = [...this.#chats.values()].sort((a, b) => (a === this.#current ? -1 : b === this.#current ? 1 : b.lastActive - a.lastActive));
+		return all.map(h => {
+			const s = h.opened.session;
+			return {
+				id: h.id,
+				providerId: h.provider.id,
+				origin: h.origin,
+				...(s.sessionId !== undefined && {sessionId: s.sessionId}),
+				...(s.title !== undefined && {title: h.opened.scrub(s.title)}),
+				state: s.state,
+				pending: pendingOf(h),
+				windows: h.clients.size,
+				startedAt: h.startedAt,
+				lastActive: h.lastActive,
+				current: h === this.#current,
+				...(h.profile && {profile: h.profile.id}),
+			};
+		});
 	}
 
 	status(): HostStatus {
-		const h = this.#held;
+		const h = this.#current;
 		return {
 			open: h !== undefined,
 			...(h && {state: h.opened.session.state, providerId: h.provider.id}),
 			...(h?.opened.session.sessionId !== undefined && {session8: h.opened.session.sessionId.slice(0, 8)}),
 			clients: this.#clients.size,
 			windows: h?.clients.size ?? 0,
+			chats: this.#chats.size,
+			waiting: [...this.#chats.values()].filter(c => pendingOf(c) > 0).length,
 		};
 	}
 
@@ -224,17 +293,17 @@ export class ChatHost {
 		});
 	}
 
-	/** Opens a new chat here (the pin's "new chat"); the windows of the old one are told it was replaced. */
+	/** Opens a new chat here (the pin's "new chat"); the chats already open stay. */
 	openNew(providerId: string, origin: Origin): Promise<void> {
 		return this.#serial(async () => {
 			await this.#replace(providerId, {origin, fresh: true}, undefined);
 		});
 	}
 
-	/** A provider left (its module's reload): its chat here ends; the windows are told and can open one again. */
+	/** A provider left (its module's reload): its chats here end; the windows are told and can open one again. */
 	dropProvider(id: string): Promise<void> {
 		return this.#serial(async () => {
-			if (this.#held?.provider.id === id) await this.#drop('its provider was reloaded');
+			for (const h of [...this.#chats.values()]) if (h.provider.id === id) await this.#drop(h, 'its provider was reloaded');
 		});
 	}
 
@@ -244,7 +313,7 @@ export class ChatHost {
 		// Resolves once the socket is gone, so a new host (the module's reload) can listen on the same path.
 		const closed = server ? new Promise<void>(resolve => server.close(() => resolve())) : Promise.resolve();
 		for (const c of this.#clients) c.socket.destroy();
-		await this.#drop('yena stopped');
+		for (const h of [...this.#chats.values()]) await this.#drop(h, 'yena stopped');
 		await closed;
 	}
 
@@ -356,7 +425,7 @@ export class ChatHost {
 			return;
 		}
 		const held = client.held;
-		if (!held || held !== this.#held) return;
+		if (!held || this.#chats.get(held.id) !== held) return;
 		const s = held.opened.session;
 		const scrub = held.opened.scrub;
 		const refused = (err: unknown): void => {
@@ -366,6 +435,7 @@ export class ChatHost {
 		try {
 			switch (frame.t) {
 				case 'send':
+					this.#touch(held);
 					s.send(frame.text, {...(frame.command && {command: true}), ...(frame.context !== undefined && {context: frame.context}), ...(frame.time !== undefined && {time: frame.time})});
 					return;
 				case 'steer':
@@ -401,7 +471,7 @@ export class ChatHost {
 					return;
 				}
 				case 'end':
-					void this.#serial(() => this.#drop('ended', true));
+					void this.#serial(() => this.#drop(held, 'ended', true));
 					return;
 				case 'call': {
 					const call = held.provider.hostCall;
@@ -409,7 +479,7 @@ export class ChatHost {
 						client.send({t: 'rpc', id: frame.id, ok: false, error: 'not supported'});
 						return;
 					}
-					void call.call(held.provider, frame.op, frame.arg).then(
+					void call.call(held.provider, frame.op, frame.arg, s).then(
 						value => client.send({t: 'rpc', id: frame.id, ok: true, ...(value !== undefined && {value: scrubDeep(value, scrub)})}),
 						err => client.send({t: 'rpc', id: frame.id, ok: false, error: scrub(err instanceof Error ? err.message : 'failed').slice(0, 2000)}),
 					);
@@ -428,7 +498,6 @@ export class ChatHost {
 			refused(err);
 		}
 	}
-
 	async #rpc(held: Held, op: RpcOp, arg: string | undefined): Promise<unknown> {
 		const s = held.opened.session;
 		const need = (): string => {
@@ -485,28 +554,52 @@ export class ChatHost {
 		}
 	}
 
-	#attachable(req: HostOpenRequest, providerId: string): boolean {
-		const h = this.#held;
-		if (!h || req.attach !== true || h.provider.id !== providerId) return false;
-		const s = h.opened.session;
-		if (s.state === 'closed') return false;
-		if (req.resume !== undefined) return !req.fork && (s.sessionId === req.resume || h.opened.resume === req.resume);
-		// A new chat joins only one that is working; "continue" also joins one with a session, while an empty one gives way to the last session.
-		const working = s.state === 'running' || s.pendingPermissions.length > 0;
-		return req.fresh ? working : working || s.sessionId !== undefined;
+	/** The held chat an open joins, or undefined when it opens a new one. */
+	#find(req: HostOpenRequest, providerId: string): Held | undefined {
+		const all = [...this.#chats.values()].filter(h => h.opened.session.state !== 'closed');
+		// A window that lost its connection names its chat: the same provider's, never another's.
+		if (req.chat !== undefined) {
+			const h = this.#chats.get(req.chat);
+			return h && h.opened.session.state !== 'closed' && (providerId === '' || h.provider.id === providerId) ? h : undefined;
+		}
+		const mine = all.filter(h => h.provider.id === providerId);
+		// A session held here is joined, never opened a second time beside itself (a fork is a new session).
+		if (req.resume !== undefined) return req.fork ? undefined : mine.find(h => h.opened.session.sessionId === req.resume || h.opened.resume === req.resume);
+		if (req.attach !== true) return undefined;
+		const byRecent = mine.sort((a, b) => (a === this.#current ? -1 : b === this.#current ? 1 : b.lastActive - a.lastActive));
+		// A question waiting for the user first, then one at work; "continue" also joins one with a session.
+		const asking = byRecent.find(h => pendingOf(h) > 0);
+		if (asking) return asking;
+		const busy = byRecent.find(working);
+		if (busy || req.fresh) return busy;
+		// An empty new chat (no session yet) gives way to the last session, which the provider opens.
+		return byRecent.find(h => h.opened.session.sessionId !== undefined);
 	}
 
 	async #open(client: Client, requested: string, req: HostOpenRequest): Promise<void> {
-		// Empty: the open chat's provider, else the one in the Chat settings.
-		const providerId = requested !== '' ? requested : (this.#held?.provider.id ?? (await this.#deps.defaultProvider?.()) ?? '');
+		// Empty: the current chat's provider, else the one in the Chat settings.
+		const providerId = requested !== '' ? requested : (this.#current?.provider.id ?? (await this.#deps.defaultProvider?.()) ?? '');
 		if (client.commands) this.#console = client;
-		if (this.#attachable(req, providerId)) {
-			const h = this.#held!;
-			this.#join(client, h, true);
-			this.#log.info('chat host attached', {client: client.id, windows: h.clients.size});
+		const found = this.#find(req, req.chat !== undefined ? requested : providerId);
+		if (found) {
+			this.#join(client, found, true, req.since);
+			this.#log.info('chat host attached', {client: client.id, windows: found.clients.size, chats: this.#chats.size, back: req.chat !== undefined});
 			return;
 		}
+		// The chat a window came back to ended while it was away: it is told so, and opens or picks another.
+		if (req.chat !== undefined) throw new Error('The chat ended while this window was away');
 		await this.#replace(providerId, req, client);
+	}
+
+	/** Makes room for one more chat: chats nobody wrote in and nobody shows end; then, past MAX_CHATS, the oldest idle one with no window and no question; none such refuses. */
+	async #makeRoom(): Promise<void> {
+		for (const h of [...this.#chats.values()]) {
+			if (h.clients.size === 0 && !working(h) && h.opened.session.sessionId === undefined && h.opened.resume === undefined) await this.#drop(h, 'an empty chat closed', true);
+		}
+		if (this.#chats.size < MAX_CHATS) return;
+		const idle = [...this.#chats.values()].filter(h => h.clients.size === 0 && !working(h)).sort((a, b) => a.lastActive - b.lastActive)[0];
+		if (!idle) throw new Error(`${MAX_CHATS} chats are open in yena and each is working or shown; end one first`);
+		await this.#drop(idle, 'too many chats were open; the oldest idle one closed');
 	}
 
 	async #replace(providerId: string, req: HostOpenRequest, client: Client | undefined): Promise<void> {
@@ -518,32 +611,59 @@ export class ChatHost {
 			if (!this.#deps.profiles) throw new Error('Module chats do not open here');
 		}
 		await provider.admit(req.origin);
-		await this.#drop('replaced by a new chat', true);
+		await this.#makeRoom();
 		const notice = (text: string): void => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)});
+		const ref: {held?: Held} = {};
 		const env: OpenEnv = {
 			print: notice,
 			notice,
 			wait: () => Promise.resolve(false),
-			commandBridge: this.bridge,
+			commandBridge: this.#bridgeFor(() => ref.held),
 		};
+		const {chat: _chat, since: _since, ...open} = req;
 		// The service is the background: the chat runs here, never in a runner of its own.
-		const opened = await provider.open({...req, attach: false, keep: false}, env);
+		const opened = await provider.open({...open, attach: false, keep: false}, env);
 		if (!opened) throw new Error('Another session is running; close it first');
-		const held: Held = {provider, opened, origin: req.origin, startedAt: Date.now(), clients: new Set(), unsubscribe: () => undefined};
+		const now = Date.now();
+		const held: Held = {
+			id: randomBytes(8).toString('hex'),
+			provider,
+			opened,
+			origin: req.origin,
+			startedAt: now,
+			clients: new Set(),
+			unsubscribe: () => undefined,
+			log: {seq: 0, items: [], bytes: 0},
+			lastActive: now,
+		};
+		ref.held = held;
 		held.unsubscribe = opened.session.subscribe(e => this.#onEvent(held, e));
 		this.#feed(held);
 		if (req.profile && this.#deps.profiles) this.#bindProfile(held, req.profile, this.#deps.profiles);
-		this.#held = held;
-		setCurrentChat({providerId: provider.id, origin: req.origin, session: opened.session, opened, ...(req.profile && {profile: req.profile})});
-		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh});
+		this.#chats.set(held.id, held);
+		this.#touch(held);
+		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh, chats: this.#chats.size});
 		if (client) this.#join(client, held, false);
 	}
 
-	#join(client: Client, held: Held, reattached: boolean): void {
+	/** The chat was used now: it becomes the current one (the pin's, "chat continue"'s). */
+	#touch(held: Held): void {
+		held.lastActive = Date.now();
+		if (this.#current === held) return;
+		this.#current = held;
+		setCurrentChat({providerId: held.provider.id, origin: held.origin, session: held.opened.session, opened: held.opened, ...(held.profile && {profile: held.profile})});
+	}
+
+	#join(client: Client, held: Held, reattached: boolean, since?: number): void {
 		client.held?.clients.delete(client);
 		client.held = held;
 		held.clients.add(client);
+		this.#touch(held);
 		const o = held.opened;
+		const log = held.log;
+		const first = log.items[0]?.seq ?? log.seq + 1;
+		// A window that comes back gets the events it missed, then the snapshot; one that missed more than is kept is told.
+		const replay = since !== undefined && since <= log.seq ? (since + 1 >= first ? 'replay' : 'gap') : undefined;
 		// A window that joins a chat with messages shows them: the session it is in now (a fresh chat has one after its first answer).
 		const resume = reattached ? (o.session.sessionId ?? o.resume) : o.resume;
 		const info: OpenedInfo = {
@@ -555,8 +675,15 @@ export class ChatHost {
 			...(reattached && {reattached: {startedAt: held.startedAt}}),
 			admits: admitted(o),
 			...(held.feeds && (held.feeds.shell || held.feeds.pin) && {feeds: {...(held.feeds.shell && {shell: {hasTmp: held.feeds.shell.hasTmp}}), ...(held.feeds.pin && {pin: true as const})}}),
+			chat: held.id,
+			seq: replay === 'replay' ? since! : log.seq,
+			...(replay && {back: replay}),
 		};
 		client.send({t: 'opened', info: scrubDeep(info, o.scrub), snap: snapshotOf(o.session, o.scrub)});
+		if (replay === 'replay') {
+			for (const item of log.items) if (item.seq > since!) client.send(item.frame);
+			client.send({t: 'snap', snap: snapshotOf(o.session, o.scrub)});
+		}
 		const f = held.feeds;
 		if (f?.shell) client.send({t: 'shell', snap: scrubDeep(f.shell.feed.get(), o.scrub)});
 		if (f?.pin) client.send(pinFrame(f.pin.current(), o.scrub));
@@ -644,15 +771,26 @@ export class ChatHost {
 
 	#onEvent(held: Held, e: ChatEvent): void {
 		const event = scrubDeep(e, held.opened.scrub);
-		for (const c of held.clients) c.send({t: 'event', event});
-		if (e.type === 'state' && e.state === 'closed' && this.#held === held) void this.#serial(() => this.#drop('the chat ended'));
+		const log = held.log;
+		const frame: HostFrame = {t: 'event', event, seq: ++log.seq};
+		const bytes = JSON.stringify(event).length + 32;
+		log.items.push({seq: log.seq, frame, bytes});
+		log.bytes += bytes;
+		while (log.items.length > 0 && (log.bytes > LOG_LIMITS.bytes || log.items.length > LOG_LIMITS.events)) log.bytes -= log.items.shift()!.bytes;
+		if (e.type === 'sent' || e.type === 'permission-requested') held.lastActive = Date.now();
+		for (const c of held.clients) c.send(frame);
+		if (e.type === 'state' && e.state === 'closed' && this.#chats.get(held.id) === held) void this.#serial(() => this.#drop(held, 'the chat ended'));
 	}
 
-	async #drop(reason: string, end = false): Promise<void> {
-		const held = this.#held;
-		if (!held) return;
-		this.#held = undefined;
-		setCurrentChat(undefined);
+	async #drop(held: Held, reason: string, end = false): Promise<void> {
+		if (this.#chats.get(held.id) !== held) return;
+		this.#chats.delete(held.id);
+		if (this.#current === held) {
+			const next = [...this.#chats.values()].sort((a, b) => b.lastActive - a.lastActive)[0];
+			this.#current = undefined;
+			if (next) this.#touch(next);
+			else setCurrentChat(undefined);
+		}
 		held.unsubscribe();
 		held.unfeed?.();
 		held.unbind?.();
@@ -667,6 +805,6 @@ export class ChatHost {
 		} finally {
 			await held.opened.flush().catch(err => this.#log.warn('chat host flush failed', {err}));
 		}
-		this.#log.info('chat host closed', {reason, ms: Date.now() - held.startedAt});
+		this.#log.info('chat host closed', {reason, ms: Date.now() - held.startedAt, chats: this.#chats.size});
 	}
 }

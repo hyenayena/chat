@@ -17,6 +17,11 @@ import {noopLog} from '../log.js';
 import {createLineDecoder, encode, HISTORY_MAX, HOST_V, readHostFrame, type ClientFrame, type HostFrame, type HostOpenRequest, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
 
 const RPC_TIMEOUT_MS = 15_000;
+// Frames a view writes while its connection is being made again (answers, a message): more are dropped.
+const AWAY_FRAMES = 64;
+// Between attempts to join the chat again: quick at first, then every half minute until it works or the chat ends.
+const REJOIN_MS = [500, 1000, 2000, 5000, 10_000, 30_000];
+const REJOIN_ANSWER_MS = 15_000;
 const OPEN_TIMEOUT_MS = 10 * 60_000;
 const HELLO_TIMEOUT_MS = 1500;
 
@@ -55,7 +60,7 @@ export class RemoteChat implements ChatSession {
 	#pending: PermissionRequest[];
 	readonly #listeners = new Set<(e: ChatEvent) => void>();
 	readonly #rpcs = new Map<string, Rpc>();
-	readonly #socket: HostStream;
+	#socket: HostStream;
 	readonly #log: Logger;
 	readonly #onLost: (reason: string) => void;
 	#closed = false;
@@ -68,9 +73,17 @@ export class RemoteChat implements ChatSession {
 	#pin: string | undefined;
 	readonly #pinSubs = new Set<() => void>();
 	readonly #shells = new Map<string, {resolve: (r: ShellRun) => void; onOutput?: (stream: 'stdout' | 'stderr', text: string) => void; off: () => void}>();
+	// The host's id of this chat and the number of the last event seen: what a window that lost its connection asks back with.
+	#chatId: string | undefined;
+	#seq = 0;
+	// While the connection is gone: frames the view writes wait here and go out once the chat is joined again.
+	#away: ClientFrame[] | undefined;
+	#rejoin: ((since: number) => void) | undefined;
 
-	constructor(socket: HostStream, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge) {
+	constructor(socket: HostStream, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge, info?: Pick<OpenedInfo, 'chat' | 'seq'>) {
 		this.#socket = socket;
+		this.#chatId = info?.chat;
+		this.#seq = info?.seq ?? 0;
 		this.#bridge = bridge;
 		this.#snap = snap;
 		this.#state = snap.state;
@@ -117,6 +130,14 @@ export class RemoteChat implements ChatSession {
 	}
 	get pendingPermissions(): readonly PermissionRequest[] {
 		return this.#pending;
+	}
+
+	/** The host's id of this chat (chat 0.7.52 hosts), and whether the connection to it is being made again now. */
+	get hostChatId(): string | undefined {
+		return this.#chatId;
+	}
+	get reconnecting(): boolean {
+		return this.#away !== undefined;
 	}
 
 	subscribe(cb: (e: ChatEvent) => void): () => void {
@@ -260,14 +281,16 @@ export class RemoteChat implements ChatSession {
 	onFrame(frame: HostFrame): void {
 		switch (frame.t) {
 			case 'event':
+				// A replay after a reconnect may repeat what was seen: each event counts once.
+				if (frame.seq !== undefined) {
+					if (frame.seq <= this.#seq) return;
+					this.#seq = frame.seq;
+				}
 				this.#onEvent(frame.event);
 				return;
-			case 'snap': {
-				const before = this.#state;
-				this.#applySnap(frame.snap);
-				if (before !== this.#state) this.#emit({type: 'state', state: this.#state});
+			case 'snap':
+				this.#reconcile(frame.snap);
 				return;
-			}
 			case 'notice':
 				this.#onLost(frame.text);
 				return;
@@ -399,10 +422,66 @@ export class RemoteChat implements ChatSession {
 		this.#shutdown();
 	}
 
-	#applySnap(s: Snapshot): void {
+	/** Takes the host's snapshot; what changed is told as events, so the view shows questions that came or went meanwhile. */
+	#reconcile(s: Snapshot): void {
+		const before = this.#state;
+		const had = this.#pending;
 		this.#snap = s;
 		this.#state = s.state;
 		this.#pending = [...s.pendingPermissions];
+		const now = new Set(this.#pending.map(r => r.id));
+		const old = new Set(had.map(r => r.id));
+		for (const r of had) if (!now.has(r.id)) this.#emit({type: 'permission-resolved', id: r.id, pending: this.#pending.length});
+		if (before !== this.#state) this.#emit({type: 'state', state: this.#state});
+		for (const r of this.#pending) if (!old.has(r.id)) this.#emit({type: 'permission-requested', request: r, pending: this.#pending.length});
+	}
+
+	/**
+	 * The connection to the host is gone (the app slept, the link started a new session): with a way back (`rejoin`)
+	 * the chat stays as it was and joins again; frames written meanwhile wait. Without one it is lost.
+	 */
+	away(reason: string, from?: HostStream): void {
+		// The end of a stream the chat no longer uses (an earlier one, after it joined again) changes nothing.
+		if (this.#closed || (from !== undefined && from !== this.#socket)) return;
+		if (!this.#rejoin || this.#chatId === undefined) {
+			this.lose(reason);
+			return;
+		}
+		if (this.#away) return;
+		this.#away = [];
+		for (const rpc of this.#rpcs.values()) {
+			clearTimeout(rpc.timer);
+			rpc.reject(new Error('Lost the connection to yena'));
+		}
+		this.#rpcs.clear();
+		this.#log.info('chat host connection lost; joining again', {seq: this.#seq});
+		this.#rejoin(this.#seq);
+	}
+
+	/** Set by openOverStream when the stream can be made again: how the chat joins again after `away`. */
+	setRejoin(rejoin: (since: number) => void): void {
+		this.#rejoin = rejoin;
+	}
+
+	/** Joined again over a new stream: frames written meanwhile go out, then the replay and the snapshot come in. */
+	rejoined(socket: HostStream, info: OpenedInfo, snap: Snapshot): void {
+		if (this.#closed) {
+			socket.destroy();
+			return;
+		}
+		this.#socket = socket;
+		if (info.chat !== undefined) this.#chatId = info.chat;
+		const queued = this.#away ?? [];
+		this.#away = undefined;
+		if (info.back === 'gap') {
+			this.#seq = info.seq ?? this.#seq;
+			this.#onLost('Some of what the chat did while this window was away is not shown here; Ctrl+O shows the whole transcript.');
+		}
+		// A replay brings its own snapshot after the events; otherwise this one is the chat as it is now.
+		if (info.back !== 'replay') this.#reconcile(snap);
+		for (const f of queued) this.#write(f);
+		this.offerCommands();
+		this.#log.info('chat host joined again', {back: info.back ?? 'none', queued: queued.length});
 	}
 
 	#onEvent(e: ChatEvent): void {
@@ -499,6 +578,10 @@ export class RemoteChat implements ChatSession {
 	}
 
 	#write(frame: ClientFrame): void {
+		if (this.#away) {
+			if (this.#away.length < AWAY_FRAMES) this.#away.push(frame);
+			return;
+		}
 		if (this.#socket.destroyed || !this.#socket.writable) return;
 		this.#socket.write(encode(frame));
 	}
@@ -522,6 +605,8 @@ export class RemoteChat implements ChatSession {
 		}
 		this.#shells.clear();
 		this.#pending = [];
+		this.#away = undefined;
+		this.#rejoin = undefined;
 		this.#socket.destroy();
 		if (wasRunning) this.#emit({type: 'turn-end', outcome: 'interrupted'});
 		this.#emit({type: 'state', state: 'closed'});
@@ -576,6 +661,11 @@ export type StreamOpenOptions = Omit<HostOpenOptions, 'socketPath' | 'uid'> & {
 	connecting?: boolean;
 	/** Called with the chat once it is open (e.g. to read its project's branch and files through it). */
 	onChat?: (chat: RemoteChat) => void;
+	/**
+	 * A new stream to the host, made when this one is gone (the yena app's link tunnel after a new link session): the
+	 * chat then joins again and gets what it missed instead of ending. Resolves when a stream can be made (the link is up).
+	 */
+	reconnect?: () => Promise<HostStream>;
 };
 
 /** Opens (or joins) the chat in yena's service over a stream to its chat host: the hello, the open, then the chat. */
@@ -637,20 +727,111 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 				else if (f.t === 'opened') {
 					phase = 'done';
 					clearTimeout(timer);
-					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge);
+					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge, f.info);
+					const reconnect = opts.reconnect;
+					if (reconnect) {
+						const c = chat;
+						c.setRejoin(since => void rejoin(c, reconnect, providerId, req, since, log));
+					}
 					opts.onChat?.(chat);
 					resolve(openedOf(chat, f.info));
 				}
 			}
 		});
 		socket.on('error', (err?: Error) => {
-			if (chat) chat.lose('Lost the connection to yena.');
+			if (chat) chat.away('Lost the connection to yena.', socket);
 			else fail(phase === 'connect' || phase === 'hello' ? new HostUnavailable((err as NodeJS.ErrnoException | undefined)?.code ?? 'error') : new Error('Lost the connection to yena'));
 		});
 		socket.on('close', () => {
-			if (chat) chat.lose('Lost the connection to yena.');
+			if (chat) chat.away('Lost the connection to yena.', socket);
 			else fail(phase === 'connect' || phase === 'hello' ? new HostUnavailable('closed') : new Error('yena closed the connection'));
 		});
+	});
+}
+
+class ChatGone extends Error {}
+
+/** Joins a chat again over a new stream until it works, the chat is gone (it ended meanwhile) or the view left it. */
+async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, providerId: string, req: HostOpenRequest, since: number, log: Logger): Promise<void> {
+	const id = chat.hostChatId;
+	if (id === undefined) return chat.lose('Lost the connection to yena.');
+	const closed = (): boolean => chat.state === 'closed';
+	for (let attempt = 0; !closed(); attempt++) {
+		if (attempt > 0) await new Promise(r => setTimeout(r, REJOIN_MS[Math.min(attempt - 1, REJOIN_MS.length - 1)]).unref?.());
+		if (closed()) return;
+		let socket: HostStream;
+		try {
+			socket = await reconnect();
+		} catch (err) {
+			log.info('chat host stream not made', {err: err instanceof Error ? err.name : 'error'});
+			continue;
+		}
+		try {
+			await joinOver(socket, chat, providerId, {origin: req.origin, fresh: false, chat: id, since}, log);
+			return;
+		} catch (err) {
+			socket.destroy();
+			if (err instanceof ChatGone) return chat.lose(err.message);
+			log.info('chat host join failed; trying again', {attempt});
+		}
+	}
+}
+
+/** The hello and the open on a new stream; once opened every frame goes to the chat, and a loss starts over. */
+function joinOver(socket: HostStream, chat: RemoteChat, providerId: string, req: HostOpenRequest, log: Logger): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const decode = createLineDecoder();
+		let phase: 'hello' | 'open' | 'joined' | 'failed' = 'hello';
+		const fail = (err: Error): void => {
+			if (phase === 'joined' || phase === 'failed') return;
+			phase = 'failed';
+			clearTimeout(timer);
+			reject(err);
+		};
+		const timer = setTimeout(() => fail(new Error('no answer')), REJOIN_ANSWER_MS);
+		timer.unref?.();
+		socket.on('data', (chunk?: Buffer) => {
+			let frames: HostFrame[];
+			try {
+				frames = decode(chunk as Buffer).flatMap(raw => {
+					const f = readHostFrame(raw);
+					return f ? [f] : [];
+				});
+			} catch (err) {
+				log.warn('chat host frame refused', {field: err instanceof ContractError ? err.message : 'data'});
+				if (phase === 'joined') chat.lose('yena sent invalid data.');
+				else fail(new Error('invalid data'));
+				return;
+			}
+			for (const f of frames) {
+				if (phase === 'failed') return;
+				if (phase === 'joined') {
+					chat.onFrame(f);
+					continue;
+				}
+				if (phase === 'hello') {
+					if (f.t !== 'hello' || f.v !== HOST_V) return fail(new Error('version'));
+					phase = 'open';
+					socket.write(encode({t: 'open', provider: providerId, req}));
+					continue;
+				}
+				if (f.t === 'refused' || f.t === 'bye') return fail(new ChatGone(f.t === 'refused' ? `The chat ended while this window was away (${f.message}).` : `The chat ended: ${f.reason}.`));
+				if (f.t === 'opened') {
+					phase = 'joined';
+					clearTimeout(timer);
+					chat.rejoined(socket, f.info, f.snap);
+					resolve();
+				}
+			}
+		});
+		// Only the stream the chat joined over may send it away again; a failed attempt's end is its own.
+		const gone = (): void => {
+			if (phase === 'joined') chat.away('Lost the connection to yena.', socket);
+			else fail(new Error('closed'));
+		};
+		socket.on('error', gone);
+		socket.on('close', gone);
+		socket.write(encode({t: 'hello', v: HOST_V}));
 	});
 }
 

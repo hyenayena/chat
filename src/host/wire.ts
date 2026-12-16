@@ -57,7 +57,15 @@ export type OpenedInfo = {
 	admits: Origin[];
 	// The live parts the host sends with `shell` and `pin` frames (chat 0.7.43).
 	feeds?: {shell?: {hasTmp: boolean}; pin?: true};
+	// The host's id of this chat and the number of its last event the window has (chat 0.7.52): a window that lost its
+	// connection opens again with them (`chat`, `since`). `back`: it came back and gets the events it missed, then a
+	// snapshot (`replay`), or more were missed than the host keeps (`gap`).
+	chat?: string;
+	seq?: number;
+	back?: 'replay' | 'gap';
 };
+
+export const CHAT_ID = /^[0-9a-f]{16}$/;
 
 export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files' | 'lines';
 const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history', 'detail', 'branch', 'files', 'lines'];
@@ -66,7 +74,8 @@ export const HISTORY_MAX = 100;
 export const HISTORY_TEXT = 16 * 1024;
 
 // A module profile (chat 0.7.45) is plain data, checked as chat checks a module's (`checkProfile`).
-export type HostOpenRequest = OpenRequest;
+// `chat`, `since`: a window that lost its connection joins its chat again and gets the events after `since` (chat 0.7.52).
+export type HostOpenRequest = OpenRequest & {chat?: string; since?: number};
 
 export type ClientFrame =
 	| {t: 'hello'; v: number}
@@ -97,7 +106,7 @@ export type HostFrame =
 	| {t: 'hello'; v: number}
 	| {t: 'opened'; info: OpenedInfo; snap: Snapshot}
 	| {t: 'refused'; message: string}
-	| {t: 'event'; event: ChatEvent}
+	| {t: 'event'; event: ChatEvent; seq?: number}
 	| {t: 'snap'; snap: Snapshot}
 	| {t: 'notice'; text: string}
 	| {t: 'rpc'; id: string; ok: boolean; value?: unknown; error?: string}
@@ -171,12 +180,25 @@ function readInfo(v: unknown): OpenedInfo {
 		...(resume !== undefined && {resume}),
 		...(r !== undefined && {reattached: {startedAt: (r as Rec)['startedAt'] as number}}),
 		...(isRec(v['feeds']) && {feeds: readFeeds(v['feeds'])}),
+		...(v['chat'] !== undefined && {chat: chatId(v['chat'])}),
+		...(v['seq'] !== undefined && {seq: count(v['seq'], 'seq')}),
+		...((v['back'] === 'replay' || v['back'] === 'gap') && {back: v['back']}),
 		admits: list(v['admits'] ?? [], 'admits', x => {
 			if (!ORIGINS.includes(x as Origin)) throw new ContractError('admits');
 			return x as Origin;
 		}, 4),
 	};
 }
+
+const chatId = (v: unknown): string => {
+	if (typeof v !== 'string' || !CHAT_ID.test(v)) throw new ContractError('chat');
+	return v;
+};
+
+const count = (v: unknown, field: string): number => {
+	if (!Number.isSafeInteger(v) || (v as number) < 0) throw new ContractError(field);
+	return v as number;
+};
 
 const RECORD_TEXT = 8 * 1024;
 
@@ -209,7 +231,7 @@ export function readHostFrame(v: unknown): HostFrame | undefined {
 			return {t: 'refused', message: str(v['message'], 'message', 2000)};
 		case 'event': {
 			const event = readChatEvent(v['event']);
-			return event ? {t: 'event', event} : undefined;
+			return event ? {t: 'event', event, ...(v['seq'] !== undefined && {seq: count(v['seq'], 'seq')})} : undefined;
 		}
 		case 'snap':
 			return {t: 'snap', snap: readSnapshot(v['snap'])};
@@ -382,6 +404,8 @@ function readOpenRequest(v: unknown): HostOpenRequest {
 	}
 	const draft = optStr(v['draft'], 'draft', 64 * 1024);
 	if (draft !== undefined) req.draft = draft;
+	if (v['chat'] !== undefined) req.chat = chatId(v['chat']);
+	if (v['since'] !== undefined) req.since = count(v['since'], 'since');
 	if (v['profile'] !== undefined) {
 		try {
 			req.profile = checkProfile(v['profile']);

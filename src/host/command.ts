@@ -46,7 +46,7 @@ export function createChatHostCommand(deps: {log: Logger; socketPath?: string; d
 		service: true,
 		autostart: true,
 		agent: 'safe',
-		subcommands: [{name: 'status', usage: 'chat-host status', description: 'Whether a chat is open in the service, its state and how many windows show it', agent: 'safe'}],
+		subcommands: [{name: 'status', usage: 'chat-host status', description: 'How many chats are open in the service, which wait for an answer, the current one and its windows', agent: 'safe'}],
 		run: async (args, ctx) => {
 			const [sub] = args;
 			if (sub === undefined && !running && !ctx.signal) return start(ctx);
@@ -56,7 +56,11 @@ export function createChatHostCommand(deps: {log: Logger; socketPath?: string; d
 				return;
 			}
 			const s = running.status();
-			ctx.print(s.open ? `A ${s.providerId ?? ''} chat is open in the service: ${s.state ?? 'unknown'}${s.session8 ? `, session ${s.session8}` : ''}; ${s.windows} window${s.windows === 1 ? '' : 's'} show it.` : 'No chat is open in the service.');
+			if (!s.open) {
+				ctx.print('No chat is open in the service.');
+				return;
+			}
+			ctx.print(`${s.chats} chat${s.chats === 1 ? ' is' : 's are'} open in the service${s.waiting > 0 ? ` (${s.waiting} waiting for your answer)` : ''}. The current one: ${s.providerId ?? ''}, ${s.state ?? 'unknown'}${s.session8 ? `, session ${s.session8}` : ''}; ${s.windows} window${s.windows === 1 ? '' : 's'} show it.`);
 		},
 	};
 }

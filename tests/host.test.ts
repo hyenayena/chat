@@ -90,7 +90,7 @@ test('a window opens the chat in the service and drives it; events come back red
 	}
 });
 
-test('a second window joins a working chat; "continue" joins whatever is open; a new chat says bye to the old windows', async () => {
+test('a second window joins a working chat; "continue" joins whatever is open; a new chat opens beside the old one', async () => {
 	const t = await start();
 	try {
 		const first = await t.open();
@@ -108,17 +108,17 @@ test('a second window joins a working chat; "continue" joins whatever is open; a
 		third.close();
 
 		const ended: string[] = [];
-		const lost: string[] = [];
 		first.session.subscribe(e => e.type === 'state' && ended.push(e.state));
-		await t.open({origin: 'user', fresh: true, attach: false});
+		const fourth = await t.open({origin: 'user', fresh: true, attach: false});
 		await tick();
 		assert.equal(t.fake.opens.length, 2);
-		assert.equal(s.closed, 1);
-		assert.deepEqual(ended, ['closed']);
-		assert.equal(first.session.state, 'closed');
-		assert.ok(t.notices.some(n => n.includes('replaced by a new chat')));
-		assert.equal(lost.length, 0);
+		assert.equal(s.closed, 0, 'the first chat stays open');
+		assert.deepEqual(ended, []);
+		assert.notEqual(first.session.state, 'closed');
+		assert.equal(t.host.status().chats, 2);
+		assert.equal(currentChat()?.session, t.fake.sessions[1], 'the new chat is the current one');
 		second.close();
+		fourth.close();
 	} finally {
 		await t.done();
 	}
@@ -134,7 +134,7 @@ test('"continue" does not join an empty new chat: it opens the last session inst
 		assert.equal(t.fake.opens.length, 2, 'opened again, not joined');
 		assert.deepEqual(t.fake.opens[1], {origin: 'user', fresh: false, attach: false, keep: false});
 		assert.ok(!cont.reattached);
-		assert.equal(s.closed, 1);
+		assert.equal(s.closed, 0, 'the empty chat a window still shows stays');
 		first.close();
 		cont.close();
 	} finally {
@@ -496,6 +496,200 @@ test('without a profile store the host refuses a module chat', async () => {
 		const profile = {id: 'clan', owner: 'clan', appendSystemPrompt: 'M.', mainTools: ['Agent'], agents: {a: {description: 'd', prompt: 'p', label: 'A', tone: 'teal' as const}}};
 		await assert.rejects(openOverStream(sock, 'fake', {origin: 'user', fresh: true, profile}, {notice: () => {}}), /Module chats do not open here/);
 	} finally {
+		await t.done();
+	}
+});
+
+const ids = ['aaaaaaaa-0001', 'aaaaaaaa-0002', 'aaaaaaaa-0003', 'aaaaaaaa-0004', 'aaaaaaaa-0005', 'aaaaaaaa-0006', 'aaaaaaaa-0007', 'aaaaaaaa-0008', 'aaaaaaaa-0009', 'aaaaaaaa-0010'];
+
+/** A fake whose every open gets a session of its own (the resume's id, else the next of `ids`). */
+function parallelFake(): Fake {
+	let n = 0;
+	const fake = makeProvider({opened: {scrub: t => t.replaceAll('sk-secret', '[key]')}});
+	const open = fake.provider.open.bind(fake.provider);
+	fake.provider.open = async (req, env) => {
+		const opened = await open(req, env);
+		const s = opened!.session as unknown as {sessionId: string | undefined};
+		s.sessionId = req.resume ?? ids[n++];
+		return opened;
+	};
+	return fake;
+}
+
+test('chats run side by side: a resume of a held session joins it; the list shows each with its questions', async () => {
+	const t = await start(parallelFake());
+	try {
+		const a = await t.open({origin: 'user', fresh: true, attach: false});
+		const sa = t.fake.sessions[0]!;
+		sa.state = 'running';
+		const b = await t.open({origin: 'user', fresh: true, attach: false});
+		assert.equal(t.fake.opens.length, 2, 'a new chat opens while the first works');
+		const sb = t.fake.sessions[1]!;
+		(sa as unknown as {pendingPermissions: PermissionRequest[]}).pendingPermissions = [tool];
+		sa.emit({type: 'permission-requested', request: tool, pending: 1});
+		await tick();
+		const list = t.host.list();
+		assert.equal(list.length, 2);
+		assert.equal(list[0]!.sessionId, sb.sessionId, 'the current chat first');
+		assert.deepEqual(list.map(c => c.pending), [0, 1]);
+		assert.equal(t.host.status().waiting, 1);
+
+		a.close();
+		b.close();
+		const again = await t.open({origin: 'user', fresh: false, resume: sa.sessionId!});
+		assert.equal(t.fake.opens.length, 2, 'the held session is joined, never opened a second time');
+		assert.ok(again.reattached);
+		assert.equal(again.session.pendingPermissions.length, 1, 'its question waits for the window');
+		const fork = await t.open({origin: 'user', fresh: false, resume: sa.sessionId!, fork: true});
+		assert.equal(t.fake.opens.length, 3, 'a fork is a new session');
+		again.close();
+		fork.close();
+
+		// At the start of the app ("chat": fresh, attach) the chat with a question is joined first.
+		sa.state = 'idle';
+		const atStart = await t.open({origin: 'user', fresh: true, attach: true});
+		assert.equal(atStart.session.pendingPermissions.length, 1);
+		atStart.close();
+	} finally {
+		await t.done();
+	}
+});
+
+test('past the most chats the oldest idle one without a window ends; when each works or is shown, a new one is refused', async () => {
+	const {MAX_CHATS} = await import('../src/host/server.js');
+	const t = await start(parallelFake());
+	try {
+		const windows: OpenedChat[] = [];
+		for (let i = 0; i < MAX_CHATS; i++) windows.push(await t.open({origin: 'user', fresh: true, attach: false}));
+		assert.equal(t.host.status().chats, MAX_CHATS);
+		await assert.rejects(t.open({origin: 'user', fresh: true, attach: false}), /end one first/);
+		windows[0]!.close();
+		windows[1]!.close();
+		await tick();
+		await t.open({origin: 'user', fresh: true, attach: false});
+		assert.equal(t.host.status().chats, MAX_CHATS);
+		assert.equal(t.fake.sessions[0]!.closed, 1, 'the oldest idle chat without a window ended');
+		assert.equal(t.fake.sessions[1]!.closed, 0);
+	} finally {
+		await t.done();
+	}
+});
+
+/** A window over a stream that the test can cut, which makes it again when let (the yena app's tunnel). */
+async function streamWindow(t: Awaited<ReturnType<typeof start>>, req: Parameters<typeof openOverStream>[2] = {origin: 'user', fresh: true, attach: true}) {
+	const {connect} = await import('node:net');
+	const made = async () => {
+		const sock = connect(t.socketPath);
+		await new Promise<void>(r => sock.once('connect', () => r()));
+		return sock;
+	};
+	let current = await made();
+	let gate: Promise<void> = Promise.resolve();
+	let open: () => void = () => {};
+	let remakes = 0;
+	const notices: string[] = [];
+	let chat: RemoteChat | undefined;
+	const opened = await openOverStream(current, 'fake', req, {notice: n => notices.push(n)}, {
+		onChat: c => (chat = c),
+		reconnect: async () => {
+			await gate;
+			remakes++;
+			current = await made();
+			return current;
+		},
+	});
+	return {
+		opened,
+		chat: chat!,
+		notices,
+		get remakes() {
+			return remakes;
+		},
+		/** Cuts the stream; the window joins again only once `let` is called. */
+		cut() {
+			gate = new Promise(r => (open = r));
+			current.destroy();
+		},
+		let: () => open(),
+	};
+}
+
+test('a window that lost its stream joins its chat again: what it missed comes in order, questions too, and what it wrote meanwhile goes out', async () => {
+	const t = await start(parallelFake());
+	try {
+		const w = await streamWindow(t);
+		const s = t.fake.sessions[0]!;
+		const got: ChatEvent[] = [];
+		w.opened.session.subscribe(e => got.push(e));
+		s.emit({type: 'ui', event: {kind: 'text', messageId: 'm', text: 'one'}});
+		await tick();
+		w.cut();
+		await tick();
+		assert.notEqual(w.chat.state, 'closed', 'the chat waits to join again instead of ending');
+		assert.equal(w.chat.reconnecting, true);
+		s.state = 'running';
+		s.emit({type: 'state', state: 'running'});
+		s.emit({type: 'ui', event: {kind: 'text', messageId: 'm', text: 'two sk-secret'}});
+		(s as unknown as {pendingPermissions: PermissionRequest[]}).pendingPermissions = [tool];
+		s.emit({type: 'permission-requested', request: tool, pending: 1});
+		w.chat.setMode('plan');
+		w.let();
+		await tick(800);
+		assert.equal(w.chat.reconnecting, false);
+		assert.equal(w.remakes, 1);
+		const texts = got.flatMap(e => (e.type === 'ui' && e.event.kind === 'text' ? [e.event.text] : []));
+		assert.deepEqual(texts, ['one', 'two [key]'], 'each event once, in order, redacted');
+		assert.ok(got.some(e => e.type === 'permission-requested'));
+		assert.equal(w.chat.state, 'running');
+		assert.equal(w.chat.pendingPermissions.length, 1);
+		assert.deepEqual(s.modes, ['plan'], 'what the window wrote while away went out once it was back');
+		assert.equal(t.fake.opens.length, 1, 'joined, never opened again');
+		assert.deepEqual(w.notices, []);
+
+		// Answered elsewhere while away: the question goes away in this window too.
+		w.cut();
+		await tick();
+		(s as unknown as {pendingPermissions: PermissionRequest[]}).pendingPermissions = [];
+		s.emit({type: 'permission-resolved', id: 'p1', pending: 0});
+		w.let();
+		await tick(800);
+		assert.equal(w.chat.pendingPermissions.length, 0);
+		assert.ok(got.some(e => e.type === 'permission-resolved'));
+		w.opened.close();
+	} finally {
+		await t.done();
+	}
+});
+
+test('a window away longer than the chat\'s log is told it missed some; a chat that ended meanwhile ends in the window', async () => {
+	const {LOG_LIMITS} = await import('../src/host/server.js');
+	const limits = LOG_LIMITS as {events: number};
+	const kept = limits.events;
+	const t = await start(parallelFake());
+	try {
+		limits.events = 2;
+		const w = await streamWindow(t);
+		const s = t.fake.sessions[0]!;
+		w.cut();
+		await tick();
+		for (const text of ['a', 'b', 'c', 'd']) s.emit({type: 'ui', event: {kind: 'text', messageId: 'm', text}});
+		w.let();
+		await tick(800);
+		assert.ok(w.notices.some(n => n.includes('not shown here')), 'told it missed some');
+		assert.notEqual(w.chat.state, 'closed');
+
+		w.cut();
+		await tick();
+		await new Promise<void>(r => setTimeout(r, 10));
+		s.state = 'closed';
+		s.emit({type: 'state', state: 'closed'});
+		await tick();
+		w.let();
+		await tick(800);
+		assert.equal(w.chat.state, 'closed');
+		assert.ok(w.notices.some(n => n.includes('ended')));
+	} finally {
+		limits.events = kept;
 		await t.done();
 	}
 });

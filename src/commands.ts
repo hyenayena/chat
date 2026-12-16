@@ -1,13 +1,13 @@
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ArgumentDoc, Command, CommandContext, DevFailure, Dialog, EventBus, Logger, SettingsTab, SpanTone, StyledSpan, Subcommand} from '../../../src/api.js';
-import {line, printStyled, RELOAD_TOPIC, readReload, span} from './kit.js';
+import {asciiGlyphs, glyph, line, printStyled, RELOAD_TOPIC, readReload, span} from './kit.js';
 import {isInteractive, type ChatProvider, type ChatSession, type OpenedChat, type Origin, type ProviderCommand, type RunningInfo} from './contract/provider.js';
 import {makeScrub} from './contract/scrub.js';
 import {usageLines} from './contract/usage.js';
 import {clockTime} from './clock-time.js';
 import {createFixCommand} from './fix.js';
-import {createChatHostCommand} from './host/command.js';
+import {chatHost, createChatHostCommand} from './host/command.js';
 import {createChatHub, sendRefused, type ChatHub, type HeldChat} from './hub.js';
 import {currentChat} from './current.js';
 import {errClass, noopLog} from './log.js';
@@ -450,6 +450,35 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 
 	const currentSessionId = async (provider: ChatProvider): Promise<string | undefined> => live()?.session.sessionId ?? (await provider.lastSession());
 
+	/**
+	 * The chat menu: the chats the service holds come first, a question waiting for the user marked ⚠ (in the yena app,
+	 * which shows ! where its terminal has no such glyph), one at work ●; then the earlier chats.
+	 */
+	const menuItems = (sessions: Awaited<ReturnType<ChatProvider['sessions']>>, providerId: string, now: number, ctx: CommandContext): PickerItem[] => {
+		const ascii = ctx.mount !== undefined && asciiGlyphs(process.env);
+		const held = new Map((chatHost()?.list() ?? []).filter(c => c.providerId === providerId && c.sessionId !== undefined && c.profile === undefined).map(c => [c.sessionId!, c]));
+		const rank = (id: string): number => {
+			const c = held.get(id);
+			return !c ? 3 : c.pending > 0 ? 0 : c.state === 'running' ? 1 : 2;
+		};
+		const known = new Set(sessions.map(x => x.sessionId));
+		const rows = [
+			// A held chat whose transcript is not listed yet (it just started) is in the menu too.
+			...[...held.values()].filter(c => !known.has(c.sessionId!)).map(c => ({sessionId: c.sessionId!, title: c.title ?? 'New chat', modified: c.lastActive, prompts: undefined as number | undefined})),
+			...sessions.map(x => ({sessionId: x.sessionId, title: x.title, modified: x.modified, prompts: x.prompts as number | undefined})),
+		];
+		const order = rows.map((r, i) => ({r, i})).sort((a, b) => rank(a.r.sessionId) - rank(b.r.sessionId) || a.i - b.i).map(x => x.r);
+		return order.slice(0, 30).map(x => {
+			const c = held.get(x.sessionId);
+			const asking = c !== undefined && c.pending > 0;
+			const busy = c !== undefined && !asking && c.state === 'running';
+			const mark = asking ? `${glyph('warning', {ascii})} ` : busy ? `${glyph('bullet', {ascii})} ` : '';
+			const status = asking ? (c.pending === 1 ? 'waiting for your answer' : `${c.pending} questions wait for you`) : busy ? 'working' : c ? 'open' : undefined;
+			const meta = [status, ago(x.modified, now), x.prompts !== undefined ? `${x.prompts} msg` : undefined].filter(Boolean).join(' · ');
+			return {id: x.sessionId, label: `${mark}${x.title}`, meta};
+		});
+	};
+
 	const resumeChat = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 1) throw new Error(RESUME_USAGE);
 		remember(ctx);
@@ -474,7 +503,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 			title: 'Resume a chat',
 			empty: 'No earlier chats in this project',
 			action: 'resume',
-			items: sessions.slice(0, 30).map(x => ({id: x.sessionId, label: x.title, meta: `${ago(x.modified, now)} · ${x.prompts} msg`})),
+			items: menuItems(sessions, provider.id, now, ctx),
 		});
 		if (picked) await start(picked);
 	};
