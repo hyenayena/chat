@@ -10,6 +10,7 @@ import {readGitBranch} from './git-head.js';
 import {errClass, noopLog} from './log.js';
 import type {ProfileStore} from './profile-bindings.js';
 import {createShellPanel} from './shell-panel.js';
+import {createImageSource, type ImageSource} from './image-source.js';
 import {createShellRunner} from './shell-run.js';
 import {editInEditor} from './terminal.js';
 import type {ChatStartProps, ChatUiHelpers, ChatViewProps, ListPickerProps} from './public-ui.js';
@@ -51,6 +52,10 @@ export type FlowDeps = {
 	 * lines run there or not at all (no runShell: the view says they are not available).
 	 */
 	remote?: {readBranch: (dir: string) => Promise<string | undefined>; listFiles: (dir: string) => Promise<string[]>; runShell?: ShellRunner};
+	/** Where the window runs: pictures come from there (this computer's clipboard and files by default). */
+	images?: ImageSource;
+	/** The window runs on another computer than the chat: a file the model made is saved there; gives its path. */
+	saveFile?: (name: string, bytes: Uint8Array) => Promise<string>;
 };
 
 const defaultIsTTY = (): boolean => process.stdout.isTTY === true;
@@ -151,6 +156,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 		formatBanner({build: deps.build, model: opened?.model ?? model, columns, ...(deps.bannerNotes && {notes: deps.bannerNotes.get()})}, opened?.scrub ?? preScrub, pawStep === undefined ? undefined : {pawStep, ...(glint !== undefined && {glint})});
 
 	let projectFiles: readonly string[] = [];
+	const images = deps.images ?? createImageSource();
 	let filesRequested = false;
 	const files = (): readonly string[] => {
 		if (!filesRequested) {
@@ -260,6 +266,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					...(req.resume && !req.fork && {initialSessionId: req.resume}),
 					...(req.draft && {initialDraft: req.draft}),
 					files,
+					images,
 					...(deps.inputMode && {inputMode: deps.inputMode}),
 					...(deps.phraseMotion && {phraseMotion: deps.phraseMotion}),
 					...(control.refresh && {refreshPrints: control.refresh}),
@@ -382,6 +389,8 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					...(deps.onInbox && {onInbox: deps.onInbox}),
 					...(runShell && {runShell: (req: Parameters<ShellRunner>[0]) => runShell({...req, signal: AbortSignal.any([req.signal, lifetime.signal])})}),
 					files,
+					images,
+					...(deps.saveFile && {saveFile: deps.saveFile}),
 					loadTranscript: async () => {
 						const id = session.sessionId;
 						if (!id) return [];

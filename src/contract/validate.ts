@@ -2,6 +2,7 @@ import type {AgentItem, ChatEvent, ChatState, ContextInfo, RouteInfo, ToolPatch,
 import {ACCOUNT_REASONS, ROUTE_OUTCOMES, ROUTE_SOURCES} from './events.js';
 import type {AuditEntry, CancelCause, PermissionDecision, PermissionRequest, Preview, QuestionRequest, ToolRequest} from './permission.js';
 import {MAX_PLAN_ID, MAX_PLAN_ITEMS, MAX_PLAN_TEXT, PLAN_STATUSES, type PlanItem} from './plan.js';
+import {FILE_NAME, IMAGE_TYPES} from './images.js';
 import type {LimitType, RateLimitInfo} from './limits.js';
 import {TIERS, type Tier} from './tiers.js';
 import {MAX_DURATION_MS, MAX_TURN_FILES, MAX_TURN_PATH, type TurnFileChange, type TurnSummary} from './turn-stats.js';
@@ -309,6 +310,12 @@ export const readUiEvent = (v: unknown): UiEvent | undefined => {
 			return {kind: 'context', ...readContextInfo(o)};
 		case 'plan':
 			return {kind: 'plan', items: readPlanItems(o.items)};
+		case 'file': {
+			const f = rec(o.file, 'file');
+			const name = str(f.name, 'name', 120);
+			if (!FILE_NAME.test(name)) fail('name');
+			return {kind: 'file', file: {id: ident(f.id, 'id'), name, path: str(f.path, 'path', 4096), mediaType: oneOf(f.mediaType, IMAGE_TYPES, 'mediaType'), size: nonNeg(f.size, 'size')}};
+		}
 		case 'status':
 			return {kind: 'status', status: o.status === null ? null : oneOf(o.status, ['compacting', 'requesting'] as const, 'status')};
 		case 'retry':

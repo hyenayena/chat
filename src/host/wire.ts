@@ -1,4 +1,5 @@
 import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionRequest} from '../contract/permission.js';
+import {readImages, type ChatImage} from '../contract/images.js';
 import type {PlanItem} from '../contract/plan.js';
 import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
 import type {CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResult, CommandRunStatus} from '../../../../src/api.js';
@@ -44,6 +45,8 @@ export type Snapshot = {
 	pendingPermissions: PermissionRequest[];
 	queued: string[];
 	commands: ProviderCommand[];
+	// The chat takes pictures (since chat 0.7.54).
+	images?: true;
 };
 
 export type OpenedInfo = {
@@ -67,8 +70,8 @@ export type OpenedInfo = {
 
 export const CHAT_ID = /^[0-9a-f]{16}$/;
 
-export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files' | 'lines';
-const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history', 'detail', 'branch', 'files', 'lines'];
+export type RpcOp = 'backgroundTasks' | 'stopTask' | 'mcpStatus' | 'reconnectMcp' | 'rewindFiles' | 'history' | 'detail' | 'branch' | 'files' | 'lines' | 'file';
+const RPC_OPS: readonly RpcOp[] = ['backgroundTasks', 'stopTask', 'mcpStatus', 'reconnectMcp', 'rewindFiles', 'history', 'detail', 'branch', 'files', 'lines', 'file'];
 /** `history`: the last messages of the open chat (at most this many, each cut), for a window that joins it without its files. */
 export const HISTORY_MAX = 100;
 export const HISTORY_TEXT = 16 * 1024;
@@ -80,8 +83,8 @@ export type HostOpenRequest = OpenRequest & {chat?: string; since?: number};
 export type ClientFrame =
 	| {t: 'hello'; v: number}
 	| {t: 'open'; provider: string; req: HostOpenRequest}
-	| {t: 'send'; text: string; command?: boolean; context?: string; time?: string}
-	| {t: 'steer'; text: string}
+	| {t: 'send'; text: string; command?: boolean; context?: string; time?: string; images?: ChatImage[]}
+	| {t: 'steer'; text: string; images?: ChatImage[]}
 	| {t: 'interrupt'}
 	| {t: 'mode'; mode: ChatMode}
 	| {t: 'answer'; id: string; decision: PermissionDecision}
@@ -135,6 +138,14 @@ const list = <T>(v: unknown, field: string, read: (x: unknown) => T, max = MAX_L
 	return v.map(read);
 };
 
+const pictures = (v: unknown): ChatImage[] | undefined => {
+	try {
+		return readImages(v);
+	} catch {
+		throw new ContractError('images');
+	}
+};
+
 const mode = (v: unknown): ChatMode => {
 	if (!MODE_CYCLE.includes(v as ChatMode)) throw new ContractError('mode');
 	return v as ChatMode;
@@ -162,6 +173,7 @@ export function readSnapshot(v: unknown): Snapshot {
 		pendingPermissions: list(v['pendingPermissions'] ?? [], 'pendingPermissions', readPermissionRequest, 64),
 		queued: list(v['queued'] ?? [], 'queued', x => str(x, 'queued', 64 * 1024), MAX_QUEUE),
 		commands: list(v['commands'] ?? [], 'commands', readProviderCommand),
+		...(v['images'] === true && {images: true as const}),
 	};
 }
 
@@ -426,10 +438,13 @@ export function readClientFrame(v: unknown): ClientFrame | undefined {
 		case 'send': {
 			const context = optStr(v['context'], 'context');
 			const time = optStr(v['time'], 'time', 160);
-			return {t: 'send', text: str(v['text'], 'text'), ...(v['command'] === true && {command: true}), ...(context !== undefined && {context}), ...(time !== undefined && {time})};
+			const images = pictures(v['images']);
+			return {t: 'send', text: str(v['text'], 'text'), ...(v['command'] === true && {command: true}), ...(context !== undefined && {context}), ...(time !== undefined && {time}), ...(images && {images})};
 		}
-		case 'steer':
-			return {t: 'steer', text: str(v['text'], 'text')};
+		case 'steer': {
+			const images = pictures(v['images']);
+			return {t: 'steer', text: str(v['text'], 'text'), ...(images && {images})};
+		}
 		case 'interrupt':
 		case 'reset':
 		case 'end':

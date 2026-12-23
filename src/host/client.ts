@@ -3,7 +3,7 @@ import {lstatSync} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import type {CommandBridge, CommandConfirmRequest, CommandRunResult, Logger} from '../../../../src/api.js';
-import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/events.js';
+import type {ChatEvent, ChatState, ContextInfo, RouteInfo, SendOptions} from '../contract/events.js';
 import {MODE_CYCLE, type ChatMode, type PermissionDecision, type PermissionRequest} from '../contract/permission.js';
 import type {PlanItem} from '../contract/plan.js';
 import type {ChatSession, McpServerStatus, OpenedChat, OpenEnv, Origin, ProviderCommand, RewindResult, TaskInfo} from '../contract/provider.js';
@@ -14,6 +14,7 @@ import type {ShellRun, ShellRunner} from '../contract/shell-context.js';
 import {makeScrub} from '../contract/scrub.js';
 import {ContractError} from '../contract/validate.js';
 import {noopLog} from '../log.js';
+import {checkImages, IMAGE_LIMITS, imageTypeOf, NO_IMAGES_MESSAGE, type ChatImage} from '../contract/images.js';
 import {createLineDecoder, encode, HISTORY_MAX, HOST_V, readHostFrame, type ClientFrame, type HostFrame, type HostOpenRequest, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
 
 const RPC_TIMEOUT_MS = 15_000;
@@ -154,15 +155,26 @@ export class RemoteChat implements ChatSession {
 		};
 	}
 
-	send(text: string, opts: {command?: boolean; context?: string; time?: string} = {}): void {
-		if (this.#state === 'closed') throw new Error('The chat is closed');
-		if (this.#state === 'running') throw new Error('A request is already running');
-		this.#write({t: 'send', text, ...(opts.command && {command: true}), ...(opts.context !== undefined && {context: opts.context}), ...(opts.time !== undefined && {time: opts.time})});
+	get takesImages(): boolean {
+		return this.#snap.images === true;
 	}
 
-	steer(text: string): void {
+	send(text: string, opts: SendOptions = {}): void {
+		if (this.#state === 'closed') throw new Error('The chat is closed');
+		if (this.#state === 'running') throw new Error('A request is already running');
+		this.#write({t: 'send', text, ...(opts.command && {command: true}), ...(opts.context !== undefined && {context: opts.context}), ...(opts.time !== undefined && {time: opts.time}), ...this.#pictures(opts.images)});
+	}
+
+	#pictures(images: readonly ChatImage[] | undefined): {images?: ChatImage[]} {
+		if (!images || images.length === 0) return {};
+		if (!this.takesImages) throw new Error(NO_IMAGES_MESSAGE);
+		checkImages(images);
+		return {images: [...images]};
+	}
+
+	steer(text: string, opts: Pick<SendOptions, 'images'> = {}): void {
 		if (this.#state !== 'running') throw new Error('No request is running');
-		this.#write({t: 'steer', text});
+		this.#write({t: 'steer', text, ...this.#pictures(opts.images)});
 	}
 
 	async interrupt(): Promise<void> {
@@ -254,6 +266,15 @@ export class RemoteChat implements ChatSession {
 	async files(): Promise<string[]> {
 		const v = await this.#rpc('files');
 		return Array.isArray(v) ? v.filter((f): f is string => typeof f === 'string') : [];
+	}
+
+	/** The bytes of a file the model made there (a `file` event). */
+	async file(id: string): Promise<ChatImage | undefined> {
+		const v = await this.#rpc('file', id);
+		if (!isRec(v) || typeof v['data'] !== 'string') return undefined;
+		const bytes = Buffer.from(v['data'], 'base64');
+		const mediaType = imageTypeOf(bytes);
+		return mediaType && bytes.length <= IMAGE_LIMITS.fileBytes ? {mediaType, data: v['data']} : undefined;
 	}
 
 	/** A module chat: what its view showed of the agents, kept with its session in the service. */

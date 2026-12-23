@@ -27,6 +27,7 @@ import {LiveTools, toolLayout} from './LiveTools.js';
 import {PermissionPrompt} from './PermissionPrompt.js';
 import {
 	formatError,
+	formatFileLine,
 	formatNotice,
 	formatWarning,
 	assistantPrint,
@@ -59,6 +60,9 @@ import {createScrollEase, createWheelAccel, frameClock, heldRows, inkTone, liveR
 import {newStreamPace, streamPaceStep} from './stream-pace.js';
 import {SHELL_LIMITS, type ShellRunner} from '../contract/shell-context.js';
 import {sendWithTime} from '../send-time.js';
+import {droppedImagePath, type ImageSource} from '../image-source.js';
+import {NO_IMAGES_MESSAGE, type ChatFile, type ChatImage} from '../public.js';
+import {holdImage, imagesIn} from './held-images.js';
 import {isShellLine, SHELL_NOTICES, shellCommandOf} from './shell-mode.js';
 import {useShellRun} from './use-shell-run.js';
 import {ShellLive, shellLiveRows} from './ShellLive.js';
@@ -94,6 +98,10 @@ export interface ChatViewProps {
 	initialSend?: string;
 	onInbox?: (deliver: ((text: string) => void) | undefined) => void;
 	runShell?: ShellRunner;
+	/** Reads pictures from the clipboard and from dropped files; without it the input takes text only. */
+	images?: ImageSource;
+	/** Saves a file the model made on the user's computer and gives its path. */
+	saveFile?: (name: string, bytes: Uint8Array) => Promise<string>;
 	files?: () => readonly string[];
 	openEditor?: (text: string) => Promise<string | undefined>;
 	loadTranscript?: () => Promise<ViewerLine[]>;
@@ -302,6 +310,16 @@ export function ChatView(props: ChatViewProps) {
 		},
 		[controller, render],
 	);
+	// The pictures of a message the user typed; throws when the chat cannot take them, so they are never dropped unsaid.
+	const picturesOf = useCallback(
+		(text: string): {images?: ChatImage[]} => {
+			const images = imagesIn(text);
+			if (images.length === 0) return {};
+			if (!controller.takesImages) throw new Error(NO_IMAGES_MESSAGE);
+			return {images};
+		},
+		[controller],
+	);
 	const lastWidthRef = useRef(0);
 	const frameReqRef = useRef<(() => void) | undefined>(undefined);
 	const paceRef = useRef(newStreamPace());
@@ -466,6 +484,24 @@ export function ChatView(props: ChatViewProps) {
 		[],
 	);
 
+	const save = props.saveFile;
+	const fileArrived = useCallback(
+		async (file: ChatFile): Promise<void> => {
+			// Without a way to save it here the chat runs on this computer, and the path is its own.
+			if (!save) return print(formatFileLine(file.path, scrub));
+			let line: string;
+			try {
+				const got = await controller.file?.(file.id);
+				if (!got) throw new Error('the server did not send it');
+				line = formatFileLine(await save(file.name, Buffer.from(got.data, 'base64')), scrub);
+			} catch (error) {
+				line = formatFileLine(file.path, scrub, error instanceof Error ? error.message : String(error));
+			}
+			if (!closedRef.current) print(line);
+		},
+		[controller, print, save, scrub],
+	);
+
 	const feed = useCallback(
 		(event: ChatEvent) => {
 			if (closedRef.current) return;
@@ -478,6 +514,10 @@ export function ChatView(props: ChatViewProps) {
 			const printOuts = (outs: Out[]): void => {
 				for (const out of outs) {
 					if (out.kind === 'blank') continue;
+					if (out.kind === 'file') {
+						void fileArrived(out.file);
+						continue;
+					}
 					if (out.kind === 'limit-notice') {
 						print(formatWarning(limitNoticeText(out.info, clock), scrub));
 						continue;
@@ -572,18 +612,19 @@ export function ChatView(props: ChatViewProps) {
 				}
 			}
 		},
-		[print, printNotice, scrub, reveal, setT, render, setQueue, agents, refreshBranch, reconcileNow, armLimitReset, clock, dropSending],
+		[print, printNotice, scrub, reveal, setT, render, setQueue, agents, refreshBranch, reconcileNow, armLimitReset, clock, dropSending, fileArrived],
 	);
 
 	const flushQueue = useCallback(() => {
 		if (closedRef.current || queueRef.current.length === 0 || controller.state !== 'idle') return;
 		const text = queueRef.current.join('\n\n');
-		const typedText = queueRef.current.some((_, i) => fromModuleRef.current[i] !== true);
+		const typedLines = queueRef.current.filter((_, i) => fromModuleRef.current[i] !== true);
+		const typedText = typedLines.length > 0;
 		setQueue([]);
 		render();
 		const context = text.startsWith('/') || !typedText ? undefined : peekContext();
 		try {
-			trackSend(text, false, () => sendWithTime(controller, text, context ? {context} : {}, clock.now()));
+			trackSend(text, false, () => sendWithTime(controller, text, {...(context && {context}), ...picturesOf(typedLines.join('\n'))}, clock.now()));
 		} catch (error) {
 			const draft = edRef.current.text;
 			edRef.current = editorReduce(emptyEditor, {type: 'insert', text: draft ? `${text}\n${draft}` : text});
@@ -593,7 +634,7 @@ export function ChatView(props: ChatViewProps) {
 		}
 		if (context) consumeContext();
 		if ((controller.state as string) === 'running') feed({type: 'state', state: 'running'});
-	}, [controller, print, render, scrub, setQueue, peekContext, consumeContext, clock, trackSend]);
+	}, [controller, print, render, scrub, setQueue, peekContext, consumeContext, clock, trackSend, picturesOf]);
 
 	const handoffQueue = props.start ? undefined : handoff?.queue;
 	useLayoutEffect(() => {
@@ -659,6 +700,42 @@ export function ChatView(props: ChatViewProps) {
 		[edit, setT],
 	);
 
+	const imageSource = props.images;
+	const starting = props.start !== undefined;
+	// Puts a picture into the draft as its mark; `none` runs when there is no picture to read.
+	const attach = useCallback(
+		(read: (source: ImageSource) => Promise<ChatImage | undefined>, none: () => void): void => {
+			if (!imageSource) return none();
+			read(imageSource).then(
+				image => {
+					if (closedRef.current) return;
+					if (!image) return none();
+					insertPasted(`${holdImage(image)} `);
+				},
+				(error: unknown) => {
+					if (!closedRef.current) setT(setNotice(tRef.current, scrub(error instanceof Error ? error.message : String(error))));
+				},
+			);
+		},
+		[imageSource, insertPasted, scrub, setT],
+	);
+	const attachClipboard = useCallback(() => {
+		// The starting view does not know yet; the send checks again.
+		if (!starting && !controller.takesImages) return setT(setNotice(tRef.current, NO_IMAGES_MESSAGE));
+		attach(s => s.clipboard(), () => setT(setNotice(tRef.current, 'No picture in the clipboard')));
+	}, [attach, controller, setT, starting]);
+	const paste = useCallback(
+		(text: string) => {
+			const takes = imageSource !== undefined && (starting || controller.takesImages === true);
+			// A terminal pastes nothing when the clipboard holds only a picture, and the path when a file is dropped.
+			if (takes && text === '') return attachClipboard();
+			const file = takes ? droppedImagePath(text) : undefined;
+			if (file === undefined) return insertPasted(text);
+			attach(s => s.file(file), () => insertPasted(text));
+		},
+		[attach, attachClipboard, controller, imageSource, insertPasted, starting],
+	);
+
 	const requestMode = useCallback(
 		(mode: ChatMode) => {
 			if (props.start) return;
@@ -690,7 +767,8 @@ export function ChatView(props: ChatViewProps) {
 			if (tRef.current.phase === 'running' && controller.steer && queueRef.current.length === 0 && steerable) {
 				try {
 					const steer = controller.steer.bind(controller);
-					trackSend(text, true, () => steer(text));
+					const pictures = typed ? picturesOf(text) : {};
+					trackSend(text, true, () => (pictures.images ? steer(text, pictures) : steer(text)));
 					return true;
 				} catch {
 				}
@@ -699,7 +777,7 @@ export function ChatView(props: ChatViewProps) {
 			setQueue([...queueRef.current, text], [...fromModuleRef.current, !typed]);
 			return true;
 		},
-		[controller, setQueue, peekContext, trackSend],
+		[controller, setQueue, peekContext, trackSend, picturesOf],
 	);
 
 	const submitShell = useCallback(
@@ -784,7 +862,7 @@ export function ChatView(props: ChatViewProps) {
 		setT(setNotice(tRef.current, undefined));
 		const context = message.startsWith('/') ? undefined : peekContext();
 		try {
-			trackSend(message, false, () => sendWithTime(controller, message, context ? {context} : {}, clock.now()));
+			trackSend(message, false, () => sendWithTime(controller, message, {...(context && {context}), ...(typed && picturesOf(message))}, clock.now()));
 		} catch (error) {
 			edRef.current = editorReduce(emptyEditor, {type: 'insert', text});
 			print(formatError(error instanceof Error ? error.message : String(error), scrub));
@@ -793,7 +871,7 @@ export function ChatView(props: ChatViewProps) {
 		}
 		if (context) consumeContext();
 		if (controller.state === 'running') feed({type: 'state', state: 'running'});
-	}, [controller, feed, host, leave, print, printNotice, props.start, render, requestMode, scrub, setT, steerOrQueue, submitShell, peekContext, consumeContext, clock, trackSend]);
+	}, [controller, feed, host, leave, print, printNotice, props.start, render, requestMode, scrub, setT, steerOrQueue, submitShell, peekContext, consumeContext, clock, trackSend, picturesOf]);
 
 	const sentInitial = useRef(false);
 	useEffect(() => {
@@ -1376,6 +1454,7 @@ export function ChatView(props: ChatViewProps) {
 			if (input === 'w') return edit({type: 'killWordBack'});
 			if (input === 'y') return edit({type: 'yank'});
 			if (input === 'g') return externalEdit();
+			if (input === 'v') return attachClipboard();
 			if (input === 'b') {
 				void controller.backgroundTasks?.().then(moved => {
 					if (!closedRef.current) setT(setNotice(tRef.current, moved ? 'Moved the running work to the background.' : 'Nothing is running that could go to the background.'));
@@ -1408,7 +1487,7 @@ export function ChatView(props: ChatViewProps) {
 		const prompt = currentPrompt();
 		if (prompt) return promptPaste(prompt, text);
 		if (pendingModeRef.current || agents.get().open !== undefined) return;
-		insertPasted(text);
+		paste(text);
 	}, {isActive: focused});
 
 	useEffect(() => {

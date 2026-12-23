@@ -284,6 +284,9 @@ export function formatNotice(message: string, scrub: Scrub): string {
 	return paint(sgr().muted, scrub(message));
 }
 
+/** Where a picture the model made is; `why` tells why it is not on this computer. */
+export const formatFileLine = (where: string, scrub: Scrub, why?: string): string => paint(sgr().muted, scrub(why === undefined ? `Image saved: ${where}` : `Image kept on the server: ${where} (${why})`));
+
 const auditText = (raw: string, show: Scrub): string => show(raw).split('\n')[0] ?? '';
 
 const pluralQuestions = (summary: string): string => {
@@ -397,6 +400,8 @@ export function formatOut(out: Out, scrub: Scrub, reveal: Scrub = scrub, width?:
 			return formatNotice(routeNoticeText(out.pinned), scrub);
 		case 'thinking':
 			return formatThinking(out.text, scrub, out.durationMs);
+		case 'file':
+			return formatFileLine(out.file.path, scrub);
 		case 'task':
 			return paint(sgr().muted, `⚙ Background task ${out.status}: ${scrub(out.description)}${out.summary ? ` — ${scrub(out.summary)}` : ''}`);
 		case 'limit-notice':

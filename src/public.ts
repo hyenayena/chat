@@ -1,4 +1,5 @@
 export * from './contract/events.js';
+export * from './contract/images.js';
 export * from './contract/permission.js';
 export * from './contract/plan.js';
 export * from './contract/limits.js';

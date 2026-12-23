@@ -14,6 +14,7 @@ import {readGitBranch} from '../git-head.js';
 import {listProjectFiles} from '../files.js';
 import {createShellRunner} from '../shell-run.js';
 import type {ShellRun} from '../contract/shell-context.js';
+import {IMAGE_LIMITS, NO_IMAGES_MESSAGE} from '../contract/images.js';
 import {
 	createLineDecoder,
 	encode,
@@ -125,6 +126,7 @@ export function snapshotOf(s: ChatSession, scrub: (t: string) => string): Snapsh
 		pendingPermissions: [...s.pendingPermissions].slice(0, 64),
 		queued: [...(s.queued ?? [])].slice(0, 16),
 		commands: [...(s.commands ?? [])].slice(0, 500),
+		...(s.takesImages && {images: true as const}),
 	};
 	return scrubDeep(snap, scrub);
 }
@@ -436,11 +438,13 @@ export class ChatHost {
 			switch (frame.t) {
 				case 'send':
 					this.#touch(held);
-					s.send(frame.text, {...(frame.command && {command: true}), ...(frame.context !== undefined && {context: frame.context}), ...(frame.time !== undefined && {time: frame.time})});
+					if (frame.images && !s.takesImages) throw new Error(NO_IMAGES_MESSAGE);
+					s.send(frame.text, {...(frame.command && {command: true}), ...(frame.context !== undefined && {context: frame.context}), ...(frame.time !== undefined && {time: frame.time}), ...(frame.images && {images: frame.images})});
 					return;
 				case 'steer':
 					if (!s.steer) throw new Error('This chat cannot take a message while it answers');
-					s.steer(frame.text);
+					if (frame.images && !s.takesImages) throw new Error(NO_IMAGES_MESSAGE);
+					s.steer(frame.text, ...(frame.images ? [{images: frame.images}] : []));
 					return;
 				case 'interrupt':
 					void s.interrupt().catch(refused);
@@ -539,6 +543,12 @@ export class ChatHost {
 			case 'lines': {
 				const id = s.sessionId;
 				return held.profile && id && this.#deps.profiles ? this.#deps.profiles.lines(id) : [];
+			}
+			case 'file': {
+				const f = await s.file?.(need());
+				if (!f) throw new Error('The file is not there any more');
+				if (f.data.length > (IMAGE_LIMITS.fileBytes * 4) / 3) throw new Error('The file is too large to send here');
+				return f;
 			}
 			case 'files': {
 				const files = await listProjectFiles(held.opened.projectDir).catch(() => []);

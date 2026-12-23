@@ -4,6 +4,7 @@ import {PLAN_TOOLS, limitNoticeKey, planChanges, usageLimitLabel, type PlanItem,
 import type {AuditEntry, ChatMode} from '../public.js';
 import {DIRECTION_LIMITS, type ChatProfile, type Tier} from '../public.js';
 import type {TurnSummary} from '../public.js';
+import type {ChatFile} from '../public.js';
 import {foldClass} from './tool-kind.js';
 import {dropCalls, flushCalls, hasWaiting, isProfileId, newTracker, personaOfCall, trackAgentMessage, trackResult, trackTask, trackUse, type ProfileLine, type ProfileTracker} from '../contract/profile-calls.js';
 import {showSummary} from './turn-summary.js';
@@ -88,6 +89,7 @@ export type Out =
 	| {kind: 'mode'; mode: ChatMode; error?: string}
 	| {kind: 'account'; account: string; previous: string; reason: AccountReason}
 	| {kind: 'thinking'; text: string; durationMs?: number}
+	| {kind: 'file'; file: ChatFile}
 	| {kind: 'task'; status: string; description: string; summary?: string}
 	| {kind: 'limit-notice'; info: RateLimitInfo}
 	| {kind: 'plan-note'; notes: PlanNote[]}
@@ -203,6 +205,8 @@ function reduceUi(state: TranscriptState, e: UiEvent): Step {
 			const summary = usageLimitLabel(e.summary) ?? e.summary;
 			return {state: {...state}, out: [{kind: 'task', status: e.status, description: e.description ?? 'task', ...(summary !== undefined && {summary})}]};
 		}
+		case 'file':
+			return {state, out: [{kind: 'file', file: e.file}]};
 		case 'thinking-text':
 			return {state, out: [{kind: 'thinking', text: e.text, ...(e.durationMs !== undefined && {durationMs: e.durationMs})}]};
 		case 'tool-use': {

@@ -1,3 +1,4 @@
+import type {ChatFile, ChatImage} from './images.js';
 import type {RateLimitInfo} from './limits.js';
 import type {PlanItem} from './plan.js';
 import type {Tier} from './tiers.js';
@@ -43,6 +44,7 @@ export type UiEvent =
 	| {kind: 'agent-message'; agentId: string; taskId?: string; model?: string; items: AgentItem[]}
 	| {kind: 'context'; used: number; limit?: number}
 	| {kind: 'plan'; items: PlanItem[]}
+	| {kind: 'file'; file: ChatFile}
 	| {kind: 'status'; status: 'compacting' | 'requesting' | null}
 	| {kind: 'cli-state'; state: 'running' | 'idle' | 'requires_action'}
 	| {kind: 'thinking-tokens'; tokens: number}
@@ -99,6 +101,8 @@ export type RouteInfo = {
 	outcome: (typeof ROUTE_OUTCOMES)[number];
 };
 
+export type SendOptions = {command?: boolean; context?: string; time?: string; images?: readonly ChatImage[]};
+
 export interface ChatController {
 	readonly state: ChatState;
 	readonly sessionId: string | undefined;
@@ -119,8 +123,12 @@ export interface ChatController {
 	setQueued?(lines: readonly string[]): void;
 	setMode(mode: ChatMode): void;
 	answerPermission(id: string, decision: PermissionDecision): boolean;
-	send(text: string, opts?: {command?: boolean; context?: string; time?: string}): void;
-	steer?(text: string): void;
+	// The chat takes pictures (`images`); one that does not say so gets none.
+	readonly takesImages?: boolean;
+	send(text: string, opts?: SendOptions): void;
+	steer?(text: string, opts?: Pick<SendOptions, 'images'>): void;
+	/** The bytes of a file a `file` event told of. */
+	file?(id: string): Promise<ChatImage | undefined>;
 	interrupt(): Promise<void>;
 	reset(): void;
 	close(): void;

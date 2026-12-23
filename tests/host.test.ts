@@ -700,3 +700,34 @@ test('a window away longer than the chat\'s log is told it missed some; a chat t
 		await t.done();
 	}
 });
+
+test('pictures reach the session with their message, and a made file comes back', async () => {
+	const image = {mediaType: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'};
+	const {makeSession} = await import('./helpers/fake-provider.js');
+	const got: unknown[] = [];
+	const session = makeSession({takesImages: true, file: async id => (id === 'f1' ? image : undefined)});
+	session.send = (text, o) => void got.push([text, o?.images]);
+	const t = await start(makeProvider({session}));
+	try {
+		const chat = (await t.open()).session as RemoteChat;
+		assert.equal(chat.takesImages, true);
+		chat.send('see [Image #1]', {images: [image]});
+		await tick();
+		assert.deepEqual(got, [['see [Image #1]', [image]]]);
+		assert.deepEqual(await chat.file('f1'), image);
+		await assert.rejects(chat.file('f2'), /not there/);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a session that takes no pictures: the window refuses the send', async () => {
+	const t = await start();
+	try {
+		const chat = (await t.open()).session as RemoteChat;
+		assert.equal(chat.takesImages, false);
+		assert.throws(() => chat.send('see', {images: [{mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'}]}), /does not take pictures/);
+	} finally {
+		await t.done();
+	}
+});

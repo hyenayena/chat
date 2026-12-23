@@ -1,4 +1,4 @@
-import type {ChatController} from './contract/events.js';
+import type {ChatController, SendOptions} from './contract/events.js';
 import {formatTimeContext, timeContextKey} from './contract/time-context.js';
 
 const sentKeys = new WeakMap<object, string>();
@@ -7,7 +7,7 @@ const sentKeys = new WeakMap<object, string>();
 export function sendWithTime(
 	controller: Pick<ChatController, 'send'>,
 	text: string,
-	opts: {command?: boolean; context?: string} = {},
+	opts: Omit<SendOptions, 'time'> = {},
 	now: number = Date.now(),
 ): void {
 	const send = (o: object) => (Object.keys(o).length > 0 ? controller.send(text, o) : controller.send(text));
