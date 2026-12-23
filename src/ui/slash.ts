@@ -48,3 +48,38 @@ export function slashHints(commands: ViewCommandInfo[], text: string, cursor: nu
 	const matches = matchCommands(level, query, max);
 	return matches.length > 0 ? {path: words, query, matches} : undefined;
 }
+
+// The subcommands of `chat` that are its own (`src/commands.ts`); they win over a provider command of the same name.
+export const CHAT_OWN: ReadonlySet<string> = new Set([
+	'new', 'continue', 'start', 'send', 'ask', 'resume', 'rewind', 'fork', 'rename', 'export', 'copy', 'tasks', 'mcp', 'session', 'sessions', 'stop', 'help',
+]);
+
+export type SlashRoute = {kind: 'console'; line: string} | {kind: 'provider'; text: string};
+type Named = {name: string; description?: string};
+
+const chatSubs = (commands: ViewCommandInfo[]): ViewCommandInfo[] => commands.find(c => c.name === 'chat')?.subcommands ?? [];
+
+/**
+ * Where a typed "/name args" goes when no console command has that name: to the open chat's provider as its own command
+ * ("/compact"), or to the console as "chat name args" ("/resume"). Undefined: the line is a message for the model.
+ */
+export function routeSlash(line: string, commands: ViewCommandInfo[], provider: readonly Named[]): SlashRoute | undefined {
+	const name = line.split(/\s+/, 1)[0] ?? '';
+	if (name === '') return undefined;
+	if (!CHAT_OWN.has(name) && provider.some(c => c.name === name)) return {kind: 'provider', text: `/${line}`};
+	return named(chatSubs(commands), name) ? {kind: 'console', line: `chat ${line}`} : undefined;
+}
+
+/** The commands a bare "/" offers: the console's, then `chat`'s own and the provider's that no console command hides. */
+export function slashCommands(commands: ViewCommandInfo[], provider: readonly Named[]): ViewCommandInfo[] {
+	const taken = new Set(commands.flatMap(c => [c.name, ...(Array.isArray(c.aliases) ? c.aliases : [])]));
+	const out = [...commands];
+	const add = (c: ViewCommandInfo) => {
+		if (taken.has(c.name)) return;
+		taken.add(c.name);
+		out.push(c);
+	};
+	for (const c of chatSubs(commands)) add(c);
+	for (const c of provider) add({name: c.name, description: (c.description ?? '').replace(/\s+/g, ' ').trim()});
+	return out;
+}

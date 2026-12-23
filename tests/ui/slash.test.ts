@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {matchCommands, parseSlash, slashHints, slashQuery} from '../../src/ui/slash.js';
+import {createChatCommands} from '../../src/commands.js';
+import {CHAT_OWN, matchCommands, parseSlash, routeSlash, slashCommands, slashHints, slashQuery} from '../../src/ui/slash.js';
 import {commandHost} from '../../src/ui/view-commands.js';
 
 test('"/x" is a console command, "//x" a literal message, the rest is not a slash line', () => {
@@ -53,4 +54,30 @@ test('slash hints walk the typed command and subcommands, aliases included, and 
 	assert.equal(slashHints(cmds, '//claude ', 9, 6), undefined);
 	assert.equal(slashHints(cmds, '/claude\tm', 9, 6), undefined);
 	assert.equal(slashHints(cmds, '/claude x', 9, 6), undefined, 'nothing matches');
+});
+
+const CONSOLE = [
+	{name: 'project', description: 'p', aliases: ['pr']},
+	{name: 'chat', description: 'c', subcommands: [{name: 'resume', description: 'r', aliases: ['r']}, {name: 'compact', description: 'Claude Code: compact'}]},
+];
+
+test('a slash name no console command has: the provider\'s command, a subcommand of chat, or a message', () => {
+	const provider = [{name: 'compact'}, {name: 'yena-modules:pin'}, {name: 'resume'}];
+	assert.deepEqual(routeSlash('compact keep the plan', CONSOLE, provider), {kind: 'provider', text: '/compact keep the plan'});
+	assert.deepEqual(routeSlash('yena-modules:pin', CONSOLE, provider), {kind: 'provider', text: '/yena-modules:pin'});
+	assert.deepEqual(routeSlash('resume abc', CONSOLE, provider), {kind: 'console', line: 'chat resume abc'}, "chat's own name wins");
+	assert.deepEqual(routeSlash('compact', CONSOLE, []), {kind: 'console', line: 'chat compact'}, 'known only from the hints, before the first message');
+	assert.equal(routeSlash('etc/hosts is missing', CONSOLE, provider), undefined);
+	assert.equal(routeSlash('compact', [], []), undefined);
+});
+
+test('a bare "/" offers the console commands, then those of chat and the provider, each name once', () => {
+	const list = slashCommands(CONSOLE, [{name: 'compact', description: 'x'}, {name: 'context', description: 'Show\nthe context'}, {name: 'pr'}]);
+	assert.deepEqual(list.map(c => c.name), ['project', 'chat', 'resume', 'compact', 'context']);
+	assert.equal(list.at(-1)?.description, 'Show the context');
+});
+
+test("CHAT_OWN names every subcommand of chat", () => {
+	const [chat] = createChatCommands({dataDir: '/nonexistent'});
+	assert.deepEqual([...CHAT_OWN].sort(), [...(chat!.subcommands ?? []).map(s => s.name), 'help'].sort());
 });

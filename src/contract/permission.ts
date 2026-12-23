@@ -41,7 +41,8 @@ export type ToolRequest = {
 	preview?: Preview;
 	highlights: Highlight[];
 	defaultToNo: boolean;
-	always: false | {label: string};
+	// `pattern`: "always" covers every command of these kinds ("npm test *"), not only this exact one.
+	always: false | {label: string; pattern?: string};
 	oversize: boolean;
 };
 

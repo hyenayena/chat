@@ -1565,6 +1565,41 @@ test('"/command" runs a Yena command in the console; other slash lines and "//" 
 	assert.deepEqual(c.ran, ['project list']);
 });
 
+test('the provider\'s commands run as typed ("/compact"), chat\'s own in the console ("/resume"); not while it answers', async () => {
+	const c = commandFakeHost();
+	const listCommands = () => [...c.host.listCommands(), {name: 'chat', description: 'Chat', subcommands: [{name: 'resume', description: 'Resume'}]}];
+	const runLine = (line: string) => (line.startsWith('chat ') ? (c.ran.push(line), true) : c.host.runLine(line));
+	const host = {...c.host, listCommands, runLine};
+	const t = setup(undefined, {host});
+	Object.defineProperty(t.controller, 'commands', {value: [{name: 'compact', description: 'Compact the context'}]});
+	await t.settle();
+	t.press('/comp');
+	await t.settle();
+	assert.match(t.lastFrame(), /\/compact +Compact the context/);
+	t.press('act keep the plan');
+	await t.settle();
+	t.press(ENTER);
+	await t.settle();
+	assert.deepEqual(t.controller.calls.sent, ['/compact keep the plan']);
+	assert.deepEqual(t.controller.calls.sentOpts, [{command: true}]);
+	t.controller.setState('running');
+	t.controller.emit({type: 'state', state: 'running'});
+	t.press('/compact');
+	await t.settle();
+	t.press(ENTER);
+	await t.settle();
+	assert.equal(t.controller.calls.sent.length, 1, 'kept in the input while it answers');
+	assert.match(t.lastFrame(), /Commands run between answers/);
+	assert.match(t.lastFrame(), /> \/compact/);
+	t.press('\u0015');
+	await t.settle();
+	t.press('/resume abc');
+	await t.settle();
+	t.press(ENTER);
+	await t.settle();
+	assert.deepEqual(c.ran, ['chat resume abc']);
+});
+
 test('typing "/" lists matching commands; Tab or Enter takes the highlighted one, a full name runs', async () => {
 	const c = commandFakeHost();
 	const t = setup(undefined, {host: c.host});

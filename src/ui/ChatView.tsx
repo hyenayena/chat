@@ -45,7 +45,7 @@ import {
 import {ARM_MS, layoutPrompt, type QuestionPromptState, type ToolPromptState} from './prompt-state.js';
 import {newPromptEntry, promptEntryKey, promptEntryPaste, rearmEntry, type PromptEntry} from './prompt-entry.js';
 import {QuestionPrompt} from './QuestionPrompt.js';
-import {parseSlash, slashHints, type SlashHints} from './slash.js';
+import {parseSlash, routeSlash, slashCommands, slashHints, type SlashHints} from './slash.js';
 import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {isActive} from './status-bar.js';
@@ -63,6 +63,7 @@ import {sendWithTime} from '../send-time.js';
 import {droppedImagePath, type ImageSource} from '../image-source.js';
 import {NO_IMAGES_MESSAGE, type ChatFile, type ChatImage} from '../public.js';
 import {holdImage, imagesIn} from './held-images.js';
+import type {ChatSession, ProviderCommand} from '../contract/provider.js';
 import {isShellLine, SHELL_NOTICES, shellCommandOf} from './shell-mode.js';
 import {useShellRun} from './use-shell-run.js';
 import {ShellLive, shellLiveRows} from './ShellLive.js';
@@ -123,6 +124,9 @@ export interface ChatViewProps {
 
 export const STARTING_SHELL_NOTICE = 'The session is starting; run shell lines once it is ready';
 export const BUSY_HINT = 'Wait for the answer or press Esc to interrupt';
+export const COMMAND_WAIT_NOTICE = 'Commands run between answers; wait for this one or press Esc, then press Enter again';
+export const CONSOLE_BUSY_NOTICE = 'The console cannot take a command now; press Enter again in a moment';
+const providerCommands = (controller: ChatController): readonly ProviderCommand[] => (controller as Partial<Pick<ChatSession, 'commands'>>).commands ?? [];
 export const ESC_AGAIN_HINT = 'Press Esc again to interrupt';
 export const ESC_CONFIRM_AFTER_MS = 10_000;
 export const ESC_AGAIN_MS = 2_000;
@@ -844,6 +848,33 @@ export function ChatView(props: ChatViewProps) {
 			printNotice(formatNotice(`/${slash.line} → console`, scrub));
 			return;
 		}
+		// "/compact", "/resume" and the like: the provider's own commands and those of `chat`, as in Claude Code.
+		const route = typed && slash?.kind === 'command' ? routeSlash(slash.line, commands?.listCommands() ?? [], providerCommands(controller)) : undefined;
+		if (route) {
+			const taken = () => {
+				historyRef.current = {index: -1, draft: emptyEditor};
+				rememberSent(text);
+				edRef.current = emptyEditor;
+				setT(setNotice(tRef.current, undefined));
+			};
+			if (route.kind === 'console') {
+				if (!commands?.runLine(route.line)) return setT(setNotice(tRef.current, CONSOLE_BUSY_NOTICE));
+				taken();
+				printNotice(formatNotice(`/${route.line} → console`, scrub));
+				return;
+			}
+			if (tRef.current.phase !== 'idle' || props.start) return setT(setNotice(tRef.current, COMMAND_WAIT_NOTICE));
+			try {
+				trackSend(route.text, false, () => controller.send(route.text, {command: true}));
+			} catch (error) {
+				print(formatError(error instanceof Error ? error.message : String(error), scrub));
+				render();
+				return;
+			}
+			taken();
+			if (controller.state === 'running') feed({type: 'state', state: 'running'});
+			return;
+		}
 		const message = slash?.kind === 'literal' ? slash.text : text;
 		const t = tRef.current;
 		historyRef.current = {index: -1, draft: emptyEditor};
@@ -1012,7 +1043,7 @@ export function ChatView(props: ChatViewProps) {
 		const ed = edRef.current;
 		if (!ed.text.startsWith('/')) return undefined;
 		const now = Date.now();
-		if (!commandListRef.current || now - commandListRef.current.at > COMMAND_LIST_MS) commandListRef.current = {at: now, list: commands.listCommands()};
+		if (!commandListRef.current || now - commandListRef.current.at > COMMAND_LIST_MS) commandListRef.current = {at: now, list: slashCommands(commands.listCommands(), providerCommands(controller))};
 		return slashHints(commandListRef.current.list, ed.text, ed.cursor, MENTION_ROWS);
 	};
 

@@ -61,7 +61,8 @@ export const isRestricted = (req: ToolRequest): boolean => req.defaultToNo || re
 export function choicesFor(req: ToolRequest, noun = 'chat'): Choice[] {
 	const out: Choice[] = [{id: 'allow', label: 'Allow once', hotkey: 'y'}];
 	if (req.always !== false && !isRestricted(req)) {
-		out.push({id: 'always', label: `Always allow in this ${noun}`, hotkey: 'a'});
+		const {pattern} = req.always;
+		out.push({id: 'always', label: pattern === undefined ? `Always allow in this ${noun}` : `Always allow ${clip(pattern.replace(/[^\x20-\x7e]/g, '?'), PATTERN_SHOWN)}`, hotkey: 'a'});
 	}
 	out.push(
 		{id: 'deny', label: 'Deny', hotkey: 'n'},
@@ -419,6 +420,7 @@ export type {Tone};
 export type BodyRow = FrameRow;
 
 const ALWAYS_SHOWN = 100;
+const PATTERN_SHOWN = 60;
 const NOTE_MAX = 500;
 const DESCRIPTION_MAX = 300;
 
@@ -516,7 +518,7 @@ export function toolBodyRows(req: ToolRequest, reveal: Reveal, width: number): B
 	}
 	if (req.always !== false) {
 		const cmd = typeof req.input['command'] === 'string' ? req.input['command'] : '';
-		const label = req.toolName === 'Bash' ? `${req.always.label}: ${clip(cmd.replace(/\s+/g, ' '), ALWAYS_SHOWN)}` : req.always.label;
+		const label = req.toolName === 'Bash' && req.always.pattern === undefined ? `${req.always.label}: ${clip(cmd.replace(/\s+/g, ' '), ALWAYS_SHOWN)}` : req.always.label;
 		pushWrapped(rows, reveal(label), 'dim', width, '  ');
 	}
 	return rows;

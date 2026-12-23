@@ -138,6 +138,11 @@ export const readToolPatch = (v: unknown): ToolPatch => {
 	return {hunks, ...(o.created === true && {created: true as const})};
 };
 
+const readAlways = (o: Record<string, unknown>): {label: string; pattern?: string} => ({
+	label: str(o.label, 'label', 500),
+	...(o.pattern !== undefined && {pattern: str(o.pattern, 'pattern', 500)}),
+});
+
 export const readPermissionRequest = (v: unknown): PermissionRequest => {
 	const o = rec(v, 'permission');
 	if (o.kind === 'question') {
@@ -183,7 +188,7 @@ export const readPermissionRequest = (v: unknown): PermissionRequest => {
 			return {level: oneOf(ho.level, ['info', 'warn'] as const, 'level'), text: str(ho.text, 'text', 2000)};
 		}),
 		defaultToNo: bool(o.defaultToNo, 'defaultToNo'),
-		always: o.always === false ? false : {label: str(rec(o.always, 'always').label, 'label', 500)},
+		always: o.always === false ? false : readAlways(rec(o.always, 'always')),
 		oversize: bool(o.oversize, 'oversize'),
 	};
 	return t;
