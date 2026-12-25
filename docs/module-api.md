@@ -84,12 +84,26 @@ A module opens a chat with its own characters through `openProfileChat(profile, 
 | `keepAliveMs` | At most 30 minutes |
 | `mainTier`, `loadInstructions: false`, `passWord` | The main model's tier; no user instructions; the word that means "no reply" |
 | `mainText: 'direction'`, optional | The main model speaks only stage directions |
-| `agentInput: 'turn'`, optional | Agents hear the user's words and the lines of the turn |
+| `agentInput: 'turn'`, optional | Agents hear the user's words, the lines of the turn and what they missed, see [below](#what-an-agent-hears) |
 | `noun`, optional | 2 to 16 lowercase letters, default `chat` |
 
 - `checkProfile` validates it, applies the caps (`PROFILE_LIMITS`) and returns a deep-frozen copy. A bad field throws `Invalid chat profile: <field>`.
 - **Tones** are the names of `PROFILE_TONES` (`teal`, `green`, `yellow`, `orange`, `blue`, `violet`), mapped onto existing theme tones.
 - **`noun`:** while the profile is open the UI calls the conversation by that word in the title (`New clan`), the closing line, the console panel label, the mode and always-allow texts and the "is answering" console error (`nounOf`, `capNoun`). Command names stay `chat`.
+
+### What an agent hears
+
+With `agentInput: 'turn'` a provider builds an agent's input with `createTableLog` (`src/contract/table-log.ts`):
+
+| Block | When |
+|---|---|
+| `Said at the table before` | What was said since the agent was last called: the user, the other agents, reports. One that starts anew (or whose call failed) gets its own lines too, marked `(you)` |
+| `The user says`, or the report of a subchat | The message the round began with |
+| `Said at the table since then` | The other agents' lines of this round |
+
+- **Limits** (`TABLE_LIMITS`): 16 KiB in all; the oldest missed rows go first, and the block says how many.
+- **No false speakers:** a line is one row, and each row of a report starts with `>`.
+- **A chat opened again:** the host gives the provider what was said as `OpenRequest.table`, from the history and the saved lines. A window cannot send it.
 
 ### Who may open and write
 
@@ -128,6 +142,16 @@ A module registers a source with `registerChatProfile({id, owner, build(args)})`
 |---|---|
 | `<YENA_DATA>/chat/profiles.json` | Which profile each session belongs to (1000 newest) |
 | `<YENA_DATA>/chat/profile-lines/<session>.jsonl` | The finished persona lines, the directions and the silence notices, replayed in order (at most 500 records and 1 MiB each) |
+
+### Work from a module chat
+
+`profileTable(id, ctx)` gives a module's command the module chat the user has open: `args`, `lines()` and `start({title, task, project?})`, which gives the task to a [subchat](subchats.md).
+
+- Only the user's own command gets it. The chat's assistant and its agents start nothing.
+- The report comes back to the module chat like any subchat's: a card for the user, a turn for the main model.
+- The module writes the task, so it can say in whose role the work is done (clan does).
+
+### Where such sessions do not show
 
 Such sessions are not in the `chat resume` picker or prefix match (a full id reopens them through their module), and `chat fork` and `chat rewind` refuse them.
 

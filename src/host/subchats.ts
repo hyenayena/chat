@@ -17,6 +17,7 @@ const REPORT_CHARS = 8000;
 const BUSY_RETRY_MS = 2000;
 const BUSY_MAX_MS = 10 * 60_000;
 const TITLE_MAX = 80;
+export const TASK_MAX = 20_000;
 
 /** A chat the host holds, as far as subchats need it. */
 export type SubHeld = {id: string; provider: ChatProvider; opened: OpenedChat; followUps: FollowUpQueue; subchat?: Sub};

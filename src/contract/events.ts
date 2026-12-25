@@ -80,7 +80,8 @@ export type ChatEvent =
 	| {type: 'permission-resolved'; id: string; pending: number}
 	| {type: 'audit'; entry: AuditEntry}
 	| {type: 'mode'; mode: ChatMode; error?: string}
-	| {type: 'sent'; text: string}
+	// `context`: what went with it unseen (SendOptions.context), for the provider's own use; windows do not get it.
+	| {type: 'sent'; text: string; context?: string}
 	| {type: 'steer-failed'; text: string}
 	| {type: 'title'; title: string}
 	| {type: 'account'; account: string; previous: string; reason: AccountReason}

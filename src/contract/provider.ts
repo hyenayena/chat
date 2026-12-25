@@ -2,6 +2,7 @@ import type {CommandBridge} from '../../../../src/api.js';
 import type {ChatController, ToolPatch} from './events.js';
 import type {ChatMode} from './permission.js';
 import type {ChatProfile} from './profile.js';
+import type {TableEntry} from './table-log.js';
 import type {ShellFeed} from './shell.js';
 import type {ChatUsage} from './usage.js';
 import type {Workspace} from './workspace.js';
@@ -85,6 +86,8 @@ export type OpenRequest = {
 	profile?: ChatProfile;
 	// Set by yena's service for a subchat (chat 0.7.58): it may write only here. A window cannot send it.
 	workspace?: Workspace;
+	// Set by yena's service for a module chat opened again: what was said at its table (`createTableLog`). A window cannot send it.
+	table?: readonly TableEntry[];
 };
 
 export type OpenEnv = {

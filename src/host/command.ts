@@ -6,6 +6,7 @@ import {setHostOpener} from './opener.js';
 import type {ProfileStore} from '../profile-bindings.js';
 import {loadWorkplace} from '../deps/workplace.js';
 import {setFollowUpSource} from '../follow-ups.js';
+import {setProfileTables} from '../profiles.js';
 import {createSubStore} from './subchat-store.js';
 import {hostSocketPath} from './wire.js';
 
@@ -20,6 +21,7 @@ export async function stopChatHost(): Promise<void> {
 	running = undefined;
 	setHostOpener(undefined);
 	setFollowUpSource(undefined);
+	setProfileTables(undefined);
 	onProviderGone(undefined);
 	await host?.close();
 }
@@ -42,6 +44,7 @@ export function createChatHostCommand(deps: {log: Logger; dataDir?: string; sock
 		running = host;
 		setHostOpener(openHostChat);
 		setFollowUpSource(caller => host.followUpTarget(caller));
+		setProfileTables((id, caller) => host.profileTable(id, caller));
 		onProviderGone(id => void host.dropProvider(id).catch(err => deps.log.warn('chat host drop failed', {err})));
 	};
 	return {

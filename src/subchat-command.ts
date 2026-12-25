@@ -2,11 +2,10 @@ import type {Command, CommandContext, Logger} from '../../../src/api.js';
 import type {ChatProvider} from './contract/provider.js';
 import {makeScrub} from './contract/scrub.js';
 import {chatHost} from './host/command.js';
-import type {Sub, Subchats, SubHeld} from './host/subchats.js';
+import {TASK_MAX, type Sub, type Subchats, type SubHeld} from './host/subchats.js';
 import {commandError} from './kit.js';
 
 const START_USAGE = 'subchat start <title> <task> [--project <name>] [--provider <id>]';
-const TASK_MAX = 20_000;
 const plain = makeScrub(s => s);
 
 type Here = {subs: Subchats; main: SubHeld; assistant: boolean; inSubchat: boolean};

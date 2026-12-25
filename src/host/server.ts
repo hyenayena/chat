@@ -7,7 +7,9 @@ import type {ChatEvent} from '../contract/events.js';
 import type {PermissionDecision} from '../contract/permission.js';
 import type {ChatProvider, ChatSession, HostFeeds, OpenedChat, OpenEnv, OpenRequest, Origin} from '../contract/provider.js';
 import type {ChatProfile} from '../contract/profile.js';
+import {TABLE_LIMITS, tableEntry, type TableEntry} from '../contract/table-log.js';
 import type {ProfileStore} from '../profile-bindings.js';
+import type {ProfileTable} from '../profiles.js';
 import {isInteractive} from '../contract/provider.js';
 import {ContractError} from '../contract/validate.js';
 import {readRelayId, relayId, relayRequest} from '../contract/relay.js';
@@ -23,7 +25,7 @@ import type {ShellRun} from '../contract/shell-context.js';
 import {createCaller} from './caller.js';
 import {FollowUpQueue, heldNotice} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
-import {Subchats, type Sub, type SubHeld} from './subchats.js';
+import {TASK_MAX, Subchats, type Sub, type SubHeld} from './subchats.js';
 import {IMAGE_LIMITS, NO_IMAGES_MESSAGE} from '../contract/images.js';
 import {
 	createLineDecoder,
@@ -231,8 +233,51 @@ export class ChatHost {
 		// Without its chat known, an assistant's line could reach another chat's subchats.
 		const chat = this.#caller.get() ?? (assistant ? undefined : this.#current);
 		if (!chat || this.#chats.get(chat.id) !== chat) throw new Error("Subchats belong to a chat in yena's service; no such chat runs this command");
-		if (chat.profile) throw new Error('A module chat has no subchats');
+		// The user gives work from a module chat (its module's command); its assistant and agents give none.
+		if (chat.profile && assistant) throw new Error('Only the user gives a task from a module chat');
 		return {subs, main: subs.mainOf(chat), assistant, inSubchat: chat.subchat !== undefined};
+	}
+
+	/** The module's chat the user has open now, for its module's command (`profileTable`). */
+	profileTable(id: string, ctx: CallerContext): ProfileTable {
+		if (originOf(ctx) !== 'user') throw new Error('Only the user gives a task from a module chat');
+		const store = this.#deps.profiles;
+		const now = this.#current;
+		// The user may be looking into a subchat of it.
+		const held = now && ((this.#subs?.mainOf(now) ?? now) as Held);
+		const profile = held?.profile;
+		if (!store || !held || !profile || profile.id !== id || this.#chats.get(held.id) !== held) throw new Error(`No ${id} chat is open now; open one first`);
+		return {
+			args: profile.args ?? [],
+			lines: async () => {
+				const session = held.opened.session.sessionId;
+				if (session === undefined) return [];
+				return (await store.lines(session)).flatMap(l => ('kind' in l ? [] : [{agent: l.agent, text: l.text}]));
+			},
+			start: async task => {
+				if (!this.#subs) throw new Error('Subchats are not available here');
+				if (this.#chats.get(held.id) !== held) throw new Error('The chat ended meanwhile');
+				if (task.title.trim() === '' || task.task.trim() === '') throw new Error('The title and the task cannot be empty');
+				if (task.task.length > TASK_MAX) throw new Error(`The task is longer than ${TASK_MAX} characters`);
+				const sub = await this.#subs.start(held, {...task, provider: held.provider});
+				return sub.name;
+			},
+		};
+	}
+
+	/** What was said at the table of a module chat, for its provider when the chat is opened again. */
+	async #tableOf(provider: ChatProvider, session: string, store: ProfileStore): Promise<TableEntry[]> {
+		// All of it: a line is kept with the number of the message it came after.
+		const [history, records] = await Promise.all([provider.history(session, {limit: Number.MAX_SAFE_INTEGER}), store.lines(session)]);
+		const out: TableEntry[] = [];
+		let n = 0;
+		for (const m of history) {
+			if (m.role !== 'user') continue;
+			n++;
+			out.push(tableEntry(m.text));
+			for (const l of records) if (l.n === n && !('kind' in l)) out.push({who: 'agent', agent: l.agent, text: l.text});
+		}
+		return out.slice(-TABLE_LIMITS.kept);
 	}
 
 	/** Where a watch started by this command sends its events (`followUps`). */
@@ -751,18 +796,20 @@ export class ChatHost {
 		if (store && !req.fresh && req.resume === undefined && !req.profile) {
 			const last = await provider.lastSession().catch(() => undefined);
 			const parent = last === undefined ? undefined : (await store.get(last).catch(() => undefined))?.parent;
-			if (parent !== undefined) open.resume = parent;
+			// Not a module chat: its module opens it (`clan resume`), with its agents.
+			if (parent !== undefined && !(await this.#deps.profiles?.has(parent).catch(() => false))) open.resume = parent;
 		}
 		// A subchat's session opened again, or a fork of it, keeps the rights the subchat had.
 		const record = open.resume !== undefined ? await store?.get(open.resume) : undefined;
-		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write}})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
+		const table = req.profile?.agentInput === 'turn' && open.resume !== undefined && this.#deps.profiles ? await this.#tableOf(provider, open.resume, this.#deps.profiles).catch(err => void this.#log.warn('table not read', {err})) : undefined;
+		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write}}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
 		if (record && req.fork) this.#keepRights(held, record.title, record.write);
 		if (req.profile && this.#deps.profiles) this.#bindProfile(held, req.profile, this.#deps.profiles);
 		this.#touch(held);
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh, chats: this.#chats.size});
 		const session = held.opened.resume ?? held.opened.session.sessionId;
 		if (session !== undefined && !req.fork && !req.profile) this.#subs?.claim(held, session);
-		if (session !== undefined && !req.fork && !req.profile) await this.#subs?.adopt(held, session).catch(err => this.#log.warn('subchats not read', {err}));
+		if (session !== undefined && !req.fork) await this.#subs?.adopt(held, session).catch(err => this.#log.warn('subchats not read', {err}));
 		if (client) this.#join(client, held, false);
 	}
 
@@ -962,7 +1009,7 @@ export class ChatHost {
 
 	/** Numbers an event of the chat and sends it to its windows. */
 	#tell(held: Held, e: ChatEvent): void {
-		const event = scrubDeep(e, held.opened.scrub);
+		const event = scrubDeep(e.type === 'sent' ? ({type: 'sent', text: e.text} as const) : e, held.opened.scrub);
 		const log = held.log;
 		const frame: HostFrame = {t: 'event', event, seq: ++log.seq};
 		const bytes = JSON.stringify(event).length + 32;

@@ -8,7 +8,8 @@ import {currentChat} from '../src/current.js';
 import {openViaHost} from '../src/host/client.js';
 import {ChatHost} from '../src/host/server.js';
 import {createSubStore} from '../src/host/subchat-store.js';
-import {isFollowUp, isInteractive, readFollowUp, type ChatEvent, type OpenEnv, type OpenRequest, type Origin, type PermissionRequest} from '../src/public.js';
+import {createProfileStore, type ProfileStore} from '../src/profile-bindings.js';
+import {isFollowUp, isInteractive, readFollowUp, type ChatEvent, type HistoryMessage, type OpenEnv, type OpenRequest, type Origin, type PermissionRequest} from '../src/public.js';
 import {makeProvider, makeSession, type FakeSession} from './helpers/fake-provider.js';
 
 const wait = (ms = 40) => new Promise<void>(r => setTimeout(r, ms));
@@ -61,7 +62,7 @@ function liveSession(id: string, over: object = {}): Live {
 	return s;
 }
 
-async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) => Promise<CommandRunResult>; mode?: string} = {}) {
+async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) => Promise<CommandRunResult>; mode?: string; profiles?: ProfileStore; history?: HistoryMessage[]} = {}) {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'subchats-'));
 	await chmod(dir, 0o700);
 	const socketPath = path.join(dir, 'chat.sock');
@@ -91,6 +92,7 @@ async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) =
 			};
 		},
 	});
+	if (o.history) fake.provider.history = async () => o.history!;
 	fake.provider.rename = async (id, name) => void renamed.push(`${id}=${name}`);
 	const lines: string[] = [];
 	const commandBridge: CommandBridge = {
@@ -106,6 +108,7 @@ async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) =
 		providers: id => (id === 'fake' ? fake.provider : undefined),
 		commandBridge,
 		settleMs: 5,
+		...(o.profiles && {profiles: o.profiles}),
 		subchats: {store, workplace: async () => ({project: name => (isolated && name === 'app' ? {dir: '/work/app', docs: '/docs/app'} : undefined)})},
 	});
 	await host.listen(socketPath);
@@ -364,5 +367,60 @@ test('a damaged list of rights opens no subchat session with full rights', async
 		await assert.rejects(t.open({origin: 'user', fresh: false, resume: 's'}), /damaged/);
 	} finally {
 		await t.done();
+	}
+});
+
+const clan = {id: 'clan', owner: 'clan', noun: 'clan', args: ['skeptic'], agentInput: 'turn' as const, appendSystemPrompt: 'M.', mainTools: ['Agent'], agents: {skeptic: {description: 'd', prompt: 'p', label: 'Skeptic', tone: 'teal' as const}}};
+
+test('the user gives a task from a module chat to a subchat; the report comes back to it, and its assistant starts none', async () => {
+	const data = await mkdtemp(path.join(os.tmpdir(), 'clanprof-'));
+	const profiles = createProfileStore({dataDir: data});
+	const t = await setup({profiles});
+	try {
+		assert.throws(() => t.host.profileTable('clan', user), /No clan chat is open/);
+		const main = await t.open({origin: 'user', fresh: true, profile: clan});
+		main.session.send('what do we do?');
+		await wait();
+		t.sessions[0]!.end();
+		await profiles.addLine('session-1', {n: 1, agent: 'skeptic', text: 'Fix the parser'});
+		assert.throws(() => t.host.profileTable('clan', assistant), /Only the user/);
+		assert.throws(() => t.host.profileTable('other', user), /No other chat is open/);
+		const table = t.host.profileTable('clan', user);
+		assert.deepEqual(table.args, ['skeptic']);
+		assert.deepEqual(await table.lines(), [{agent: 'skeptic', text: 'Fix the parser'}]);
+		await assert.rejects(table.start({title: 'x', task: ' '}), /cannot be empty/);
+		await assert.rejects(table.start({title: 'x', task: 'y'.repeat(20_001)}), /longer than/);
+		assert.equal(await table.start({title: 'Fix the parser', task: 'Do it.'}), 's1');
+		await wait();
+		assert.equal(t.opens[1]!.profile, undefined, 'the work is an ordinary subchat');
+		assert.deepEqual(t.opens[1]!.workspace, {write: []});
+		t.sessions[1]!.say('Done, one test fails.');
+		t.sessions[1]!.end();
+		await wait(80);
+		const got = readFollowUp(t.sessions[0]!.sent.at(-1)!.text);
+		assert.deepEqual([got?.kind, got?.status, got?.title, got?.text], ['report', 'done', 'Fix the parser', 'Done, one test fails.']);
+		assert.equal(t.host.subchats(user).subs.of(t.host.subchats(user).main).length, 1, 'the user sees it in subchat list');
+	} finally {
+		await t.done();
+		await rm(data, {recursive: true, force: true});
+	}
+});
+
+test('a module chat opened again gets what was said at its table, and its subchats', async () => {
+	const data = await mkdtemp(path.join(os.tmpdir(), 'clanprof-'));
+	const profiles = createProfileStore({dataDir: data});
+	const t = await setup({profiles, history: [{role: 'user', text: 'one'}, {role: 'assistant', text: '.'}, {role: 'user', text: 'two'}] as HistoryMessage[]});
+	try {
+		await profiles.bind('old-session', {id: 'clan', owner: 'clan'});
+		await profiles.addLine('old-session', {n: 1, agent: 'skeptic', text: 'No'});
+		await profiles.addRecord('old-session', {n: 2, kind: 'silence'});
+		await t.store.put({session: 'work', provider: 'fake', title: 'Fix', write: [], at: 1, name: 's1', parent: 'old-session'});
+		await t.open({origin: 'user', fresh: false, resume: 'old-session', profile: clan});
+		assert.deepEqual(t.opens[0]!.table, [{who: 'user', text: 'one'}, {who: 'agent', agent: 'skeptic', text: 'No'}, {who: 'user', text: 'two'}]);
+		const {subs, main} = t.host.subchats(user);
+		assert.deepEqual(subs.of(main).map(s => s.name), ['s1']);
+	} finally {
+		await t.done();
+		await rm(data, {recursive: true, force: true});
 	}
 });
