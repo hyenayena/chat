@@ -118,6 +118,8 @@ With `agentInput: 'turn'` a provider builds an agent's input with `createTableLo
 - It prints once the call's result or its background task ends. A background call still waiting at `turn-end` prints when its reply arrives.
 - The tool card is hidden unless the call failed.
 - A reply equal to the `passWord` (or starting with `<passWord>:`) prints nothing.
+- The speaker's own name in front of the reply (`Skeptic: …`) is taken off.
+- A turn that ends before the reply prints its `✓` row after that line.
 
 **A stage direction,** with `mainText: 'direction'`. The main model's text prints muted and plain (at most 200 characters then `…`, 2 rows), only before a persona's call of the same turn. Text after the last persona call is dropped.
 

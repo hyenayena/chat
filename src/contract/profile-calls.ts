@@ -1,5 +1,5 @@
 import type {ChatProfile} from './profile.js';
-import {isPassReply} from './profile.js';
+import {isPassReply, withoutSpeaker} from './profile.js';
 import type {UiEvent} from './events.js';
 import {SPAWN_TOOLS} from './tools.js';
 
@@ -20,6 +20,7 @@ export type ProfileLine = {agent: string; text: string};
 
 export type ProfileTracker = {
 	names: ReadonlySet<string>;
+	labels: ReadonlyMap<string, string>;
 	passWord?: string;
 	next: number;
 	calls: ReadonlyMap<string, Call>;
@@ -32,6 +33,7 @@ export type TaskStep = Step & {known: boolean};
 
 export const newTracker = (profile: Pick<ChatProfile, 'agents' | 'passWord'>): ProfileTracker => ({
 	names: new Set(Object.keys(profile.agents)),
+	labels: new Map(Object.entries(profile.agents).map(([name, a]) => [name, a.label])),
 	...(profile.passWord !== undefined && {passWord: profile.passWord}),
 	next: 0,
 	calls: new Map(),
@@ -93,7 +95,7 @@ function finish(n: ReturnType<typeof clone>, id: string, lines: ProfileLine[], f
 	const call = n.calls.get(id);
 	if (!call) return;
 	n.calls.delete(id);
-	const text = (call.text ?? call.summary ?? fallback ?? '').trim();
+	const text = withoutSpeaker((call.text ?? call.summary ?? fallback ?? '').trim(), [call.persona, n.labels.get(call.persona) ?? call.persona]);
 	if (text === '' || (n.passWord !== undefined && isPassReply(text, n.passWord))) return;
 	lines.push({agent: call.persona, text});
 }

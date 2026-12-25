@@ -1,5 +1,5 @@
 import {FOLLOW_UP_CONTEXT, readFollowUp} from './follow-up.js';
-import type {ChatProfile} from './profile.js';
+import {withoutSpeaker, type ChatProfile} from './profile.js';
 
 /**
  * What was said at the table of a module chat (`agentInput: 'turn'`), and what each agent has not heard yet. An agent
@@ -76,7 +76,7 @@ export function createTableLog(profile: Pick<ChatProfile, 'agents'>, earlier: re
 			trim();
 		},
 		line: (agent, text) => {
-			entries.push({who: 'agent', agent, text});
+			entries.push({who: 'agent', agent, text: withoutSpeaker(text, [agent, label(agent)])});
 		},
 		input: (agent, fresh) => {
 			if (round < 0) return undefined;

@@ -64,6 +64,8 @@ export interface TranscriptState {
 	profile?: ProfileTracker;
 	direction?: {on: true; buffer: string};
 	exchange?: {open: boolean; lines: number};
+	// The end of a turn whose agent has still to speak: it prints after that line.
+	heldEnd?: Out[];
 }
 
 export type ToolOut = {
@@ -365,6 +367,20 @@ function reduceUiProfile(state: TranscriptState, e: UiEvent): Step {
 }
 
 function reduceEvent(state: TranscriptState, event: ChatEvent): Step {
+	const step = reduceTurn(state, event);
+	const held = state.heldEnd ?? [];
+	if (!step.state.profile) return step;
+	if (event.type !== 'sent' && hasWaiting(step.state.profile)) {
+		const end = event.type === 'turn-end' ? step.out.filter(o => o.kind === 'turn-summary') : [];
+		return end.length === 0 ? step : {state: {...step.state, heldEnd: [...held, ...end]}, out: step.out.filter(o => o.kind !== 'turn-summary')};
+	}
+	if (held.length === 0) return step;
+	const {heldEnd: _printed, ...rest} = step.state;
+	const at = step.out.map(o => o.kind).lastIndexOf('profile-line') + 1;
+	return {state: rest, out: [...step.out.slice(0, at), ...held, ...step.out.slice(at)]};
+}
+
+function reduceTurn(state: TranscriptState, event: ChatEvent): Step {
 	const base = reduceEventBase(state, event);
 	const t = base.state.profile;
 	if (!t) return base;

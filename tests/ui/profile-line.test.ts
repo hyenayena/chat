@@ -185,3 +185,24 @@ test('an interrupt drops the pending calls without a line; a late result prints 
 	const normal = run([spawn('a1', 'skeptic'), said('a1', 'Done'), {type: 'turn-end', outcome: 'ok'}]);
 	assert.deepEqual(normal.out.filter(o => o.kind === 'profile-line'), [{kind: 'profile-line', agent: 'skeptic', text: 'Done'}]);
 });
+
+test('the end of a turn waits for the line of an agent that has still to speak', () => {
+	const summary = {durationMs: 30_000, tools: 0, files: [], filesTotal: 0, added: 0, removed: 0, outputTokens: 10};
+	const send = ui({kind: 'tool-use', toolUseId: 's1', name: 'SendMessage', input: {to: 'skeptic', message: 'cue'}});
+	const task = (status: 'running' | 'completed') => ui({kind: 'task', id: 't1', status, toolUseId: 's1', subagentType: 'skeptic'} as UiEvent);
+	const waits = [send, task('running'), result('s1', 'queued'), {type: 'turn-end', outcome: 'ok', summary} as ChatEvent];
+	assert.ok(!kinds(run(waits).out).includes('turn-summary'));
+	const {out, state} = run([...waits, {type: 'state', state: 'idle'} as ChatEvent, said('t1', 'No.', 't1'), task('completed')]);
+	assert.deepEqual(kinds(out).filter(k => k !== 'blank'), ['profile-line', 'turn-summary']);
+	assert.equal(state.heldEnd, undefined);
+	assert.ok(kinds(run([...waits, {type: 'sent', text: 'next'}]).out).includes('turn-summary'), 'the next message does not lose it');
+});
+
+test('a line does not begin with the name of its speaker', () => {
+	const line = (text: string) => run([spawn('a1', 'skeptic'), result('a1', text)]).out.map(o => ('text' in o ? o.text : ''));
+	assert.deepEqual(line('Skeptic: Skeptic: no'), ['no']);
+	assert.deepEqual(line('**Skeptic:** no'), ['no']);
+	assert.deepEqual(line('Dreamer: yes'), ['Dreamer: yes']);
+	assert.deepEqual(line('Skeptics: a list'), ['Skeptics: a list']);
+	assert.deepEqual(line('Skeptic: PASS'), []);
+});

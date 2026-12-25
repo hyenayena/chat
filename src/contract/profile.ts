@@ -153,6 +153,12 @@ export function isPassReply(text: string, word: string): boolean {
 	return t === word || t.startsWith(`${word}:`);
 }
 
+/** A line without the speaker's own name in front ("Skeptic: Skeptic: no" is "no"): the chat shows who speaks. */
+export function withoutSpeaker(text: string, names: readonly string[]): string {
+	const any = names.flatMap(n => [n, n.replace(/ \([^)]*\)$/, '')]).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+	return any === '' ? text : text.replace(new RegExp(`^(?:\\s*[*_]{0,2}(?:${any})(?: \\(you\\))?[*_]{0,2}\\s*:[*_]{0,2}\\s*)+`, 'iu'), '');
+}
+
 export const nounOf = (profile?: Pick<ChatProfile, 'noun'>): string => profile?.noun ?? 'chat';
 
 export const capNoun = (noun: string): string => noun.charAt(0).toUpperCase() + noun.slice(1);
