@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync, realpathSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, before, test} from 'node:test';
@@ -21,9 +21,14 @@ const go = (run: ReturnType<typeof runner>['run'], command: string, signal = new
 const alive = (pid: number): boolean => {
 	try {
 		process.kill(pid, 0);
-		return true;
 	} catch {
 		return false;
+	}
+	try {
+		// Killed, but not yet reaped (in a container PID 1 may take seconds for it): the state comes after the name in brackets.
+		return !/^[ZX]/.test(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)!);
+	} catch {
+		return true;
 	}
 };
 

@@ -25,6 +25,8 @@ import type {ShellRun} from '../contract/shell-context.js';
 import {createCaller} from './caller.js';
 import {FollowUpQueue, heldNotice} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
+import {WriteMark, type RecentChats} from '../recent-chats.js';
+import {lastOwnSession} from '../last-chat.js';
 import {TASK_MAX, Subchats, type Sub, type SubHeld} from './subchats.js';
 import {IMAGE_LIMITS, NO_IMAGES_MESSAGE} from '../contract/images.js';
 import {
@@ -87,6 +89,8 @@ type Held = {
 	used: boolean;
 	// The chat is a subchat of another one held here.
 	subchat?: Sub;
+	// Notes the chat as one the user wrote in (not a module chat: its module opens it).
+	mark?: WriteMark;
 	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
 	lastActive: number;
 };
@@ -132,6 +136,8 @@ export type ChatHostDeps = {
 	projectFolders?: () => Promise<string[]>;
 	/** Where subchats' rights are kept between openings, and the isolated projects; without them there are no subchats. */
 	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>};
+	/** Where the chats the user wrote in are noted, for "chat continue". */
+	recent?: RecentChats;
 	settleMs?: number;
 };
 
@@ -603,6 +609,7 @@ export class ChatHost {
 					const {context, taken} = plain ? held.followUps.withMessage(frame.context) : {context: frame.context, taken: () => undefined};
 					s.send(frame.text, {...(frame.command && {command: true}), ...(context !== undefined && {context}), ...(frame.time !== undefined && {time: frame.time}), ...(frame.images && {images: frame.images})});
 					taken();
+					held.mark?.wrote();
 					return;
 				}
 				case 'steer':
@@ -611,6 +618,7 @@ export class ChatHost {
 					try {
 						if (!s.steer) throw new Error('no steering');
 						s.steer(frame.text, ...(frame.images ? [{images: frame.images}] : []));
+						held.mark?.wrote();
 					} catch {
 						client.send({t: 'event', event: {type: 'steer-failed', text: frame.text}});
 					}
@@ -804,8 +812,13 @@ export class ChatHost {
 		if (store && !req.fresh && req.resume === undefined && !req.profile) {
 			const last = await provider.lastSession().catch(() => undefined);
 			const parent = last === undefined ? undefined : (await store.get(last).catch(() => undefined))?.parent;
-			// Not a module chat: its module opens it (`clan resume`), with its agents.
-			if (parent !== undefined && !(await this.#deps.profiles?.has(parent).catch(() => false))) open.resume = parent;
+			if (parent !== undefined) {
+				// Not a module chat: its module opens it (`clan resume`), with its agents. Nor its subchat, which the provider
+				// would open as its last session: the last ordinary chat, or a new one.
+				const own = (await this.#deps.profiles?.has(parent).catch(() => false)) ? await lastOwnSession(provider, store, this.#deps.profiles) : parent;
+				if (own !== undefined) open.resume = own;
+				else open.fresh = true;
+			}
 		}
 		// A subchat's session opened again, or a fork of it, keeps the rights the subchat had.
 		const record = open.resume !== undefined ? await store?.get(open.resume) : undefined;
@@ -874,6 +887,12 @@ export class ChatHost {
 			lastActive: now,
 		};
 		ref.held = held;
+		const recent = this.#deps.recent;
+		if (recent && !req.profile) {
+			held.mark = new WriteMark(opened.session, (session, at) => {
+				recent.put({provider: provider.id, session, at}).catch(err => this.#log.warn('recent chat not noted', {err}));
+			});
+		}
 		held.unsubscribe = opened.session.subscribe(e => this.#onEvent(held, e));
 		this.#feed(held);
 		this.#chats.set(held.id, held);
@@ -1006,6 +1025,7 @@ export class ChatHost {
 
 	#onEvent(held: Held, e: ChatEvent): void {
 		if (e.type === 'sent' || (e.type === 'state' && e.state === 'running')) held.used = true;
+		held.mark?.onEvent(e);
 		if (held.followUps.onEvent(e)) return;
 		this.#tell(held, e);
 		const sub = held.subchat;

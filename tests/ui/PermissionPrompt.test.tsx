@@ -39,7 +39,9 @@ const tool = (req = toolReq(), over: Partial<React.ComponentProps<typeof Permiss
 test('Bash prompt: fixed header, bordered content, five choices and a hint', async () => {
 	const frame = await show(tool(toolReq({description: 'lists files', highlights: [{level: 'info', text: 'non-ASCII'}]})));
 	const lines = frame.split('\n');
-	assert.equal(lines.slice(0, 2).join(' '), 'Bash: run this command as root in /app (network access, can modify the project)?', 'a long header wraps instead of being cut');
+	assert.equal(lines[0], 'Bash: run this command in /app (network access, can modify the project)?');
+	const long = (await show(tool(toolReq({cwd: '/app/a/rather/deep/folder/of/it'})))).split('\n');
+	assert.equal(long.slice(0, 2).join(' '), 'Bash: run this command in /app/a/rather/deep/folder/of/it (network access, can modify the project)?', 'a long header wraps instead of being cut');
 	assert.match(frame, /│ ls -la/);
 	assert.match(frame, /│ cwd: \/app/);
 	assert.match(frame, /│ Notable: non-ASCII/);

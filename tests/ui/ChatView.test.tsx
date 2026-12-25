@@ -1,3 +1,4 @@
+import '../helpers/locale.js';
 import assert from 'node:assert/strict';
 import type {PrintOptions} from '../../../../src/api.js';
 import {afterEach, test} from 'node:test';
@@ -767,6 +768,12 @@ test('Shift+Tab passes over a mode the provider refused', async () => {
 		assert.equal(t.controller.mode, 'acceptEdits', mode);
 	}
 	assert.ok(t.printed.some(p => p.includes('This mode is unavailable: Sandbox mode is for Claude only')));
+	// The mode works on: only what happened is said.
+	t.controller.emit({type: 'mode', mode: t.controller.mode, note: 'Auto mode could not check this action'});
+	await t.settle();
+	const noted = t.printed.filter(p => p.includes('Auto mode could not check this action'));
+	assert.equal(noted.length, 1);
+	assert.doesNotMatch(noted[0]!, /unavailable|Mode:/);
 	t.press(SHIFT_TAB);
 	await t.settle();
 	assert.equal(t.controller.mode, 'plan');

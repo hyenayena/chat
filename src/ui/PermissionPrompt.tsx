@@ -32,7 +32,7 @@ const PAGER_TONE: Record<Tone, {color?: string; dim?: boolean}> = {
 
 export function toolHeader(req: ToolRequest, reveal: Reveal): string {
 	if (req.toolName === 'Bash') {
-		return `Bash: run this command as root in ${reveal(req.cwd)} (network access, can modify the project)?`;
+		return `Bash: run this command in ${reveal(req.cwd)} (network access, can modify the project)?`;
 	}
 	if (req.toolName === 'WebFetch') return `WebFetch: fetch ${reveal(String(req.input['url'] ?? ''))}?`;
 	if (req.toolName === 'ExitPlanMode') return 'The plan is ready. Start working on it?';

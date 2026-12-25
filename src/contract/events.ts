@@ -79,7 +79,8 @@ export type ChatEvent =
 	| {type: 'permission-requested'; request: PermissionRequest; pending: number}
 	| {type: 'permission-resolved'; id: string; pending: number}
 	| {type: 'audit'; entry: AuditEntry}
-	| {type: 'mode'; mode: ChatMode; error?: string}
+	// `error`: the mode asked for was refused, `mode` stays. `note`: the mode works on, something about it to tell the user.
+	| {type: 'mode'; mode: ChatMode; error?: string; note?: string}
 	// `context`: what went with it unseen (SendOptions.context), for the provider's own use; windows do not get it.
 	| {type: 'sent'; text: string; context?: string}
 	| {type: 'steer-failed'; text: string}

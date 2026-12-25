@@ -6,6 +6,8 @@ import {test} from 'node:test';
 import {checkCommandDocs} from '../src/kit.js';
 import {createChatCommands} from '../src/commands.js';
 import {setCurrentChat} from '../src/current.js';
+import {createSubStore} from '../src/host/subchat-store.js';
+import {createRecentChats} from '../src/recent-chats.js';
 import {makeSession} from './helpers/fake-provider.js';
 import {currentChat, openProfileChat, postToChat, profileSessions, registerChatProfile, registerChatProvider, type ChatProfile} from '../src/public.js';
 import {makeCtx} from './helpers/fake-ctx.js';
@@ -132,6 +134,87 @@ test('chat continue opens the last session through the same flow', async () => {
 	ctx.closeAll();
 	await done;
 	await assert.rejects(run(env.chat, ['continue', 'x'], makeCtx()), /Usage: chat continue/);
+});
+
+const other = (opts: Parameters<typeof makeProvider>[0]) => {
+	const p = makeProvider({id: 'other', label: 'Other', ...opts});
+	cleanup.push(registerChatProvider(p.provider)!);
+	return p;
+};
+
+test('chat continue opens the chat the user wrote in last, whatever its provider', async () => {
+	const env = setup({lastSession: 'mine', titles: {mine: 'Mine', 'main-1': 'Main'}});
+	const grok = other({titles: {g1: 'Grok chat'}, lastSession: 'g2'});
+	const recent = createRecentChats(env.dataDir);
+	const next = async () => {
+		const a = await openChat(env, ['continue']);
+		a.ctx.closeAll();
+		await a.done;
+	};
+	await recent.put({provider: 'fake', session: 'mine', at: 1});
+	await recent.put({provider: 'other', session: 'g1', at: 2});
+	await next();
+	assert.deepEqual(grok.opens, [{origin: 'user', fresh: false, resume: 'g1', keep: false}]);
+	// A session that is gone, a provider that is gone and a subchat of a module chat are passed over.
+	await recent.put({provider: 'other', session: 'deleted', at: 3});
+	await recent.put({provider: 'removed', session: 'x', at: 4});
+	bind(env.dataDir, {'clan-1': {}});
+	const subs = createSubStore(env.dataDir);
+	await subs.put({session: 'clan-sub', provider: 'fake', parent: 'clan-1', title: 'S', write: [], at: 1});
+	await recent.put({provider: 'fake', session: 'clan-sub', at: 5});
+	await next();
+	assert.equal(grok.opens.length, 2);
+	// A subchat stands for its main chat.
+	await subs.put({session: 'sub', provider: 'fake', parent: 'main-1', title: 'S', write: [], at: 1});
+	await recent.put({provider: 'fake', session: 'sub', at: 6});
+	await next();
+	assert.equal(env.fake.opens.at(-1)?.resume, 'main-1');
+	// The provider's own last session is joined by it, also at work in the background.
+	await recent.put({provider: 'fake', session: 'mine', at: 7});
+	await next();
+	assert.deepEqual(env.fake.opens.at(-1), {origin: 'user', fresh: false, attach: true, keep: false});
+});
+
+test('chat continue without a noted chat opens the newest one of all the providers', async () => {
+	const env = setup({sessionList: [{sessionId: 'a', title: 'A', modified: 10, prompts: 1}]});
+	const grok = other({sessionList: [{sessionId: 'sub', title: 'S', modified: 30, prompts: 1}, {sessionId: 'g', title: 'G', modified: 20, prompts: 1}]});
+	await createSubStore(env.dataDir).put({session: 'sub', provider: 'other', parent: 'a', title: 'S', write: [], at: 1});
+	const a = await openChat(env, ['continue']);
+	assert.equal(grok.opens[0]?.resume, 'g');
+	// A message in the window's own chat notes it.
+	grok.sessions[0]!.emit({type: 'sent', text: 'hi'});
+	await tick();
+	assert.deepEqual((await createRecentChats(env.dataDir).list()).map(c => c.provider), ['other']);
+	a.ctx.closeAll();
+	await a.done;
+});
+
+test('resume lists the chats of every provider and opens the pick with its own', async () => {
+	const now = Date.now();
+	const env = setup({sessionList: [{sessionId: 'abc1', title: 'Mine', modified: now - 2000, prompts: 1}]});
+	const grok = other({sessionList: [{sessionId: 'abd1', title: 'Theirs', modified: now, prompts: 2}]});
+	env.fu.pick = p => p.onPick('abd1');
+	const ctx = makeCtx();
+	const done = run(env.chat, ['resume'], ctx);
+	await tick();
+	ctx.controls[0]!.close();
+	await tick();
+	assert.deepEqual(env.fu.pickers[0]!.items.map(i => i.id), ['abd1', 'abc1']);
+	assert.match(env.fu.pickers[0]!.items[0]!.meta!, /^Other · /);
+	assert.equal(grok.opens[0]?.resume, 'abd1');
+	ctx.closeAll();
+	await done;
+	const b = await openChat(env, ['resume', 'abd']);
+	assert.equal(grok.opens[1]?.resume, 'abd1');
+	b.ctx.closeAll();
+	await b.done;
+	await assert.rejects(run(env.chat, ['resume', 'ab'], makeCtx()), /matches 2 chats/);
+	// One provider that cannot list its chats does not hide the others'.
+	grok.provider.sessions = async () => Promise.reject(new Error('broken'));
+	const c = await openChat(env, ['resume', 'ab']);
+	assert.equal(env.fake.opens.at(-1)?.resume, 'abc1');
+	c.ctx.closeAll();
+	await c.done;
 });
 
 test('saved prefs reach the open request when the provider supports the mode', async () => {

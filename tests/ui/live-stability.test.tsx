@@ -99,9 +99,9 @@ for (const size of SIZES) {
 		same(noticed, withTool, 'notice');
 
 		const before = frames[frames.length - 1]!;
-		c.request(toolReq({id: 'r1'}));
+		c.request(toolReq({id: 'r1', cwd: '/app/a/folder'}));
 		const first = await snap();
-		c.request(toolReq({id: 'r2'}));
+		c.request(toolReq({id: 'r2', cwd: '/app/a/folder'}));
 		const second = await snap();
 		assert.equal(first.fromBottom, undefined, 'prompt frame');
 		assert.equal(second.height, first.height, 'both prompt frames');

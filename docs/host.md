@@ -23,9 +23,11 @@
 |---|---|
 | A resume of a session held here | Joins it, never a second copy. A fork is new |
 | `chat` at the start of the app (fresh, attach) | Joins a chat with a question waiting first, then one at work, else opens a new one |
-| `chat continue` | Also joins a held chat with a session; an empty new chat (nobody wrote in it) gives way to the last session |
+| `chat continue` | Resumes the chat the user wrote in last, of any provider (below), so it joins it when it is held here |
 
-The chat menu (`chat resume`) lists the held chats first: ⚠ a question waits for the user, ● at work. In the yena app the app shows `!` and `*` where its terminal has no such glyphs.
+The host notes each chat a window's message went to in `recent-chats.json` (`src/recent-chats.ts`; a chat a window runs without the service is noted by the window). `lastWritten` in `src/last-chat.ts` picks from it: a subchat stands for its main chat; a module chat, a session that is gone and a provider that is not installed are passed over. With nothing noted, the chat open now is joined, else the newest session of all the providers opens. A module chat that is the current one is joined.
+
+The chat menu (`chat resume`) lists the chats of every provider, each with its provider's name when there are several. The held chats come first: ⚠ a question waits for the user, ● at work. In the yena app the app shows `!` and `*` where its terminal has no such glyphs.
 
 ## Subchats
 

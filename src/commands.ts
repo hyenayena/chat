@@ -15,6 +15,9 @@ import {errClass, noopLog} from './log.js';
 import {setModulePoster} from './module-messages.js';
 import {isAssistantCaller, originOf} from './origin.js';
 import {createSubchatCommand} from './subchat-command.js';
+import {lastWritten, newestOwn, type LastChatDeps} from './last-chat.js';
+import {createRecentChats} from './recent-chats.js';
+import {createSubStore} from './host/subchat-store.js';
 import {createReloadResume, type ReloadResumeEntry} from './reload-resume.js';
 import {checkProfile, nounOf, type ChatProfile, type ProfileSessionInfo} from './contract/profile.js';
 import {createProfileStore, MAX_BINDINGS, SESSION_ID_RE} from './profile-bindings.js';
@@ -92,7 +95,7 @@ const OWN_SUBCOMMANDS: Subcommand[] = [
 		args: [{name: 'model', description: 'Model of the chat (default: the one in the provider settings)'}],
 		options: [PROVIDER_OPTION],
 	},
-	{name: 'continue', usage: 'chat continue', description: 'Open a chat in the last session', agent: 'deny'},
+	{name: 'continue', usage: 'chat continue', description: 'Open the chat you wrote in last', agent: 'deny'},
 	{
 		name: 'start',
 		usage: 'chat start [--provider <id>] <message…>',
@@ -196,12 +199,17 @@ export async function pickInApp(dialog: Dialog, what: {title: string; empty: str
 	return picked === undefined ? undefined : byChoice.get(picked);
 }
 
+type MenuSession = Awaited<ReturnType<ChatProvider['sessions']>>[number] & {providerId: string};
+
 export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const log = deps.log ?? noopLog;
 	const prefs: Prefs = createPrefs({dataDir: deps.dataDir, log});
 	const profiles = createProfileStore({dataDir: deps.dataDir, log});
+	const recent = createRecentChats(deps.dataDir);
+	const subs = createSubStore(deps.dataDir);
 	const hub: ChatHub = createChatHub({
 		log,
+		wrote: chat => void recent.put(chat).catch(err => log.warn('recent chat not noted', {errClass: errClass(err)})),
 		...(deps.host && {host: deps.host}),
 		flow: () => ({...deps.flow, log, profiles, inputMode: () => (prefs.cached().inputMode === 'vim' ? 'vim' : 'normal'), bannerAnimation: () => prefs.cached().bannerAnimation !== false, phraseMotion: () => prefs.cached().phraseMotion ?? DEFAULT_PHRASE_MOTION}),
 	});
@@ -388,9 +396,24 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	const continueChat = async (args: string[], ctx: CommandContext): Promise<void> => {
 		if (args.length > 0) throw new Error('Usage: chat continue');
 		remember(ctx);
-		const provider = await activeProvider();
 		// A module chat the service holds is joined as one (its view shows its agents).
 		const profile = openSession() ? undefined : currentChat()?.profile;
+		if (!profile) {
+			const known: LastChatDeps = {
+				recent,
+				subs,
+				profiles,
+				providers: () => chatProviders().flatMap(p => chatProvider(p.id) ?? []),
+				isOpen: (id, session) => chatHost()?.list().some(c => c.providerId === id && c.sessionId === session) === true,
+			};
+			const last = (await lastWritten(known)) ?? (live() ? undefined : await newestOwn(known));
+			if (last) {
+				log.info('chat continue', {provider: last.provider.id, session8: last.session.slice(0, 8)});
+				await hub.replaceChat(last.provider, {origin: originOf(ctx), fresh: false, attach: true, resume: last.session, ...(await prefsFor(last.provider))}, ctx, {named: true});
+				return;
+			}
+		}
+		const provider = await activeProvider();
 		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: false, attach: true, ...(profile && {profile}), ...(await prefsFor(provider))}, ctx);
 	};
 
@@ -458,9 +481,9 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	 * The chat menu: the chats the service holds come first, a question waiting for the user marked ⚠ (in the yena app,
 	 * which shows ! where its terminal has no such glyph), one at work ●; then the earlier chats.
 	 */
-	const menuItems = (sessions: Awaited<ReturnType<ChatProvider['sessions']>>, providerId: string, now: number, ctx: CommandContext): PickerItem[] => {
+	const menuItems = (sessions: readonly MenuSession[], now: number, ctx: CommandContext): PickerItem[] => {
 		const ascii = ctx.mount !== undefined && asciiGlyphs(process.env);
-		const held = new Map((chatHost()?.list() ?? []).filter(c => c.providerId === providerId && c.sessionId !== undefined && c.profile === undefined).map(c => [c.sessionId!, c]));
+		const held = new Map((chatHost()?.list() ?? []).filter(c => c.sessionId !== undefined && c.profile === undefined).map(c => [c.sessionId!, c]));
 		const rank = (id: string): number => {
 			const c = held.get(id);
 			return !c ? 3 : c.pending > 0 ? 0 : c.state === 'running' ? 1 : 2;
@@ -468,19 +491,33 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		const known = new Set(sessions.map(x => x.sessionId));
 		const rows = [
 			// A held chat whose transcript is not listed yet (it just started) is in the menu too.
-			...[...held.values()].filter(c => !known.has(c.sessionId!)).map(c => ({sessionId: c.sessionId!, title: c.title ?? 'New chat', modified: c.lastActive, prompts: undefined as number | undefined})),
-			...sessions.map(x => ({sessionId: x.sessionId, title: x.title, modified: x.modified, prompts: x.prompts as number | undefined})),
+			...[...held.values()].filter(c => !known.has(c.sessionId!)).map(c => ({providerId: c.providerId, sessionId: c.sessionId!, title: c.title ?? 'New chat', modified: c.lastActive, prompts: undefined as number | undefined})),
+			...sessions.map(x => ({providerId: x.providerId, sessionId: x.sessionId, title: x.title, modified: x.modified, prompts: x.prompts as number | undefined})),
 		];
 		const order = rows.map((r, i) => ({r, i})).sort((a, b) => rank(a.r.sessionId) - rank(b.r.sessionId) || a.i - b.i).map(x => x.r);
+		// Which model's chat it is, when there are chats of several.
+		const labels = new Map(chatProviders().map(p => [p.id, p.label]));
+		const several = new Set(rows.map(r => r.providerId)).size > 1;
 		return order.slice(0, 30).map(x => {
 			const c = held.get(x.sessionId);
 			const asking = c !== undefined && c.pending > 0;
 			const busy = c !== undefined && !asking && c.state === 'running';
 			const mark = asking ? `${glyph('warning', {ascii})} ` : busy ? `${glyph('bullet', {ascii})} ` : '';
 			const status = asking ? (c.pending === 1 ? 'waiting for your answer' : `${c.pending} questions wait for you`) : busy ? 'working' : c ? 'open' : undefined;
-			const meta = [status, ago(x.modified, now), x.prompts !== undefined ? `${x.prompts} msg` : undefined].filter(Boolean).join(' · ');
+			const meta = [several ? (labels.get(x.providerId) ?? x.providerId) : undefined, status, ago(x.modified, now), x.prompts !== undefined ? `${x.prompts} msg` : undefined].filter(Boolean).join(' · ');
 			return {id: x.sessionId, label: `${mark}${x.title}`, meta: c?.subchat !== undefined ? `subchat ${c.subchat} · ${meta}` : meta};
 		});
+	};
+
+	/** The earlier chats of every provider, the newest first; one that cannot list its own does not hide the others'. */
+	const allSessions = async (limit: number | undefined): Promise<MenuSession[]> => {
+		const providers = chatProviders().flatMap(p => chatProvider(p.id) ?? []);
+		if (providers.length === 0) await activeProvider();
+		const lists = await Promise.allSettled(providers.map(async p => (await p.sessions(limit)).map(s => ({...s, providerId: p.id}))));
+		const failed = lists.flatMap(l => (l.status === 'rejected' ? [l.reason as unknown] : []));
+		for (const err of failed) log.warn('chats of a provider not listed', {errClass: errClass(err)});
+		if (failed.length > 0 && failed.length === lists.length) throw failed[0];
+		return lists.flatMap(l => (l.status === 'fulfilled' ? l.value : [])).sort((a, b) => b.modified - a.modified);
 	};
 
 	const resumeChat = async (args: string[], ctx: CommandContext): Promise<void> => {
@@ -488,10 +525,11 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		remember(ctx);
 		const wantedId = args[0];
 		if (wantedId !== undefined && SESSION_ID_RE.test(wantedId) && (await profiles.has(wantedId))) return resumeProfile(wantedId, ctx);
-		const provider = await activeProvider();
 		const bound = await profiles.ids();
-		const sessions = (await provider.sessions(wantedId === undefined ? 60 : undefined)).filter(s => !bound.has(s.sessionId));
+		const sessions = (await allSessions(wantedId === undefined ? 60 : undefined)).filter(s => !bound.has(s.sessionId));
 		const start = async (sessionId: string): Promise<void> => {
+			const providerId = sessions.find(s => s.sessionId === sessionId)?.providerId ?? chatHost()?.list().find(c => c.sessionId === sessionId)?.providerId;
+			const provider = providerId !== undefined ? providerById(providerId) : await activeProvider();
 			log.info('chat resume requested', {session8: sessionId.slice(0, 8)});
 			await hub.replaceChat(provider, {origin: originOf(ctx), fresh: false, resume: sessionId, ...(await prefsFor(provider))}, ctx);
 		};
@@ -507,7 +545,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 			title: 'Resume a chat',
 			empty: 'No earlier chats in this project',
 			action: 'resume',
-			items: menuItems(sessions, provider.id, now, ctx),
+			items: menuItems(sessions, now, ctx),
 		});
 		if (picked) await start(picked);
 	};

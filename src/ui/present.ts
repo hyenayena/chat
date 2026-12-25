@@ -404,6 +404,7 @@ export function formatOut(out: Out, scrub: Scrub, reveal: Scrub = scrub, width?:
 		case 'audit':
 			return formatAudit(out.entry, scrub, reveal, width, nounOf(profile));
 		case 'mode':
+			if (out.note !== undefined && out.error === undefined) return formatNotice(out.note, scrub);
 			return formatModeLine(out.mode, out.error, scrub, nounOf(profile));
 		case 'account':
 			return formatNotice(

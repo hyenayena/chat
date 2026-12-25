@@ -15,7 +15,7 @@ A chat can give a task to a chat of its own and stay free. Back to the [README](
 
 - Three work at once per provider, so that one of its four places stays for the main chat. More wait; at most six work or wait.
 - The assistant starts and writes to subchats only in a turn the user began. A subchat has no subchats.
-- From a [module chat](module-api.md#work-from-a-module-chat) only the user starts them. `chat continue` does not open such a chat: its module does.
+- From a [module chat](module-api.md#work-from-a-module-chat) only the user starts them. `chat continue` opens neither such a chat (its module does) nor its subchats.
 - To look into one, or write to it yourself: `chat resume` lists it as `subchat s1`. `chat continue` goes to the main chat.
 - When the main chat ends, its subchats stop. After a restart of the service they are listed again, and a message wakes them.
 

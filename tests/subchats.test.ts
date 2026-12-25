@@ -8,6 +8,7 @@ import {currentChat} from '../src/current.js';
 import {openViaHost} from '../src/host/client.js';
 import {ChatHost} from '../src/host/server.js';
 import {createSubStore} from '../src/host/subchat-store.js';
+import {createRecentChats} from '../src/recent-chats.js';
 import {createProfileStore, type ProfileStore} from '../src/profile-bindings.js';
 import {isFollowUp, isInteractive, readFollowUp, type ChatEvent, type HistoryMessage, type OpenEnv, type OpenRequest, type Origin, type PermissionRequest} from '../src/public.js';
 import {makeProvider, makeSession, type FakeSession} from './helpers/fake-provider.js';
@@ -108,6 +109,7 @@ async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) =
 		providers: id => (id === 'fake' ? fake.provider : undefined),
 		commandBridge,
 		settleMs: 5,
+		recent: createRecentChats(dir),
 		...(o.profiles && {profiles: o.profiles}),
 		subchats: {store, workplace: async () => ({project: name => (isolated && name === 'app' ? {dir: '/work/app', docs: '/docs/app'} : undefined)})},
 	});
@@ -352,6 +354,56 @@ test('a subchat opened again keeps its rights, a fork of it too; "continue" goes
 		main.close();
 	} finally {
 		await t.done();
+	}
+});
+
+test('"continue" opens neither a module chat nor its subchat: the last chat of the user, or a new one', async () => {
+	const data = await mkdtemp(path.join(os.tmpdir(), 'clanprof-'));
+	const profiles = createProfileStore({dataDir: data});
+	const t = await setup({profiles});
+	try {
+		await profiles.bind('clan-main', {id: 'clan', owner: 'clan'});
+		await t.store.put({session: 'clan-sub', provider: 'fake', parent: 'clan-main', name: 's1', title: 'Sub', write: [], at: 1});
+		t.fake.provider.lastSession = async () => 'clan-sub';
+		await t.open({origin: 'user', fresh: false});
+		assert.equal(t.opens[0]!.resume, undefined);
+		assert.equal(t.opens[0]!.fresh, true);
+		t.fake.provider.sessions = async () => ['clan-sub', 'clan-main', 'mine'].map(sessionId => ({sessionId, title: sessionId, modified: 1, prompts: 1}));
+		await t.open({origin: 'user', fresh: false});
+		assert.equal(t.opens[1]!.resume, 'mine');
+	} finally {
+		await t.done();
+		await rm(data, {recursive: true, force: true});
+	}
+});
+
+test('the chats the user writes in are noted for "continue", not what a subchat or a module chat gets', async () => {
+	const data = await mkdtemp(path.join(os.tmpdir(), 'clanprof-'));
+	const t = await setup({profiles: createProfileStore({dataDir: data})});
+	try {
+		const recent = createRecentChats(t.dir);
+		const a = await t.open();
+		await wait();
+		assert.deepEqual(await recent.list(), [], 'opening a chat notes nothing');
+		a.session.send('hi');
+		await wait();
+		assert.deepEqual((await recent.list()).map(c => [c.provider, c.session]), [['fake', 'session-1']]);
+		const {subs, main} = t.host.subchats(user);
+		await subs.start(main, {title: 'T', task: 'x', provider: t.fake.provider});
+		const c = await t.open({origin: 'user', fresh: true, profile: clan});
+		c.session.send('to the clan');
+		await wait();
+		assert.deepEqual((await recent.list()).map(r => r.session), ['session-1']);
+		const b = await t.open();
+		b.session.send('second');
+		await wait();
+		assert.deepEqual((await recent.list()).map(r => r.session), ['session-4', 'session-1']);
+		a.session.steer!('more');
+		await wait();
+		assert.deepEqual((await recent.list()).map(r => r.session), ['session-1', 'session-4']);
+	} finally {
+		await t.done();
+		await rm(data, {recursive: true, force: true});
 	}
 });
 

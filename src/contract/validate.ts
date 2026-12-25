@@ -446,6 +446,7 @@ export const readChatEvent = (v: unknown): ChatEvent | undefined => {
 				type: 'mode',
 				mode: oneOf(o.mode, MODES, 'mode'),
 				...(has(o, 'error') && {error: str(o.error, 'error', 4096)}),
+				...(has(o, 'note') && {note: str(o.note, 'note', 4096)}),
 			};
 		case 'sent':
 			return {type: 'sent', text: str(o.text, 'text')};

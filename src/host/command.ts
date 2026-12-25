@@ -7,6 +7,7 @@ import type {ProfileStore} from '../profile-bindings.js';
 import {loadWorkplace} from '../deps/workplace.js';
 import {setFollowUpSource} from '../follow-ups.js';
 import {setProfileTables} from '../profiles.js';
+import {createRecentChats} from '../recent-chats.js';
 import {createSubStore} from './subchat-store.js';
 import {hostSocketPath} from './wire.js';
 
@@ -39,7 +40,7 @@ export function createChatHostCommand(deps: {log: Logger; dataDir?: string; sock
 		// Only the service starts the host: a window (it can mount views) keeps its chats as before.
 		if (running || ctx.mount || ctx.headless) return;
 		const {dataDir} = deps;
-		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), log: deps.log.child('host')});
+		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), log: deps.log.child('host')});
 		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));
 		running = host;
 		setHostOpener(openHostChat);

@@ -1,3 +1,4 @@
+import '../helpers/locale.js';
 import assert from 'node:assert/strict';
 import {afterEach, beforeEach, test} from 'node:test';
 import React, {createElement, isValidElement, type ReactElement} from 'react';

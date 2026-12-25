@@ -6,6 +6,7 @@ import {endModuleSessions} from './module-sessions.js';
 import {NEEDS_MOUNT_MESSAGE, runChatView, type FlowDeps, type FlowRequest} from './open-flow.js';
 import {noopLog} from './log.js';
 import {HostUnavailable, openViaHost} from './host/client.js';
+import {WriteMark} from './recent-chats.js';
 
 export const sendRefused = (noun = 'chat'): string => `The open ${noun} does not take messages from unattended runs`;
 export const answering = (noun = 'chat'): string => `A ${noun} is answering; start the new one when it is done (or press Esc in it).`;
@@ -25,6 +26,8 @@ export type HeldChat = {
 export type ChatHubDeps = {
 	log?: Logger;
 	flow?: () => FlowDeps;
+	/** The user wrote in a chat of this window's own; the chats in the service are noted there. */
+	wrote?: (chat: {provider: string; session: string; at: number}) => void;
 	// Set in a window while yena's service runs: chats open there and this window only drives them.
 	host?: {socketPath: string};
 };
@@ -38,6 +41,39 @@ async function showInApp(provider: ChatProvider, req: FlowRequest, view: NonNull
 	const {send, notice, ...open} = req;
 	log.info('chat view asked of the app', {provider: provider.id, fresh: req.fresh, resume: req.resume !== undefined, fork: req.fork === true, ...(req.profile && {profile: req.profile.id})});
 	await view({kind: 'chat', data: {provider: provider.id, req: open, ...(send !== undefined && {send}), ...(notice !== undefined && {notice})}});
+}
+
+const withOpen = (provider: ChatProvider, open: ChatProvider['open']): ChatProvider =>
+	new Proxy(provider, {
+		get(target, key) {
+			if (key === 'open') return open;
+			const value: unknown = Reflect.get(target, key, target);
+			return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+		},
+	});
+
+/** The provider as a window's own chat opens through it: the messages of the user are noted. */
+function ownChat(provider: ChatProvider, wrote: ChatHubDeps['wrote'], named: boolean): ChatProvider {
+	const open: ChatProvider['open'] = async (req, env) => {
+		let own = req;
+		if (named && req.attach === true && req.resume !== undefined) {
+			// The provider joins its last session at work in the background by itself
+			// (attach), and would join that one for any other session too.
+			const last = await provider.lastSession().catch(() => undefined);
+			const {resume, attach, ...rest} = req;
+			own = last === resume ? {...rest, attach} : {...rest, resume};
+		}
+		const opened = await provider.open(own, env);
+		if (opened && wrote && !req.profile) {
+			const mark = new WriteMark(opened.session, (session, at) => wrote({provider: provider.id, session, at}));
+			opened.session.subscribe(e => {
+				if (e.type === 'sent') mark.wrote();
+				mark.onEvent(e);
+			});
+		}
+		return opened;
+	};
+	return withOpen(provider, open);
 }
 
 /** The provider with its open sent to the chat in yena's service; the window opens the chat itself when the service does not answer. */
@@ -63,16 +99,11 @@ export function viaHost(provider: ChatProvider, socketPath: string, log: Logger)
 			return provider.open(req, env);
 		}
 	};
-	return new Proxy(provider, {
-		get(target, key) {
-			if (key === 'open') return open;
-			const value: unknown = Reflect.get(target, key, target);
-			return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-		},
-	});
+	return withOpen(provider, open);
 }
 
-export type ReplaceOptions = {onMounted?: () => void; refuseWhileRunning?: boolean};
+/** `named`: the session asked for is the user's last one of any provider ("chat continue"), so only that one is joined. */
+export type ReplaceOptions = {onMounted?: () => void; refuseWhileRunning?: boolean; named?: boolean};
 
 export type ChatHub = {
 	current: HeldChat | undefined;
@@ -91,7 +122,8 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 
 		replaceChat: async (chosen, req, ctx, options = {}) => {
 			if (!ctx.mount && ctx.view) return showInApp(chosen, req, ctx.view, log);
-			const provider = deps.host && !req.profile ? viaHost(chosen, deps.host.socketPath, log) : chosen;
+			const own = ownChat(chosen, deps.wrote, options.named === true);
+			const provider = deps.host && !req.profile ? viaHost(own, deps.host.socketPath, log) : own;
 			if (!ctx.mount) throw new Error(NEEDS_MOUNT_MESSAGE);
 			if (hub.askRunning) throw new Error('An ask is already running');
 			const unmark = markUserChat();

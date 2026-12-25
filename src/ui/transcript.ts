@@ -88,7 +88,7 @@ export type Out =
 	| {kind: 'outcome'; outcome: Exclude<TurnOutcome, 'ok'>; error?: string}
 	| {kind: 'turn-summary'; summary: TurnSummary; outcome: TurnOutcome}
 	| {kind: 'audit'; entry: AuditEntry}
-	| {kind: 'mode'; mode: ChatMode; error?: string}
+	| {kind: 'mode'; mode: ChatMode; error?: string; note?: string}
 	| {kind: 'account'; account: string; previous: string; reason: AccountReason}
 	| {kind: 'thinking'; text: string; durationMs?: number}
 	| {kind: 'file'; file: ChatFile}
@@ -493,10 +493,10 @@ function reduceEventBase(state: TranscriptState, event: ChatEvent): Step {
 				out: [{kind: 'account', account: event.account, previous: event.previous, reason: event.reason}],
 			};
 		case 'mode':
-			if (event.mode === state.mode && !event.error) return {state, out: []};
+			if (event.mode === state.mode && !event.error && !event.note) return {state, out: []};
 			return {
 				state: {...state, mode: event.mode},
-				out: [{kind: 'mode', mode: event.mode, ...(event.error !== undefined && {error: event.error})}],
+				out: [{kind: 'mode', mode: event.mode, ...(event.error !== undefined && {error: event.error}), ...(event.note !== undefined && {note: event.note})}],
 			};
 	}
 }
