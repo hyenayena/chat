@@ -50,7 +50,7 @@ Enter sends the message into the running turn, as Claude Code's own REPL does (`
 2. It is printed in the transcript when the runner's `sent` comes back; a local chat prints at once.
 3. When it arrives too late for the turn, Claude Code answers it in a turn of its own. A result with `queued_turn_count > 0` (`queuedTurns`) keeps the chat running until the last result.
 
-A background chat sends a `steer` frame. The runner sends it as a new message when its turn has just ended, and answers `steer-failed` when it can do neither; that puts the text back into the queue (or the draft when nothing runs).
+A background chat sends a `steer` frame. The runner sends it as a new message when its turn has just ended, and answers `steer-failed` when it can do neither; that puts the text back into the queue (or the draft when nothing runs). The service answers the same for a chat whose provider takes nothing into a running answer (Grok, Gemini), so there the message waits in the queue.
 
 **The queue** (`↳ queued: …`, at most 20) is the fallback: while the turn is being interrupted, when steering is refused, and for messages after a queued one, so they keep their order. It is sent as one message when the turn ends. It goes back into the draft if the turn was interrupted or failed with a limit or context error.
 

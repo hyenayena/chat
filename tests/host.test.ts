@@ -731,3 +731,26 @@ test('a session that takes no pictures: the window refuses the send', async () =
 		await t.done();
 	}
 });
+
+test('a message into a running answer: a session with no steering gives it back for the queue; one with steering takes it', async () => {
+	const {makeSession} = await import('./helpers/fake-provider.js');
+	const steered: string[] = [];
+	const late = () => { throw new Error('the turn just ended'); };
+	for (const [over, back] of [[{}, true], [{steer: (text: string) => void steered.push(text)}, false], [{steer: late}, true]] as const) {
+		const session = makeSession({state: 'running', ...over});
+		if (!('steer' in over)) delete session.steer;
+		const t = await start(makeProvider({session}));
+		try {
+			const chat = (await t.open()).session as RemoteChat;
+			const events: unknown[] = [];
+			chat.subscribe(e => void events.push(e));
+			chat.steer('and this too');
+			await tick();
+			assert.deepEqual(events.filter(e => (e as {type: string}).type === 'steer-failed'), back ? [{type: 'steer-failed', text: 'and this too'}] : []);
+			assert.deepEqual(t.notices.filter(n => /message while/.test(n)), []);
+		} finally {
+			await t.done();
+		}
+	}
+	assert.deepEqual(steered, ['and this too']);
+});

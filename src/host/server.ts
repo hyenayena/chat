@@ -558,9 +558,14 @@ export class ChatHost {
 					return;
 				}
 				case 'steer':
-					if (!s.steer) throw new Error('This chat cannot take a message while it answers');
 					if (frame.images && !s.takesImages) throw new Error(NO_IMAGES_MESSAGE);
-					s.steer(frame.text, ...(frame.images ? [{images: frame.images}] : []));
+					// A session that takes nothing into a running answer (Grok, Gemini), or no longer: the window queues the text.
+					try {
+						if (!s.steer) throw new Error('no steering');
+						s.steer(frame.text, ...(frame.images ? [{images: frame.images}] : []));
+					} catch {
+						client.send({t: 'event', event: {type: 'steer-failed', text: frame.text}});
+					}
 					return;
 				case 'interrupt':
 					void s.interrupt().catch(refused);
