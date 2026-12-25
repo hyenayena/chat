@@ -97,7 +97,7 @@ export function activitySegment(input: StatusInput, o: StatusOptions): BarSegmen
 	return {forms: forms.filter((f, i) => forms.indexOf(f) === i), keep};
 }
 
-const MODE_TONE: Record<ChatMode, ThemeTone> = {default: 'muted', acceptEdits: 'code.keyword', plan: 'accent', auto: 'running'};
+const MODE_TONE: Record<ChatMode, ThemeTone> = {default: 'muted', acceptEdits: 'code.keyword', sandbox: 'running', plan: 'accent', auto: 'running'};
 
 function modeSegment(input: StatusInput, depth: ColorDepth): BarSegment | undefined {
 	const badge = input.mode === undefined ? '' : modeBadge(input.mode);

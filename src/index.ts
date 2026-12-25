@@ -4,6 +4,7 @@ import * as kit from './kit.js';
 import {noopLog} from './log.js';
 import {hostSocketPath} from './host/wire.js';
 import {stopChatHost} from './host/command.js';
+import {isolatedFolders} from './deps/project.js';
 import {releaseOpenFlows} from './open-flow.js';
 import {setActivityEvents} from './activity.js';
 import {setModuleSessionLog} from './module-sessions.js';
@@ -48,7 +49,7 @@ const plugin: ModulePlugin = host => {
 		removeGallery(sections);
 		await stopChatHost();
 	});
-	return createChatCommands({dataDir: host.dataDir, log, events: host.events, ...(host.devFailure && {devFailure: host.devFailure}), flow: host.build ? {build: host.build} : {}, host: {socketPath: hostSocketPath(process.getuid?.() ?? 0)}});
+	return createChatCommands({dataDir: host.dataDir, log, events: host.events, ...(host.devFailure && {devFailure: host.devFailure}), flow: {projectFolders: () => isolatedFolders(host.dataDir), ...(host.build && {build: host.build})}, host: {socketPath: hostSocketPath(process.getuid?.() ?? 0)}});
 };
 
 export default plugin;

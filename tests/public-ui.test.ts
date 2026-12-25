@@ -25,6 +25,7 @@ test('the UI entry exposes exactly the stable names', async () => {
 		'formatProfileLine',
 		'formatUserLine',
 		'listProjectFiles',
+		'restoreSentHistory',
 	]);
 });
 

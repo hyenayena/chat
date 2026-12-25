@@ -1,5 +1,6 @@
-export type ChatMode = 'default' | 'acceptEdits' | 'plan' | 'auto';
-export const MODE_CYCLE: readonly ChatMode[] = ['default', 'acceptEdits', 'plan', 'auto'];
+/** `sandbox`: as acceptEdits, and commands held by the provider's sandbox run without asking too. */
+export type ChatMode = 'default' | 'acceptEdits' | 'sandbox' | 'plan' | 'auto';
+export const MODE_CYCLE: readonly ChatMode[] = ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'];
 
 export type Highlight = {level: 'info' | 'warn'; text: string};
 

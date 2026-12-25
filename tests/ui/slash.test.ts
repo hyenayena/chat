@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createChatCommands} from '../../src/commands.js';
-import {CHAT_OWN, matchCommands, parseSlash, routeSlash, slashCommands, slashHints, slashQuery} from '../../src/ui/slash.js';
+import {CHAT_OWN, clearLine, matchCommands, parseSlash, routeSlash, slashCommands, slashHints, slashQuery} from '../../src/ui/slash.js';
 import {commandHost} from '../../src/ui/view-commands.js';
 
 test('"/x" is a console command, "//x" a literal message, the rest is not a slash line', () => {
@@ -80,4 +80,14 @@ test('a bare "/" offers the console commands, then those of chat and the provide
 test("CHAT_OWN names every subcommand of chat", () => {
 	const [chat] = createChatCommands({dataDir: '/nonexistent'});
 	assert.deepEqual([...CHAT_OWN].sort(), [...(chat!.subcommands ?? []).map(s => s.name), 'help'].sort());
+});
+
+test('"/clear" is a new chat where chat has one, else the console command', () => {
+	const chat = {name: 'chat', description: 'Chat', subcommands: [{name: 'new', description: 'New'}]};
+	const clear = {name: 'clear', description: 'Clear the screen'};
+	assert.equal(clearLine('clear', [clear, chat]), 'chat new');
+	assert.equal(clearLine('clear', [clear]), undefined);
+	assert.equal(clearLine('clear all', [clear, chat]), undefined);
+	assert.match(slashCommands([clear, chat], []).find(c => c.name === 'clear')!.description, /new chat/);
+	assert.equal(clear.description, 'Clear the screen');
 });

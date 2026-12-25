@@ -335,13 +335,14 @@ function cutMiddle(text: string, max: number): string {
 const modeLines = (noun: string): Record<ChatMode, string> => ({
 	default: 'Mode: default (edits ask for approval)',
 	acceptEdits: `Mode: auto-accept edits (this ${noun} only)`,
+	sandbox: `Mode: sandbox (edits and sandboxed commands run without asking; git push and new network addresses ask; this ${noun} only)`,
 	plan: 'Mode: plan (yena researches and proposes a plan; nothing is changed until you approve it)',
 	auto: `Mode: auto (a classifier approves or denies tool calls; what needs you is deferred and asked in a batch; this ${noun} only)`,
 });
 
 export function formatModeLine(mode: ChatMode, error?: string, scrub: Scrub = s => s, noun = 'chat'): string {
 	const text = modeLines(noun)[mode];
-	const line = error === undefined ? text : `Auto mode is unavailable: ${scrub(error)}. ${text}`;
+	const line = error === undefined ? text : `This mode is unavailable: ${scrub(error)}. ${text}`;
 	return paint(sgr().muted, line);
 }
 
@@ -538,7 +539,7 @@ export function pickWorkingVerb(random = Math.random, previous?: string): string
 	return pool[Math.floor(random() * pool.length)] ?? 'Working';
 }
 
-const MODE_BADGE: Record<ChatMode, string> = {default: '', acceptEdits: '⏵⏵ edits', plan: '⏸ plan', auto: '⏵⏵ auto'};
+const MODE_BADGE: Record<ChatMode, string> = {default: '', acceptEdits: '⏵⏵ edits', sandbox: '⏵⏵ sandbox', plan: '⏸ plan', auto: '⏵⏵ auto'};
 
 export const modeBadge = (mode: ChatMode): string => MODE_BADGE[mode];
 

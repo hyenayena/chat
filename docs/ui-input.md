@@ -10,9 +10,9 @@ Keys, slash and shell lines, pictures, editing, vim and mouse. Back to the [READ
 | Alt+Enter, Shift+Enter | A new line |
 | Esc | Interrupts a running answer; clears the draft; leaves the chat when the draft is empty, see [Esc](#esc-and-ctrlc) |
 | Ctrl+C | Interrupts at once, or leaves the chat when idle |
-| Shift+Tab | Cycles the permission mode |
+| Shift+Tab | Cycles the permission mode: default, accept-edits, sandbox (Claude only: sandboxed commands run without asking), plan, auto |
 | Tab | Completes when a `@` or `/` list is open; otherwise opens or closes the console |
-| ↑/↓ | The messages sent in this run of yena; the draft comes back after the newest. On an empty input ↓ selects a row of the agent panel |
+| ↑/↓ | The messages sent before; the draft comes back after the newest. The yena app keeps the last 200 between its runs. On an empty input ↓ selects a row of the agent panel |
 | Shift+↑/↓ | Scroll |
 | Ctrl+O | The whole transcript, see [ui-display.md](ui-display.md#the-ctrlo-viewer) |
 | Ctrl+V | A picture from the clipboard |
@@ -60,6 +60,7 @@ They need `ViewHost.runLine`/`listCommands` (feature-detected in `src/ui/view-co
 
 | The word is | What happens | Example |
 |---|---|---|
+| `/clear` | It starts a new chat (`chat new`); the old one stays in `/resume`. `clear` typed in the console clears the screen | `/clear` |
 | A yena console command | It runs in the console, which opens beside the chat; the input stays in the chat and the chat prints a dim `/<line> → console` | `/project list`, `/settings`, `/chat` |
 | One of the provider's own (`ChatSession.commands`) | It runs as that command between turns. While the model answers, the line stays in the input with a notice | `/compact`, `/context` |
 | One of `chat`'s | It runs in the console as `chat <word>` | `/resume`, `/rewind` |
@@ -114,7 +115,7 @@ When the window runs on another computer (`saveFile` of `runChatView`, the yena 
 
 **Ctrl+R:** type to narrow, Ctrl+R again for older, Enter takes the match into the input, Esc cancels.
 
-**`@`** lists project files; ↑↓ choose, Tab or Enter completes. It skips node_modules, .git, build output, .yena and secret-looking names, and is read on the first `@`. Claude Code reads mentioned files, images included.
+**`@`** lists the files of the isolated projects (by full path) and of yena's own folder; ↑↓ choose, Tab or Enter completes. It skips node_modules, vendor, .git, build output, git worktrees, .yena and secret-looking names. It is read on the first `@` and again every 15 s while used. Claude Code reads mentioned files, images included.
 
 ### Vim mode
 

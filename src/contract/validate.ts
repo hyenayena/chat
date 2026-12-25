@@ -41,7 +41,7 @@ const arr = (v: unknown, what: string, max: number): unknown[] =>
 	Array.isArray(v) && v.length <= max ? v : fail(`${what} must be a list of at most ${max}`);
 const has = (o: Rec, key: string): boolean => o[key] !== undefined && o[key] !== null;
 
-const MODES = ['default', 'acceptEdits', 'plan', 'auto'] as const;
+const MODES = ['default', 'acceptEdits', 'sandbox', 'plan', 'auto'] as const;
 const STATES = ['idle', 'running', 'closed'] as const;
 const OUTCOMES = ['ok', 'error', 'interrupted', 'timeout', 'max-turns', 'limit', 'context'] as const;
 const LIMIT_TYPES = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet', 'seven_day_overage_included', 'overage'] as const;

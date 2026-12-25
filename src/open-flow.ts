@@ -13,7 +13,8 @@ import {createShellPanel} from './shell-panel.js';
 import {createImageSource, type ImageSource} from './image-source.js';
 import {createShellRunner} from './shell-run.js';
 import {editInEditor} from './terminal.js';
-import type {ChatStartProps, ChatUiHelpers, ChatViewProps, ListPickerProps} from './public-ui.js';
+import {mentionFiles} from './files.js';
+import type {ChatStartProps, ChatUiHelpers, ChatViewProps, ListPickerProps, SentHistory} from './public-ui.js';
 import {createStartingController, createStartStore, type StartHandoff, type StartStore} from './chat-start.js';
 import {makeScrub} from './contract/scrub.js';
 import type {PhraseMotion} from './ui/phrase-motion.js';
@@ -51,9 +52,13 @@ export type FlowDeps = {
 	 * The project lives elsewhere (the yena app on another machine): its branch and files are read there, and `!` shell
 	 * lines run there or not at all (no runShell: the view says they are not available).
 	 */
+	/** The folders of the isolated projects, whose files `@` offers too. */
+	projectFolders?: () => Promise<string[]>;
 	remote?: {readBranch: (dir: string) => Promise<string | undefined>; listFiles: (dir: string) => Promise<string[]>; runShell?: ShellRunner};
 	/** Where the window runs: pictures come from there (this computer's clipboard and files by default). */
 	images?: ImageSource;
+	/** Keeps the sent messages (↑, Ctrl+R) for the next run of the window; without it they last as long as this one. */
+	sentHistory?: SentHistory;
 	/** The window runs on another computer than the chat: a file the model made is saved there; gives its path. */
 	saveFile?: (name: string, bytes: Uint8Array) => Promise<string>;
 };
@@ -67,6 +72,8 @@ export const isMissingModule = (err: unknown): boolean => {
 	const code = (err as {code?: unknown} | null)?.code;
 	return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND' || code === 'ERR_PACKAGE_PATH_NOT_EXPORTED';
 };
+
+const FILES_TTL_MS = 15_000;
 
 export const loadChatUi = async (): Promise<ChatUi> => import('./public-ui.js');
 
@@ -114,13 +121,14 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const ui = await loadUiChecked(deps.loadUi ?? loadChatUi, log);
 	const {send, notice, ...openReq} = req;
 	const {formatBanner, formatFileCard, assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine, listProjectFiles} = ui;
+	if (deps.sentHistory) ui.restoreSentHistory(deps.sentHistory);
 	const startedAt = Date.now();
 	const profileStore = req.profile ? deps.profiles : undefined;
 	const projectDir0 = provider.projectDir();
 	const preScrub = makeScrub(t => provider.redact(t));
 	const freshGuess = req.fresh && !req.resume;
 	const branchOf = deps.remote?.readBranch ?? readGitBranch;
-	const listFiles = deps.remote?.listFiles ?? listProjectFiles;
+	const listFiles = deps.remote?.listFiles ?? (async (dir: string) => mentionFiles(dir, await (deps.projectFolders?.() ?? Promise.resolve([])).catch(() => []), listProjectFiles));
 
 	const readReplay = async (id: string) => {
 		const wide = profileStore ? await provider.history(id, {limit: Number.MAX_SAFE_INTEGER}).catch(() => []) : undefined;
@@ -157,10 +165,11 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 
 	let projectFiles: readonly string[] = [];
 	const images = deps.images ?? createImageSource();
-	let filesRequested = false;
+	let listedAt = -Infinity;
 	const files = (): readonly string[] => {
-		if (!filesRequested) {
-			filesRequested = true;
+		// Read again now and then: a project may be isolated, or files made, while the chat is open.
+		if (Date.now() - listedAt > FILES_TTL_MS) {
+			listedAt = Date.now();
 			void listFiles(projectDir).then(
 				list => {
 					projectFiles = list;

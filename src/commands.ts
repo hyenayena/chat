@@ -7,6 +7,7 @@ import {makeScrub} from './contract/scrub.js';
 import {usageLines} from './contract/usage.js';
 import {clockTime} from './clock-time.js';
 import {createFixCommand} from './fix.js';
+import {isolatedFolders} from './deps/project.js';
 import {chatHost, createChatHostCommand} from './host/command.js';
 import {createChatHub, sendRefused, type ChatHub, type HeldChat} from './hub.js';
 import {currentChat} from './current.js';
@@ -841,7 +842,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix, createChatHostCommand({log, defaultProvider: async () => (await defaultProvider()).id, profiles})];
+	return [chat, fix, createChatHostCommand({log, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir)})];
 }
 
 const STATE_TONE: Record<NonNullable<RunningInfo['state']>, SpanTone> = {running: 'ok', idle: 'muted', 'waiting-permission': 'warn'};

@@ -6,7 +6,7 @@ void React;
 import {makeScrub} from '../../src/contract/scrub.js';
 import type {PermissionRequest} from '../../src/public.js';
 import {makeReveal} from '../../src/contract/reveal.js';
-import {armExpiry, BUSY_HINT, ChatView, clearSentHistory, ESC_AGAIN_MS, ESC_CONFIRM_AFTER_MS, escapeInterrupts, MAX_QUEUED, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {armExpiry, BUSY_HINT, ChatView, clearSentHistory, restoreSentHistory, ESC_AGAIN_MS, ESC_CONFIRM_AFTER_MS, escapeInterrupts, MAX_QUEUED, type ChatViewProps} from '../../src/ui/ChatView.js';
 import {createChatElement} from '../../src/ui/mount.js';
 import {WORKING_VERBS} from '../../src/ui/present.js';
 import {frameClock, liveRowCap, setMotionPref, stripStyles} from '../../src/kit.js';
@@ -726,6 +726,13 @@ test('Shift+Tab asks for confirmation before accept-edits; Enter applies it', as
 	assert.match(t.lastFrame(), /⏵⏵ edits/);
 	assert.ok(t.printed.some(p => p.includes('auto-accept edits (this chat only)')));
 	t.press(SHIFT_TAB);
+	await t.settle(ARM + 50);
+	assert.match(t.lastFrame().replace(/\s+/g, ' '), /run edits and commands unasked/);
+	t.press(ENTER);
+	await t.settle();
+	assert.match(t.lastFrame(), /⏵⏵ sandbox/);
+	assert.deepEqual(t.controller.calls.modes.splice(1), ['sandbox']);
+	t.press(SHIFT_TAB);
 	await t.settle();
 	assert.deepEqual(t.controller.calls.modes, ['acceptEdits', 'plan'], 'plan needs no confirmation');
 	assert.match(t.lastFrame(), /⏸ plan/);
@@ -742,6 +749,27 @@ test('Shift+Tab asks for confirmation before accept-edits; Enter applies it', as
 	await t.settle();
 	assert.deepEqual(t.controller.calls.modes, ['acceptEdits', 'plan', 'auto', 'default']);
 	assert.doesNotMatch(t.lastFrame(), /[⏵⏸]|mode:/);
+});
+
+test('Shift+Tab passes over a mode the provider refused', async () => {
+	const t = setup(undefined, armed);
+	const setMode = t.controller.setMode.bind(t.controller);
+	t.controller.setMode = mode => {
+		if (mode === 'sandbox') t.controller.emit({type: 'mode', mode: t.controller.mode, error: 'Sandbox mode is for Claude only'});
+		else setMode(mode);
+	};
+	await t.settle();
+	for (const mode of ['acceptEdits', 'sandbox']) {
+		t.press(SHIFT_TAB);
+		await t.settle(ARM + 50);
+		t.press(ENTER);
+		await t.settle();
+		assert.equal(t.controller.mode, 'acceptEdits', mode);
+	}
+	assert.ok(t.printed.some(p => p.includes('This mode is unavailable: Sandbox mode is for Claude only')));
+	t.press(SHIFT_TAB);
+	await t.settle();
+	assert.equal(t.controller.mode, 'plan');
 });
 
 test('any other key cancels the accept-edits confirmation and Enter before arming does not apply it', async () => {
@@ -1538,6 +1566,45 @@ function commandFakeHost() {
 	const host = {...f.host, runLine: (line: string) => known.some(c => line.split(' ')[0] === c.name) && (ran.push(line), true), listCommands: () => known};
 	return {host, ran};
 }
+
+test('"/clear" starts a new chat', async () => {
+	const c = commandFakeHost();
+	const host = {
+		...c.host,
+		listCommands: () => [...c.host.listCommands(), {name: 'clear', description: 'Clear the screen'}, {name: 'chat', description: 'Chat', subcommands: [{name: 'new', description: 'New'}]}],
+		runLine: (line: string) => (c.ran.push(line), true),
+	};
+	const t = setup(undefined, {host});
+	await t.settle();
+	t.press('/clear');
+	await t.settle();
+	assert.match(t.lastFrame(), /Start a new chat/);
+	t.press(ENTER);
+	await t.settle();
+	assert.deepEqual(c.ran, ['chat new']);
+	assert.deepEqual(t.controller.calls.sent, []);
+});
+
+test('the messages of earlier runs come back with ↑, and new ones are kept', async () => {
+	clearSentHistory();
+	const kept = ['first', 'second'];
+	let loads = 0;
+	const store = {load: () => (loads++, [...kept]), add: (text: string) => void kept.push(text)};
+	restoreSentHistory(store);
+	restoreSentHistory(store);
+	assert.equal(loads, 1);
+	const t = setup(undefined, {});
+	await t.settle();
+	t.press('\u001b[A');
+	await t.settle();
+	assert.match(t.lastFrame(), /> second/);
+	t.press('!');
+	await t.settle();
+	t.press(ENTER);
+	await t.settle();
+	assert.deepEqual(kept, ['first', 'second', 'second!']);
+	clearSentHistory();
+});
 
 test('"/command" runs a Yena command in the console; other slash lines and "//" go to Claude', async () => {
 	const c = commandFakeHost();

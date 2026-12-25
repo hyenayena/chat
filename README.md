@@ -7,7 +7,7 @@ The chat of yena, for any model. It holds the chat contract (the events an engin
 | Category | `io` |
 | Commands | `chat`, `fix`, and the service command `chat-host` |
 | Settings | the `Chat` tab |
-| Depends on | `core`; npm: highlight.js 11.12.0 (exact pin, zero dependencies) |
+| Depends on | `core`, optional `project` (its isolated projects' files for `@`); npm: highlight.js 11.12.0 (exact pin, zero dependencies) |
 | Credentials | none |
 | Data | `<YENA_DATA>/chat`, see [Data](#data) |
 | Not exported | `reload-resume.json` |

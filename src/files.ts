@@ -1,7 +1,7 @@
 import {readdir} from 'node:fs/promises';
 import path from 'node:path';
 
-const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.yena', '.runtime', '.idea', '.next', '.cache']);
+const SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', '.yena', '.runtime', '.idea', '.next', '.cache', '.yena-worktrees', 'vendor', 'target', '.venv', 'venv', '__pycache__']);
 const MAX_FILES = 5000;
 const MAX_DEPTH = 8;
 const SECRET = [/^\.env/, /\.pem$/, /^id_rsa/];
@@ -30,6 +30,12 @@ export async function listProjectFiles(root: string, max = MAX_FILES): Promise<s
 	};
 	await walk(root, 0);
 	return out;
+}
+
+/** What `@` offers: the files of the isolated projects by their full path (the chat works from yena's own folder), then the folder's own. */
+export async function mentionFiles(root: string, folders: readonly string[], list: typeof listProjectFiles = listProjectFiles): Promise<string[]> {
+	const [own, ...projects] = await Promise.all([list(root), ...folders.filter(f => f !== root).map(async f => (await list(f)).map(file => path.join(f, file)))]);
+	return [...projects.flat(), ...(own as string[])];
 }
 
 export function matchFiles(files: readonly string[], query: string, limit = 6): string[] {

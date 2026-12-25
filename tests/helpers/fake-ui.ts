@@ -1,5 +1,5 @@
 import type {UiElement} from '../../../../src/api.js';
-import {assistantPrint, assistantRows, bannerAnimates, createBannerIntro, formatBanner, formatDirection, formatFileCard, formatNotice, formatProfileLine, formatUserLine, listProjectFiles} from '../../src/public-ui.js';
+import {assistantPrint, assistantRows, bannerAnimates, createBannerIntro, formatBanner, formatDirection, formatFileCard, formatNotice, formatProfileLine, formatUserLine, listProjectFiles, restoreSentHistory} from '../../src/public-ui.js';
 import type {ChatStartProps, ChatViewProps, ListPickerProps, WaitingViewProps} from '../../src/public-ui.js';
 import type {ChatUi} from '../../src/open-flow.js';
 
@@ -32,6 +32,7 @@ export function makeUi(): FakeUi {
 			formatProfileLine,
 			formatUserLine,
 			listProjectFiles,
+			restoreSentHistory,
 			createChatElement: (props): UiElement => {
 				f.chats.push(props);
 				props.onInbox?.(text => void f.delivered.push(text));

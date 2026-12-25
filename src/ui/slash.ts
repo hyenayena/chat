@@ -54,6 +54,11 @@ export const CHAT_OWN: ReadonlySet<string> = new Set([
 	'new', 'continue', 'start', 'send', 'ask', 'resume', 'rewind', 'fork', 'rename', 'export', 'copy', 'tasks', 'mcp', 'session', 'sessions', 'stop', 'help',
 ]);
 
+/** "/clear" in the chat is Claude Code's: a new chat (the old one stays in "chat resume"). The screen is cleared by `clear` in the console. */
+export function clearLine(line: string, commands: ViewCommandInfo[]): string | undefined {
+	return line === 'clear' && named(chatSubs(commands), 'new') ? 'chat new' : undefined;
+}
+
 export type SlashRoute = {kind: 'console'; line: string} | {kind: 'provider'; text: string};
 type Named = {name: string; description?: string};
 
@@ -73,7 +78,8 @@ export function routeSlash(line: string, commands: ViewCommandInfo[], provider: 
 /** The commands a bare "/" offers: the console's, then `chat`'s own and the provider's that no console command hides. */
 export function slashCommands(commands: ViewCommandInfo[], provider: readonly Named[]): ViewCommandInfo[] {
 	const taken = new Set(commands.flatMap(c => [c.name, ...(Array.isArray(c.aliases) ? c.aliases : [])]));
-	const out = [...commands];
+	const clears = clearLine('clear', commands) !== undefined;
+	const out = commands.map(c => (clears && c.name === 'clear' ? {...c, description: 'Start a new chat; this one stays in /resume'} : c));
 	const add = (c: ViewCommandInfo) => {
 		if (taken.has(c.name)) return;
 		taken.add(c.name);

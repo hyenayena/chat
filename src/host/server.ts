@@ -11,7 +11,7 @@ import {ContractError} from '../contract/validate.js';
 import {setCurrentChat} from '../current.js';
 import {noopLog} from '../log.js';
 import {readGitBranch} from '../git-head.js';
-import {listProjectFiles} from '../files.js';
+import {mentionFiles} from '../files.js';
 import {createShellRunner} from '../shell-run.js';
 import type {ShellRun} from '../contract/shell-context.js';
 import {IMAGE_LIMITS, NO_IMAGES_MESSAGE} from '../contract/images.js';
@@ -107,6 +107,8 @@ export type ChatHostDeps = {
 	defaultProvider?: () => Promise<string | undefined>;
 	/** Module chats' sessions and what their views showed (chat's own store); without it a module chat does not open here. */
 	profiles?: ProfileStore;
+	/** The folders of the isolated projects, whose files `@` offers too. */
+	projectFolders?: () => Promise<string[]>;
 };
 
 export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number; chats: number; waiting: number};
@@ -551,7 +553,7 @@ export class ChatHost {
 				return f;
 			}
 			case 'files': {
-				const files = await listProjectFiles(held.opened.projectDir).catch(() => []);
+				const files = await mentionFiles(held.opened.projectDir, (await this.#deps.projectFolders?.().catch(() => [])) ?? []).catch(() => []);
 				const out: string[] = [];
 				let size = 0;
 				for (const f of files) {

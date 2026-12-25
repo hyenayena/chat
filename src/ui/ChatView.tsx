@@ -45,7 +45,7 @@ import {
 import {ARM_MS, layoutPrompt, type QuestionPromptState, type ToolPromptState} from './prompt-state.js';
 import {newPromptEntry, promptEntryKey, promptEntryPaste, rearmEntry, type PromptEntry} from './prompt-entry.js';
 import {QuestionPrompt} from './QuestionPrompt.js';
-import {parseSlash, routeSlash, slashCommands, slashHints, type SlashHints} from './slash.js';
+import {clearLine, parseSlash, routeSlash, slashCommands, slashHints, type SlashHints} from './slash.js';
 import {commandHost, type ViewCommandInfo} from './view-commands.js';
 import {ChatStatusBar} from './ChatStatusBar.js';
 import {isActive} from './status-bar.js';
@@ -160,15 +160,28 @@ export function armExpiry(atMs: number, clock: Clock, fire: () => void, maxMs = 
 const MENTION_ROWS = 6;
 const MAX_HISTORY = 200;
 
+/** Where the sent messages outlive the window (the yena app's own folder). */
+export type SentHistory = {load: () => string[]; add: (text: string) => void};
+
 const sentHistory: string[] = [];
+let keepSent: ((text: string) => void) | undefined;
 export const rememberSent = (text: string): void => {
 	if (sentHistory.at(-1) === text) return;
 	sentHistory.push(text);
 	if (sentHistory.length > MAX_HISTORY) sentHistory.shift();
+	keepSent?.(text);
 };
 export const clearSentHistory = (): void => {
 	sentHistory.length = 0;
+	keepSent = undefined;
 };
+/** The messages of earlier runs, kept where the window runs; read once, at its first chat. */
+export function restoreSentHistory(store: SentHistory): void {
+	if (keepSent) return;
+	sentHistory.unshift(...store.load());
+	sentHistory.splice(0, Math.max(0, sentHistory.length - MAX_HISTORY));
+	keepSent = text => store.add(text);
+}
 const COMMAND_LIST_MS = 1000;
 export type ViewerLine = string | {render(width: number): string[]};
 type Viewer = {lines: ViewerLine[]; top: number; wrapped?: {width: number; rows: string[]}};
@@ -179,7 +192,7 @@ export function viewerRowsOf(v: Viewer, columns: number): string[] {
 	return v.wrapped.rows;
 }
 
-const MODE_NAME: Record<ChatMode, string> = {default: 'default', acceptEdits: 'accept-edits', plan: 'plan', auto: 'auto'};
+const MODE_NAME: Record<ChatMode, string> = {default: 'default', acceptEdits: 'accept-edits', sandbox: 'sandbox', plan: 'plan', auto: 'auto'};
 
 
 export function ChatView(props: ChatViewProps) {
@@ -235,6 +248,8 @@ export function ChatView(props: ChatViewProps) {
 	);
 	const promptRef = useRef<PromptEntry | null>(null);
 	const batchRef = useRef(0);
+	const askedModeRef = useRef<ChatMode | undefined>(undefined);
+	const refusedModesRef = useRef(new Set<ChatMode>());
 	const pendingModeRef = useRef<{mode: ChatMode; armedAt: number} | undefined>(undefined);
 	const strandedRef = useRef(controller.state === 'running' ? '' : (controller.queued ?? []).join('\n\n'));
 	const handoff = props.handoff;
@@ -556,6 +571,11 @@ export function ChatView(props: ChatViewProps) {
 					else print(text);
 				}
 			};
+			if (event.type === 'mode') {
+				const asked = askedModeRef.current;
+				if (event.error !== undefined && asked !== undefined && asked !== event.mode) refusedModesRef.current.add(asked);
+				if (event.error !== undefined || asked !== event.mode) askedModeRef.current = undefined;
+			}
 			if (event.type === 'sent') {
 				frameTurnRef.current ??= startFrameTurn();
 				const sentStep = reduceTranscript(tRef.current, event);
@@ -760,8 +780,9 @@ export function ChatView(props: ChatViewProps) {
 	);
 
 	const cycleMode = useCallback(() => {
-		const at = MODE_CYCLE.indexOf(controller.mode);
-		requestMode(MODE_CYCLE[(at + 1) % MODE_CYCLE.length] as ChatMode);
+		// A mode this provider refused is passed over, or the ones after it could not be reached.
+		const modes = MODE_CYCLE.filter(m => m === controller.mode || !refusedModesRef.current.has(m));
+		requestMode(modes[(modes.indexOf(controller.mode) + 1) % modes.length] as ChatMode);
 	}, [controller, requestMode]);
 
 	const steerOrQueue = useCallback(
@@ -840,12 +861,13 @@ export function ChatView(props: ChatViewProps) {
 		}
 		const slash = parseSlash(text);
 		const commands = commandHost(host);
-		if (slash?.kind === 'command' && commands?.runLine(slash.line)) {
+		const line = slash?.kind === 'command' ? ((typed ? clearLine(slash.line, commands?.listCommands() ?? []) : undefined) ?? slash.line) : undefined;
+		if (line !== undefined && commands?.runLine(line)) {
 			historyRef.current = {index: -1, draft: emptyEditor};
 			rememberSent(text);
 			edRef.current = emptyEditor;
 			setT(setNotice(tRef.current, undefined));
-			printNotice(formatNotice(`/${slash.line} → console`, scrub));
+			printNotice(formatNotice(`/${line} → console`, scrub));
 			return;
 		}
 		// "/compact", "/resume" and the like: the provider's own commands and those of `chat`, as in Claude Code.
@@ -1019,6 +1041,7 @@ export function ChatView(props: ChatViewProps) {
 		if (!pending || Date.now() < pending.armedAt) return;
 		pendingModeRef.current = undefined;
 		if (key.return && !key.meta && !key.shift) {
+			askedModeRef.current = pending.mode;
 			controller.setMode(pending.mode);
 			setT({...tRef.current, mode: controller.mode, notice: undefined});
 		} else {
@@ -1674,6 +1697,8 @@ export function ChatView(props: ChatViewProps) {
 	const confirmText =
 		pendingMode === 'auto'
 			? `Enter to confirm, any other key cancels: let a model classifier approve or deny tool calls (Bash and edits included) for this ${noun}? It asks you only when unsure.`
+			: pendingMode === 'sandbox'
+				? `Enter to confirm, any other key cancels: run edits and commands unasked for this ${noun}? They stay in the sandbox; git push and new network addresses still ask.`
 			: pendingMode
 				? `Enter to confirm, any other key cancels: auto-accept Edit/Write inside ${scrub(props.projectDir ?? 'the project')} for this ${noun}?`
 				: undefined;
