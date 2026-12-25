@@ -23,7 +23,7 @@
 |---|---|
 | A resume of a session held here | Joins it, never a second copy. A fork is new |
 | `chat` at the start of the app (fresh, attach) | Joins a chat with a question waiting first, then one at work, else opens a new one |
-| `chat continue` | Also joins a held chat with a session; an empty new chat gives way to the last session |
+| `chat continue` | Also joins a held chat with a session; an empty new chat (nobody wrote in it) gives way to the last session |
 
 The chat menu (`chat resume`) lists the held chats first: ⚠ a question waits for the user, ● at work. In the yena app the app shows `!` and `*` where its terminal has no such glyphs.
 

@@ -82,6 +82,9 @@ type Held = {
 	log: EventLog;
 	// What yena itself puts into the chat: its subchats' reports, its watches' events.
 	followUps: FollowUpQueue;
+	// It holds a conversation: one opened again or forked, or something was sent in it. Its session id does not tell: Grok
+	// and Gemini have one before the first message.
+	used: boolean;
 	// The chat is a subchat of another one held here.
 	subchat?: Sub;
 	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
@@ -752,8 +755,13 @@ export class ChatHost {
 		if (asking) return asking;
 		const busy = byRecent.find(h => this.#working(h));
 		if (busy || req.fresh) return busy;
-		// An empty new chat (no session yet) gives way to the last session, which the provider opens.
-		return byRecent.find(h => h.opened.session.sessionId !== undefined);
+		// An empty new chat gives way to the last session, which the provider opens.
+		return byRecent.find(h => !this.#empty(h) && h.opened.session.sessionId !== undefined);
+	}
+
+	/** Nobody wrote in it, or it was cleared before its next session began. */
+	#empty(h: Held): boolean {
+		return !h.used || (h.opened.session.sessionId === undefined && h.opened.resume === undefined);
 	}
 
 	async #open(client: Client, requested: string, req: HostOpenRequest): Promise<void> {
@@ -774,7 +782,7 @@ export class ChatHost {
 	/** Makes room for one more chat: chats nobody wrote in and nobody shows end; then, past MAX_CHATS, the oldest idle one with no window and no question; none such refuses. */
 	async #makeRoom(): Promise<void> {
 		for (const h of [...this.#chats.values()]) {
-			if (h.clients.size === 0 && !this.#working(h) && h.opened.session.sessionId === undefined && h.opened.resume === undefined) await this.#drop(h, 'an empty chat closed', true);
+			if (h.clients.size === 0 && !this.#working(h) && !h.subchat && this.#empty(h)) await this.#drop(h, 'an empty chat closed', true);
 		}
 		if (this.#chats.size < MAX_CHATS) return;
 		const idle = [...this.#chats.values()].filter(h => h.clients.size === 0 && !this.#working(h)).sort((a, b) => a.lastActive - b.lastActive)[0];
@@ -862,6 +870,7 @@ export class ChatHost {
 				log: this.#log,
 				...(this.#deps.settleMs !== undefined && {settleMs: this.#deps.settleMs}),
 			}),
+			used: req.resume !== undefined || opened.resume !== undefined,
 			lastActive: now,
 		};
 		ref.held = held;
@@ -996,6 +1005,7 @@ export class ChatHost {
 	}
 
 	#onEvent(held: Held, e: ChatEvent): void {
+		if (e.type === 'sent' || (e.type === 'state' && e.state === 'running')) held.used = true;
 		if (held.followUps.onEvent(e)) return;
 		this.#tell(held, e);
 		const sub = held.subchat;

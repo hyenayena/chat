@@ -95,6 +95,7 @@ test('a second window joins a working chat; "continue" joins whatever is open; a
 	try {
 		const first = await t.open();
 		const s = t.fake.sessions[0]!;
+		s.emit({type: 'sent', text: 'hi'});
 		s.state = 'running';
 		const second = await t.open();
 		assert.equal(t.fake.opens.length, 1, 'joined, not opened again');
@@ -298,6 +299,7 @@ test('an empty provider (the yena app) means the open chat, else the one in the 
 		const a = await openViaHost('', {origin: 'user', fresh: false, attach: true}, {notice: () => {}}, {socketPath});
 		assert.equal(fake.opens.length, 1);
 		assert.equal(asked, 1, 'nothing was open: the settings chose');
+		fake.sessions[0]!.emit({type: 'sent', text: 'hi'});
 		const b = await openViaHost('', {origin: 'user', fresh: false, attach: true}, {notice: () => {}}, {socketPath});
 		assert.equal(fake.opens.length, 1, 'joined the open chat');
 		assert.equal(asked, 1, 'the open chat chose');
@@ -555,12 +557,35 @@ test('chats run side by side: a resume of a held session joins it; the list show
 	}
 });
 
+test('a chat nobody wrote in ends when another opens, also one that has a session id from its start (Grok, Gemini)', async () => {
+	const t = await start(parallelFake());
+	try {
+		const fresh = {origin: 'user', fresh: true, attach: false} as const;
+		const empty = await t.open(fresh);
+		assert.notEqual(empty.session.sessionId, undefined);
+		const written = await t.open(fresh);
+		const resumed = await t.open({origin: 'user', fresh: false, attach: false, resume: 'bbbbbbbb-2222'});
+		const shown = await t.open(fresh);
+		t.fake.sessions[1]!.emit({type: 'sent', text: 'hi'});
+		for (const w of [empty, written, resumed]) w.close();
+		await tick();
+		await t.open(fresh);
+		assert.deepEqual(t.fake.sessions.map(s => s.closed), [1, 0, 0, 0, 0], 'only the empty one no window shows');
+		assert.equal(shown.session.state, 'idle');
+		const back = await t.open({origin: 'user', fresh: false, attach: true});
+		assert.equal(back.session.sessionId, t.fake.sessions[1]!.sessionId, '"continue" joins the one written in, not a newer empty one');
+	} finally {
+		await t.done();
+	}
+});
+
 test('past the most chats the oldest idle one without a window ends; when each works or is shown, a new one is refused', async () => {
 	const {MAX_CHATS} = await import('../src/host/server.js');
 	const t = await start(parallelFake());
 	try {
 		const windows: OpenedChat[] = [];
 		for (let i = 0; i < MAX_CHATS; i++) windows.push(await t.open({origin: 'user', fresh: true, attach: false}));
+		for (const s of t.fake.sessions) s.emit({type: 'sent', text: 'hi'});
 		assert.equal(t.host.status().chats, MAX_CHATS);
 		await assert.rejects(t.open({origin: 'user', fresh: true, attach: false}), /end one first/);
 		windows[0]!.close();
