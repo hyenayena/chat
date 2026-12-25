@@ -4,6 +4,9 @@ import {chatProvider, chatProviders, onProviderGone} from '../registry.js';
 import {ChatHost} from './server.js';
 import {setHostOpener} from './opener.js';
 import type {ProfileStore} from '../profile-bindings.js';
+import {loadWorkplace} from '../deps/workplace.js';
+import {setFollowUpSource} from '../follow-ups.js';
+import {createSubStore} from './subchat-store.js';
 import {hostSocketPath} from './wire.js';
 
 let running: ChatHost | undefined;
@@ -16,6 +19,7 @@ export async function stopChatHost(): Promise<void> {
 	const host = running;
 	running = undefined;
 	setHostOpener(undefined);
+	setFollowUpSource(undefined);
 	onProviderGone(undefined);
 	await host?.close();
 }
@@ -28,14 +32,16 @@ async function openHostChat(origin: Origin): Promise<void> {
 	await host.openNew(host.current?.provider.id ?? first.id, origin);
 }
 
-export function createChatHostCommand(deps: {log: Logger; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>}): Command {
+export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>}): Command {
 	const start = async (ctx: CommandContext): Promise<void> => {
 		// Only the service starts the host: a window (it can mount views) keeps its chats as before.
 		if (running || ctx.mount || ctx.headless) return;
-		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), log: deps.log.child('host')});
+		const {dataDir} = deps;
+		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), log: deps.log.child('host')});
 		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));
 		running = host;
 		setHostOpener(openHostChat);
+		setFollowUpSource(caller => host.followUpTarget(caller));
 		onProviderGone(id => void host.dropProvider(id).catch(err => deps.log.warn('chat host drop failed', {err})));
 	};
 	return {

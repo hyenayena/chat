@@ -12,7 +12,7 @@ import type {
 } from '../../src/public.js';
 
 export type FakeSession = ChatSession & {
-	sent: Array<{text: string; command: boolean; time?: string}>;
+	sent: Array<{text: string; command: boolean; time?: string; context?: string}>;
 	modes: string[];
 	keeps: boolean[];
 	stopped: string[];
@@ -25,7 +25,7 @@ export type FakeSession = ChatSession & {
 export function makeSession(over: Partial<ChatSession> & {sessionId?: string; state?: 'idle' | 'running' | 'closed'} = {}): FakeSession {
 	const subs = new Set<(e: ChatEvent) => void>();
 	const s = {
-		sent: [] as Array<{text: string; command: boolean; time?: string}>,
+		sent: [] as Array<{text: string; command: boolean; time?: string; context?: string}>,
 		modes: [] as string[],
 		keeps: [] as boolean[],
 		stopped: [] as string[],
@@ -45,8 +45,8 @@ export function makeSession(over: Partial<ChatSession> & {sessionId?: string; st
 			s.keeps.push(keep);
 		},
 		answerPermission: () => false,
-		send(text: string, o?: {command?: boolean; time?: string}) {
-			s.sent.push({text, command: o?.command === true, ...(o?.time !== undefined && {time: o.time})});
+		send(text: string, o?: {command?: boolean; time?: string; context?: string}) {
+			s.sent.push({text, command: o?.command === true, ...(o?.time !== undefined && {time: o.time}), ...(o?.context !== undefined && {context: o.context})});
 		},
 		interrupt: async () => {},
 		reset() {},
@@ -113,6 +113,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 		label: o.label ?? 'Fake Chat',
 		modes: o.modes ?? ['default', 'plan'],
 		profiles: true,
+		workspaces: true,
 		redact: o.redact ?? (t => t),
 		admit: async origin => {
 			f.admits.push(origin);

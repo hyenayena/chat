@@ -23,6 +23,7 @@ test('the UI entry exposes exactly the stable names', async () => {
 		'formatFileCard',
 		'formatNotice',
 		'formatProfileLine',
+		'formatSentLine',
 		'formatUserLine',
 		'listProjectFiles',
 		'restoreSentHistory',

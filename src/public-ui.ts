@@ -1,7 +1,7 @@
 import {bannerAnimates, formatBanner} from './ui/banner.js';
 import {createBannerIntro} from './ui/banner-intro.js';
 import {formatFileCard} from './ui/file-card.js';
-import {assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine} from './ui/present.js';
+import {assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine, formatSentLine} from './ui/present.js';
 import {listProjectFiles} from './files.js';
 import {restoreSentHistory} from './ui/ChatView.js';
 
@@ -10,7 +10,7 @@ export type {ChatStartProps, ChatViewProps, ListPickerProps, PermissionElementPr
 export type {Scrub} from './ui/present.js';
 export type {ProfileLineView} from './ui/present.js';
 export type {BannerIntro} from './ui/banner-intro.js';
-export {bannerAnimates, createBannerIntro, formatBanner, formatFileCard, assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine, listProjectFiles, restoreSentHistory};
+export {bannerAnimates, createBannerIntro, formatBanner, formatFileCard, assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine, formatSentLine, listProjectFiles, restoreSentHistory};
 export type {SentHistory} from './ui/ChatView.js';
 
 export type ChatUiHelpers = {
@@ -24,6 +24,7 @@ export type ChatUiHelpers = {
 	formatNotice: typeof formatNotice;
 	formatProfileLine: typeof formatProfileLine;
 	formatUserLine: typeof formatUserLine;
+	formatSentLine: typeof formatSentLine;
 	listProjectFiles: typeof listProjectFiles;
 	restoreSentHistory: typeof restoreSentHistory;
 };

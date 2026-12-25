@@ -5,12 +5,12 @@ The chat of yena, for any model. It holds the chat contract (the events an engin
 | | |
 |---|---|
 | Category | `io` |
-| Commands | `chat`, `fix`, and the service command `chat-host` |
+| Commands | `chat`, `fix`, and the service commands `subchat` and `chat-host` |
 | Settings | the `Chat` tab |
-| Depends on | `core`, optional `project` (its isolated projects' files for `@`); npm: highlight.js 11.12.0 (exact pin, zero dependencies) |
+| Depends on | `core`, optional `project` (its isolated projects' files for `@`, worktrees of subchats); npm: highlight.js 11.12.0 (exact pin, zero dependencies) |
 | Credentials | none |
 | Data | `<YENA_DATA>/chat`, see [Data](#data) |
-| Not exported | `reload-resume.json` |
+| Not exported | `reload-resume.json`, `subchats.json` |
 | For other modules | `src/public.ts` (pure), `src/public-ui.ts` (React and Ink) |
 
 **More detail**
@@ -20,6 +20,7 @@ The chat of yena, for any model. It holds the chat contract (the events an engin
 | [docs/provider.md](docs/provider.md) | To write or change a chat provider: the contract, the provider API |
 | [docs/module-api.md](docs/module-api.md) | To talk with a model, or into the user's chat, from another module: sessions, messages, profiles |
 | [docs/host.md](docs/host.md) | How chats live in yena's service and windows join them |
+| [docs/subchats.md](docs/subchats.md) | Subchats, message types, what yena may send into a chat by itself |
 | [docs/ui-input.md](docs/ui-input.md) | Keys, slash and shell lines, pictures, editing, vim, mouse |
 | [docs/ui-display.md](docs/ui-display.md) | What the chat draws: layout, tool rows, file cards, status bar, prompts, agent panel, plan |
 | [docs/ui-text.md](docs/ui-text.md) | Markdown, streaming, syntax highlighting, colours, the gallery |
@@ -53,6 +54,7 @@ Every open, ask and send passes an origin (`src/origin.ts`).
 | Anything else, a missing caller included | `unattended` |
 
 - A provider treats everything that is not `user` or `assistant` as key-only.
+- Two more origins only send, never open: `report` and `event`, see [docs/subchats.md](docs/subchats.md).
 - `chat send` into the open chat from a non-interactive origin calls `OpenedChat.admitSend(origin)`. When the provider has none, it is refused with `The open chat does not take messages from unattended runs`. The same check guards a command of the open chat.
 
 ### Opening a chat

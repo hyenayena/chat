@@ -58,7 +58,7 @@ Next to the contract:
 
 ### Origins
 
-`Origin` is `user`, `assistant`, `unattended` or `module`. `isInteractive(origin)` is true for `user` and `assistant` only; a value it does not know counts as not interactive.
+`Origin` is `user`, `assistant`, `report`, `event`, `unattended` or `module`. `isInteractive(origin)` is true for `user` and `assistant` only; a value it does not know counts as not interactive.
 
 > A provider that may run without the user at the keyboard must refuse a subscription for such an origin (Anthropic's rules) and say why.
 
@@ -66,5 +66,7 @@ Next to the contract:
 
 - `OpenedChat.close()` is followed by exactly one `await flush()`; the provider frees its locks at the end of `flush`.
 - `OpenedChat.admitSend(origin)` throws when a message from that origin may not go into this chat.
+- `report` and `event` (`isFollowUp`) are outcomes of work the user started from this same chat. A provider decides about them in `admitSend` apart from `module`; `admit` and `open` refuse them without an API key like any non-interactive origin. The limits on them are chat's ([subchats.md](subchats.md)).
+- `workspaces: true` says the provider keeps `OpenRequest.workspace`: wrap the project module's reader with `narrowReader(reader, req.workspace)`. Subchats open only with such a provider.
 - `ChatSession` extends `ChatController`. Every extra member is optional: `commands`, `tasks`, `stopTask`, `mcpStatus`, `reconnectMcp`, `rewindFiles`, `setTitle`, `setKeep`, `usage`, `end`.
 - `takesImages` says that a session takes pictures. Without it the view says so and sends nothing.

@@ -4,8 +4,10 @@ import type {ChatMode} from './permission.js';
 import type {ChatProfile} from './profile.js';
 import type {ShellFeed} from './shell.js';
 import type {ChatUsage} from './usage.js';
+import type {Workspace} from './workspace.js';
 
-export type Origin = 'user' | 'assistant' | 'unattended' | 'module';
+// 'report' and 'event' are follow-ups (contract/follow-up.ts): sent into an open chat, never the origin of one.
+export type Origin = 'user' | 'assistant' | 'report' | 'event' | 'unattended' | 'module';
 
 // A value this code does not know (read at runtime) is not interactive: the check fails closed.
 export const isInteractive = (o: Origin): boolean => o === 'user' || o === 'assistant';
@@ -81,6 +83,8 @@ export type OpenRequest = {
 	mode?: ChatMode;
 	keep?: boolean;
 	profile?: ChatProfile;
+	// Set by yena's service for a subchat (chat 0.7.58): it may write only here. A window cannot send it.
+	workspace?: Workspace;
 };
 
 export type OpenEnv = {
@@ -134,6 +138,8 @@ export type DescribeRow = {label: string; value: string};
 export type LegacyChatPrefs = {permissionMode?: 'acceptEdits' | 'plan' | 'auto'; inputMode?: 'vim'; keepRunning?: boolean};
 
 export interface ChatProvider {
+	/** It keeps `OpenRequest.workspace` (chat 0.7.58); subchats open only with a provider that does. */
+	readonly workspaces?: true;
 	readonly id: string;
 	readonly label: string;
 	readonly modes: readonly ChatMode[];

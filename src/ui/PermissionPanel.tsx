@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useReducer, useRef, useState} from 'react
 import {Box, useInput, usePaste, type Key} from 'ink';
 import type {ViewHost} from '../../../../src/api.js';
 import type {ModuleSession, PermissionDecision, PermissionRequest} from '../public.js';
+import {isRelayed} from '../public.js';
 import {internalsOf} from '../module-sessions.js';
 import {PermissionPrompt} from './PermissionPrompt.js';
 import {QuestionPrompt} from './QuestionPrompt.js';
@@ -57,9 +58,9 @@ export function PermissionPanel(props: PermissionPanelProps) {
 
 	const answer = useCallback(
 		(p: PromptEntry, decision: PermissionDecision, stopTurn: boolean | undefined) => {
-			const others = session.pendingPermissions.filter(r => r.id !== p.id);
+			const others = session.pendingPermissions.filter(r => r.id !== p.id && !isRelayed(r.id));
 			internal.opened.session.answerPermission(p.id, decision);
-			if (!stopTurn) return;
+			if (!stopTurn || isRelayed(p.id)) return;
 			for (const r of others) internal.opened.session.answerPermission(r.id, {kind: 'deny', stop: true});
 			void session.interrupt();
 		},

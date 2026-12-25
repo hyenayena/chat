@@ -27,6 +27,10 @@
 
 The chat menu (`chat resume`) lists the held chats first: ⚠ a question waits for the user, ● at work. In the yena app the app shows `!` and `*` where its terminal has no such glyphs.
 
+## Subchats
+
+A chat's subchats live here too, see [subchats.md](subchats.md). They count as chats; a main chat with working subchats is not closed to make room.
+
 ## Questions with no window
 
 Questions and permissions wait without a time limit while no window shows the chat. The next window that joins asks them (the snapshot carries them).

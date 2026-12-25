@@ -5,7 +5,7 @@ import type {PrintOptions, ViewHost} from '../../../../src/api.js';
 import type {ChatController, ChatEvent, ChatProfile} from '../public.js';
 import {nounOf} from '../public.js';
 import {LIMIT_RESET_TEXT, limitIndicator, limitNoticeText, systemClock, type Clock, type RateLimitInfo} from '../public.js';
-import {MODE_CYCLE} from '../public.js';
+import {isRelayed, MODE_CYCLE} from '../public.js';
 import type {ChatMode, PermissionDecision, PermissionRequest} from '../public.js';
 import {sanitizeMultilineInput, truncateCells, wrapRows} from '../kit.js';
 import {navigate, revealAgent, type PanelMove} from './agent-panel.js';
@@ -34,7 +34,7 @@ import {
 	assistantPrint,
 	directionRecordText,
 	formatOut,
-	formatUserLine,
+	formatSentLine,
 	liveTail,
 	routeBarText,
 	queuedLines,
@@ -598,7 +598,7 @@ export function ChatView(props: ChatViewProps) {
 				printOuts(sentStep.out);
 				// A blank row on each side sets the user's message apart, even right after a notice.
 				gapRef.current = true;
-				print(formatUserLine(event.text, scrub));
+				print(formatSentLine(event.text, scrub));
 				return;
 			}
 			if (event.type === 'steer-failed') {
@@ -1033,9 +1033,10 @@ export function ChatView(props: ChatViewProps) {
 	};
 
 	const answer = (p: PromptEntry, decision: PermissionDecision, stopTurn: boolean | undefined) => {
-		const others = controller.pendingPermissions.filter(r => r.id !== p.id);
+		const others = controller.pendingPermissions.filter(r => r.id !== p.id && !isRelayed(r.id));
 		controller.answerPermission(p.id, decision);
-		if (!stopTurn) return;
+		// A subchat's question: "stop" stops the subchat, not this chat.
+		if (!stopTurn || isRelayed(p.id)) return;
 		for (const r of others) controller.answerPermission(r.id, {kind: 'deny', stop: true});
 		interrupt();
 	};

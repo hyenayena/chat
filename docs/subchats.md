@@ -1,0 +1,66 @@
+# Subchats and message types
+
+A chat can give a task to a chat of its own and stay free. Back to the [README](../README.md). The code: `src/host/subchats.ts`, `src/host/follow-up-queue.ts`, `src/contract/follow-up.ts`.
+
+## Commands
+
+`subchat` runs in yena's service, on the chat whose assistant runs it, or on the current chat when the user types it.
+
+| Command | Assistant | What it does |
+|---|---|---|
+| `subchat start <title> <task> [--project <name>] [--provider <id>]` | confirm | Starts a subchat |
+| `subchat send <subchat> <message>` | confirm | Writes to one: into its running turn, else as its next turn |
+| `subchat list`, `subchat read <subchat>` | safe | The subchats; the last report |
+| `subchat stop <subchat>` | safe | Stops one; its worktree and session stay |
+
+- Three work at once per provider, so that one of its four places stays for the main chat. More wait; at most six work or wait.
+- The assistant starts and writes to subchats only in a turn the user began. A subchat has no subchats.
+- To look into one, or write to it yourself: `chat resume` lists it as `subchat s1`. `chat continue` goes to the main chat.
+- When the main chat ends, its subchats stop. After a restart of the service they are listed again, and a message wakes them.
+
+## What a subchat may write
+
+| Started | Writes |
+|---|---|
+| Without `--project` | No project files |
+| With `--project <name>` (isolated) | A new git worktree (`project worktree add`), the project's docs, and of `.git` only `objects`, `refs`, `logs` and its own `worktrees/<name>`: no hooks, no config |
+
+- The rights only shrink: what is not writable for the main chat is not for a subchat (`narrowReader`), and `project finish` closes both.
+- They are kept with the session in `<YENA_DATA>/chat/subchats.json`, so a subchat opened again in the service, or a fork of it, has the same. A window without the service does not read them: there it is a chat like any other.
+- As for any chat: a Bash line runs in the sandbox only when the provider's sandbox is on; else the user is asked about it.
+
+## Questions
+
+A permission or a question of a subchat shows in the windows of its main chat, with the subchat's name. "No, and stop" on it stops the subchat, not the main chat. It shows in the subchat's own window too; the first answer counts.
+
+## Message types
+
+| Type (origin) | Who wrote it | Example |
+|---|---|---|
+| `user` | The user | A typed message |
+| `assistant` | The assistant, in a turn of the user | `chat start`, a subchat's task |
+| `report` | yena: the last words of a subchat's turn | `[yena report | subchat s1 | done | Fix the parser]` |
+| `event` | yena: what a watch saw | `[yena event | monitor m1 | event | CI state]` |
+| `module` | Another module | `postToChat` |
+| `unattended` | A script, the scheduler | |
+
+`report` and `event` are follow-ups. Their text says that it is data and approves nothing; the chat shows them as cards.
+
+## What starts a turn by itself
+
+A follow-up goes into the running turn, or starts one when the chat is idle. Bounds, for a chat that is not on an API key:
+
+- Only in a chat the user opened, about work started from it.
+- Each is sent once, so it starts at most one turn. That turn cannot start or write to subchats.
+- At most 10 such turns after the user's last message (`FOLLOW_UP_TURNS`), and none after the user stopped a turn.
+- The user's own queued messages go first.
+
+Past the bounds a report waits and goes with the user's next message, which the chat says in a line; an event stays with its monitor. The same happens where the provider takes no follow-ups:
+
+| Provider | Follow-ups |
+|---|---|
+| claude | Yes, on a login and on a key |
+| gemini | Yes (always a key) |
+| grok | On an API key; on the `grok login` they wait for the user's next message |
+
+Anthropic's terms allow automated access only with an API key or where Anthropic permits it. Claude Code itself starts turns from background tasks and monitors on a subscription; yena's reports and events follow that pattern within the bounds above, but no text of Anthropic's names yena's way. For events, which a script causes, that is less certain than for reports.

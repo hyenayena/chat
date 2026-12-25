@@ -1,5 +1,5 @@
-import {BLOCK_DISPLAY_CAP, clampChars, limitNoticeText, systemClock} from '../public.js';
-import type {AuditEntry, ChatMode} from '../public.js';
+import {BLOCK_DISPLAY_CAP, clampChars, limitNoticeText, readFollowUp, systemClock} from '../public.js';
+import type {AuditEntry, ChatMode, FollowUp} from '../public.js';
 import {SGR_ATTR, formatElapsed, glyph, paintTone, sliceCells, sliceStyledCells, stringCells, styledCells, truncateCells, wrapRows} from '../kit.js';
 import {sgr} from './sgr.js';
 import type {PrintAction, PrintOptions} from '../../../../src/api.js';
@@ -31,6 +31,25 @@ export function formatUserLine(text: string, scrub: Scrub): string {
 	const sg = sgr();
 	const lines = scrub(text).split('\n').map((line, i) => ` ${i === 0 ? '>' : ' '} ${line} `);
 	return paint(sg.surface, lines.join('\n'));
+}
+
+const FOLLOW_UP_LINES = 12;
+
+/** A subchat's report or a watch's event: a card of its own, set apart from the user's words. */
+export function formatFollowUpCard(f: FollowUp, scrub: Scrub): string {
+	const sg = sgr();
+	const lines = scrub(clampChars(f.text, BLOCK_DISPLAY_CAP)).trim().split('\n').filter(l => l.trim() !== '');
+	const shown = lines.slice(0, FOLLOW_UP_LINES);
+	const more = lines.length - shown.length;
+	const from = f.from.charAt(0).toUpperCase() + f.from.slice(1);
+	const head = `${glyph('bullet')} ${paint(sg.bold, scrub(from))}${paint(sg.muted, ` ${scrub(f.status)}: `)}${scrub(f.title)}`;
+	return [head, ...[...shown.map(l => `  ${l}`), ...(more > 0 ? [`  … +${more} line${more === 1 ? '' : 's'}`] : [])].map(l => paint(sg.muted, l))].join('\n');
+}
+
+/** A message sent into the chat, by whoever sent it. */
+export function formatSentLine(text: string, scrub: Scrub): string {
+	const f = readFollowUp(text);
+	return f ? formatFollowUpCard(f, scrub) : formatUserLine(text, scrub);
 }
 
 // The text stays a parameter for callers that show the whole thought (the transcript viewer lists it itself).

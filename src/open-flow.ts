@@ -120,7 +120,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const log = deps.log ?? noopLog;
 	const ui = await loadUiChecked(deps.loadUi ?? loadChatUi, log);
 	const {send, notice, ...openReq} = req;
-	const {formatBanner, formatFileCard, assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatUserLine, listProjectFiles} = ui;
+	const {formatBanner, formatFileCard, assistantPrint, assistantRows, formatDirection, formatNotice, formatProfileLine, formatSentLine, listProjectFiles} = ui;
 	if (deps.sentHistory) ui.restoreSentHistory(deps.sentHistory);
 	const startedAt = Date.now();
 	const profileStore = req.profile ? deps.profiles : undefined;
@@ -205,7 +205,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 			if (m.role !== 'user' && profile?.mainText === 'direction') continue;
 			print(' ');
 			if (m.role === 'user') {
-				print(formatUserLine(m.text, scrub));
+				print(formatSentLine(m.text, scrub));
 				users++;
 				printLines();
 				continue;

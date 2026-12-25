@@ -14,6 +14,7 @@ import {currentChat} from './current.js';
 import {errClass, noopLog} from './log.js';
 import {setModulePoster} from './module-messages.js';
 import {isAssistantCaller, originOf} from './origin.js';
+import {createSubchatCommand} from './subchat-command.js';
 import {createReloadResume, type ReloadResumeEntry} from './reload-resume.js';
 import {checkProfile, nounOf, type ChatProfile, type ProfileSessionInfo} from './contract/profile.js';
 import {createProfileStore, MAX_BINDINGS, SESSION_ID_RE} from './profile-bindings.js';
@@ -306,7 +307,9 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 			const admit = service.opened?.admitSend;
 			if (typeof admit !== 'function') throw new Error(sendRefused());
 			admit.call(service.opened, 'module');
-			service.session.send(text);
+			const host = chatHost();
+			if (host) host.sendAsModule(service.session, text);
+			else service.session.send(text);
 			log.info('module message sent to the service chat', {owner, chars: text.length});
 			return 'sent';
 		}
@@ -476,7 +479,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 			const mark = asking ? `${glyph('warning', {ascii})} ` : busy ? `${glyph('bullet', {ascii})} ` : '';
 			const status = asking ? (c.pending === 1 ? 'waiting for your answer' : `${c.pending} questions wait for you`) : busy ? 'working' : c ? 'open' : undefined;
 			const meta = [status, ago(x.modified, now), x.prompts !== undefined ? `${x.prompts} msg` : undefined].filter(Boolean).join(' · ');
-			return {id: x.sessionId, label: `${mark}${x.title}`, meta};
+			return {id: x.sessionId, label: `${mark}${x.title}`, meta: c?.subchat !== undefined ? `subchat ${c.subchat} · ${meta}` : meta};
 		});
 	};
 
@@ -842,7 +845,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix, createChatHostCommand({log, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir)})];
+	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir)})];
 }
 
 const STATE_TONE: Record<NonNullable<RunningInfo['state']>, SpanTone> = {running: 'ok', idle: 'muted', 'waiting-permission': 'warn'};

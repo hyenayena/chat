@@ -6,6 +6,7 @@ Three ways to use the chat from a module, all exported from `src/public.ts`. Bac
 |---|---|
 | An answer from a model, in the background | [`openSession`](#module-sessions) |
 | To put a message into the user's open chat | [`postToChat`](#messages-to-the-open-chat) |
+| To tell a chat about work it started | [`followUps`](#events-of-a-watch) |
 | To open a chat with your own characters | [`openProfileChat`](#module-profiles) |
 
 ## Module sessions
@@ -53,6 +54,16 @@ The event readers (`readChatEvent`, `readUiEvent`, `readPermissionRequest`, `rea
 | A profile chat | `A module chat takes messages only from the user` |
 | A chat on a subscription | Only an API key chat accepts module messages |
 | No chat module | `The chat module is not loaded` |
+
+## Events of a watch
+
+`followUps(ctx)` (`src/follow-ups.ts`) gives a module's service command the way back into the chat it was started from. The messages are of the type `event`: the view shows them as cards, and chat limits the turns they start ([subchats.md](subchats.md)).
+
+- `{channel}`: `push({from, title, status, text})` is true when the event went in; false: keep it and try again on `onReady`. `onClosed` tells that the chat is gone, `scrub` is its redaction.
+- `{refused}`: this chat takes none, with the reason.
+- `undefined`: chats do not run in this process, or the caller is unattended. Use `postToChat`.
+
+Call `bindToChat('<command> <subcommand>')` when the module loads, so that the line runs in the service with its chat known. `monitor` is the example.
 
 ## Module profiles
 
