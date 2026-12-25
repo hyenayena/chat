@@ -124,7 +124,7 @@ test('transcript notes read as one block per change', () => {
 			),
 		),
 	);
-	assert.equal(text, ['☰ Plan · 7 steps', '☰ Plan +1 step', '✓ Write tests', '✓ +2 more done', '✓ Plan done · 7/7'].join('\n'));
+	assert.equal(text, ['≣ Plan · 7 steps', '≣ Plan +1 step', '✓ Write tests', '✓ +2 more done', '✓ Plan done · 7/7'].join('\n'));
 });
 
 test('plan tool rows: one-liners and the TodoWrite summary', () => {

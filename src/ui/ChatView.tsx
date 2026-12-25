@@ -1,5 +1,5 @@
 import {basename} from 'node:path';
-import React, {createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import React, {createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {Box, Text, measureElement, useInput, usePaste, type DOMElement, type Key} from 'ink';
 import type {PrintOptions, ViewHost} from '../../../../src/api.js';
 import type {ChatController, ChatEvent, ChatProfile} from '../public.js';
@@ -21,6 +21,7 @@ import {tidyBlock} from './print-block.js';
 import {createStore} from './store.js';
 import {PLAN, planViewerRows, type PlanView} from './plan-widget.js';
 import {headerHost} from './view-header.js';
+import {tailHost} from './view-tail.js';
 import {editorReduce, emptyEditor, MAX_INPUT, type EditorAction, type EditorState} from './editor.js';
 import {cursorFromClick, InputLine, inputRowsNeeded} from './InputLine.js';
 import {LiveTools, toolLayout} from './LiveTools.js';
@@ -313,7 +314,20 @@ export function ChatView(props: ChatViewProps) {
 	const headerCeiling = useSyncExternalStore(ease.subscribe, ease.ceiling);
 	const headerRows = Math.max(header.height, headerCeiling);
 	const [, setTick] = useState(0);
-	const render = useCallback(() => setTick(n => n + 1), []);
+	const setTail = useMemo(() => tailHost(host), [host]);
+	// The streaming answer goes to the transcript, so it scrolls with the messages above it. It goes in the same step as
+	// the state it comes from: the answer's print and the end of its tail are one frame.
+	const syncTail = useCallback(() => {
+		if (!setTail || closedRef.current) return;
+		const cols = lastWidthRef.current;
+		const rows = cols > 0 ? liveTail(tRef.current.liveRaw.slice(0, paceRef.current.pace.shown), scrub, Number.MAX_SAFE_INTEGER, cols) : [];
+		setTail(rows.length > 0 && gapRef.current ? ['', ...rows] : rows);
+	}, [setTail, scrub]);
+	const render = useCallback(() => {
+		syncTail();
+		setTick(n => n + 1);
+	}, [syncTail]);
+	useLayoutEffect(syncTail);
 	const trackSend = useCallback(
 		(text: string, steer: boolean, run: () => void): void => {
 			const entry = {text, steer};
@@ -1706,10 +1720,10 @@ export function ChatView(props: ChatViewProps) {
 	const shellMode = isShellLine(ed.text);
 	const vimNormal = props.inputMode?.() === 'vim' && vimRef.current.mode === 'normal';
 	const toolCount = tools.length + (t.fold.length > 0 && foldClass(t.fold[0]!.name) === 'command' ? t.fold.length : t.fold.length > 0 ? 1 : 0);
-	const rawTail = liveTail(t.liveRaw.slice(0, paceRef.current.pace.shown), scrub, LIVE.maxTailRows, columns);
+	const rawTail = setTail ? [] : liveTail(t.liveRaw.slice(0, paceRef.current.pace.shown), scrub, LIVE.maxTailRows, columns);
 	if (t.phase === 'idle' && t.liveRaw === '' && toolCount === 0) zoneRef.current = 0;
 	// The live text and tools sit one blank row below the last print, as they will once printed.
-	const gapWanted = gapRef.current && (rawTail.length > 0 || toolCount > 0) ? 1 : 0;
+	const gapWanted = gapRef.current && (rawTail.length > 0 || (toolCount > 0 && !(setTail && t.liveRaw !== ''))) ? 1 : 0;
 	const toolNeed = toolLayout(toolCount, LIVE.maxTools + 1).rows;
 	const zone = activityZone(zoneRef.current, rawTail.length, toolNeed + gapWanted);
 	zoneRef.current = zone.held;
@@ -1727,7 +1741,7 @@ export function ChatView(props: ChatViewProps) {
 		queued: Math.min(3, sendingRef.current.length + queueRef.current.length),
 		tools: toolNeed + gapWanted,
 		shell: shellLiveRows(shell.running, shell.pending),
-		tail: zone.tail,
+		tail: setTail ? 0 : zone.tail,
 		typing: typing ? 1 : 0,
 		activity: activityShown ? 2 : 1,
 		activityRow: activityShown,

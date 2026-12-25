@@ -11,7 +11,7 @@ From top to bottom:
 1. **Title bar:** only the chat's name (`host.setTitle`).
 2. **Header:** the plan widget above the agent panel (`ChatHeader.tsx`).
 3. **Scrollback:** finished blocks, each printed once.
-4. **Live area:** streaming text, running tools, the activity, the input, one hint row.
+4. **Live area:** running tools, the activity, the input, one hint row.
 5. **Status bar:** the last row.
 
 No cost is shown.
@@ -158,7 +158,7 @@ Edit, MultiEdit, NotebookEdit and Write (`src/ui/file-card.ts` over core's `rend
 
 Top to bottom:
 
-1. the streaming tail;
+1. the streaming tail, only on a core without `ViewHost.setTail`. Otherwise it is the live end of the scrollback and scrolls with it (`view-tail.ts`);
 2. running tools;
 3. queued messages;
 4. menus;
@@ -270,7 +270,7 @@ Caps: 50 items, 200 code points of text per item, ids of 32 characters. The engi
 
 ### Notes in the transcript
 
-Instead of tool rows: `☰ Plan · 7 steps` for a new plan, `✓ <item>` for each completed item (at most 3, then `✓ +N more done`), `☰ Plan +2 steps` for added items and `✓ Plan done · 7/7` at the end. Nothing for moves, edits or deletions.
+Instead of tool rows: `≣ Plan · 7 steps` for a new plan, `✓ <item>` for each completed item (at most 3, then `✓ +N more done`), `≣ Plan +2 steps` for added items and `✓ Plan done · 7/7` at the end. Nothing for moves, edits or deletions.
 
 ## Turn summary
 
