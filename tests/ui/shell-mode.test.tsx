@@ -4,7 +4,7 @@ import React, {createElement} from 'react';
 void React;
 import {makeScrub} from '../../src/contract/scrub.js';
 import {SHELL_CONTEXT_PREAMBLE, type ShellRun, type ShellRunner} from '../../src/contract/shell-context.js';
-import {stripStyles, styledCells} from '../../src/kit.js';
+import {stripStyles, styledCells} from '../../src/deps/core.js';
 import {ChatView, type ChatViewProps} from '../../src/ui/ChatView.js';
 import {fakeController, mountHarness, type FakeController} from './testkit.js';
 

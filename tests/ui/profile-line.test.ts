@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {ChatEvent, ChatProfile, UiEvent} from '../../src/public.js';
 import {checkProfile} from '../../src/public.js';
-import {styledCells, stripStyles, withColorDepth} from '../../src/kit.js';
+import {styledCells, stripStyles, withColorDepth} from '../../src/deps/core.js';
 import {formatOut, formatProfileLine} from '../../src/ui/present.js';
 import {initialTranscript, markInterrupting, reduceTranscript, type Out, type TranscriptState} from '../../src/ui/transcript.js';
 

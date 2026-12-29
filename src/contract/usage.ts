@@ -5,6 +5,9 @@ export type ChatUsage = {main: Usage; agents: Usage};
 export const emptyUsage = (): Usage => ({calls: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0});
 export const emptyChatUsage = (): ChatUsage => ({main: emptyUsage(), agents: emptyUsage()});
 
+/** What one turn took. `about`: the provider tells no numbers, and this is what its context grew by. */
+export type TurnUsage = Usage & {model?: string; about?: true};
+
 const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 

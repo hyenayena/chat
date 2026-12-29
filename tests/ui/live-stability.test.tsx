@@ -5,9 +5,10 @@ void React;
 import {makeScrub} from '../../src/contract/scrub.js';
 import {makeReveal} from '../../src/contract/reveal.js';
 import type {ShellRun, ShellRunner} from '../../src/contract/shell-context.js';
-import {stripStyles} from '../../src/kit.js';
+import {stripStyles} from '../../src/deps/core.js';
 import {SHELL_LIVE_MAX_ROWS} from '../../src/ui/chat-layout.js';
-import {ChatView, ESC_AGAIN_HINT, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {ChatView, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {ESC_AGAIN_HINT} from '../../src/ui/chat-view/words.js';
 import {fakeController, mountHarness, toolReq, type FakeController} from './testkit.js';
 
 const scrub = makeScrub(s => s);

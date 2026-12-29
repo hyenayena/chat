@@ -4,7 +4,8 @@ import type {ChatProvider, OpenedChat, Origin} from './contract/provider.js';
 import {markUserChat, setCurrentChat} from './current.js';
 import {endModuleSessions} from './module-sessions.js';
 import {NEEDS_MOUNT_MESSAGE, runChatView, type FlowDeps, type FlowRequest} from './open-flow.js';
-import {noopLog} from './log.js';
+import {noopLog} from './deps/core.js';
+import {errClass} from './log.js';
 import {HostUnavailable, openViaHost} from './host/client.js';
 import {WriteMark} from './recent-chats.js';
 
@@ -53,13 +54,13 @@ const withOpen = (provider: ChatProvider, open: ChatProvider['open']): ChatProvi
 	});
 
 /** The provider as a window's own chat opens through it: the messages of the user are noted. */
-function ownChat(provider: ChatProvider, wrote: ChatHubDeps['wrote'], named: boolean): ChatProvider {
+function ownChat(provider: ChatProvider, wrote: ChatHubDeps['wrote'], named: boolean, log: Logger): ChatProvider {
 	const open: ChatProvider['open'] = async (req, env) => {
 		let own = req;
 		if (named && req.attach === true && req.resume !== undefined) {
 			// The provider joins its last session at work in the background by itself
 			// (attach), and would join that one for any other session too.
-			const last = await provider.lastSession().catch(() => undefined);
+			const last = await provider.lastSession().catch(err => void log.debug('last session not read', {provider: provider.id, err: errClass(err)}));
 			const {resume, attach, ...rest} = req;
 			own = last === resume ? {...rest, attach} : {...rest, resume};
 		}
@@ -122,7 +123,7 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 
 		replaceChat: async (chosen, req, ctx, options = {}) => {
 			if (!ctx.mount && ctx.view) return showInApp(chosen, req, ctx.view, log);
-			const own = ownChat(chosen, deps.wrote, options.named === true);
+			const own = ownChat(chosen, deps.wrote, options.named === true, log);
 			const provider = deps.host && !req.profile ? viaHost(own, deps.host.socketPath, log) : own;
 			if (!ctx.mount) throw new Error(NEEDS_MOUNT_MESSAGE);
 			if (hub.askRunning) throw new Error('An ask is already running');
@@ -136,6 +137,7 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 				if (req.attach !== true && previous?.opened?.session.state === 'idle') previous.opened.session.end?.();
 				if (previous) {
 					previous.close();
+					// quiet: only its end is waited for; its own window told the failure
 					await previous.done.catch(() => {});
 				}
 

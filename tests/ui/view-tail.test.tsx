@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createElement} from 'react';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {stripStyles} from '../../src/kit.js';
+import {stripStyles} from '../../src/deps/core.js';
 import {ChatView} from '../../src/ui/ChatView.js';
 import {fakeController, mountHarness} from './testkit.js';
 

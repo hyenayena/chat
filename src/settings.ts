@@ -135,7 +135,7 @@ export function chatTab(hooks: ChatTabHooks): SettingsTab {
 			label: 'Default provider',
 			description: `The chat provider that "chat" opens; ${APPLIES(true)}`,
 			get options() {
-				return [{value: '', label: 'First installed'}, ...chatProviders().map(p => ({value: p.id, label: p.label}))];
+				return [{value: '', label: 'The one used last'}, ...chatProviders().map(p => ({value: p.id, label: p.label}))];
 			},
 			get: async () => (await prefs.load()).provider ?? '',
 			set: async value => {

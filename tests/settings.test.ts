@@ -18,7 +18,7 @@ test('the Chat tab has the six rows, and its options follow the default provider
 	assert.deepEqual(row(t, 'permissionMode').options.map(o => o.value), ['', 'acceptEdits']);
 	assert.deepEqual(row(t, 'provider').options.map(o => o.value), ['', 'fake']);
 	cleanup.push(registerChatProvider(makeProvider({id: 'other', label: 'Other'}).provider)!);
-	assert.deepEqual(row(tab(env), 'provider').options.map(o => o.label), ['First installed', 'Fake Chat', 'Other']);
+	assert.deepEqual(row(tab(env), 'provider').options.map(o => o.label), ['The one used last', 'Fake Chat', 'Other']);
 });
 
 test('the banner animation is on by default, off stores false and on removes the key', async () => {

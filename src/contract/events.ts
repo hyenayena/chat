@@ -3,6 +3,7 @@ import type {RateLimitInfo} from './limits.js';
 import type {PlanItem} from './plan.js';
 import type {Tier} from './tiers.js';
 import type {TurnSummary} from './turn-stats.js';
+import type {TurnUsage} from './usage.js';
 import type {AuditEntry, ChatMode, PermissionDecision, PermissionRequest} from './permission.js';
 
 export type ToolPatch = {hunks: {oldStart: number; newStart: number; lines: string[]}[]; created?: true};
@@ -75,7 +76,7 @@ export type AccountReason = (typeof ACCOUNT_REASONS)[number];
 export type ChatEvent =
 	| {type: 'ui'; event: UiEvent}
 	| {type: 'state'; state: ChatState}
-	| {type: 'turn-end'; outcome: TurnOutcome; error?: string; summary?: TurnSummary}
+	| {type: 'turn-end'; outcome: TurnOutcome; error?: string; summary?: TurnSummary; usage?: TurnUsage}
 	| {type: 'permission-requested'; request: PermissionRequest; pending: number}
 	| {type: 'permission-resolved'; id: string; pending: number}
 	| {type: 'audit'; entry: AuditEntry}

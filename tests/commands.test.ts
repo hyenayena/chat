@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {checkCommandDocs} from '../src/kit.js';
+import {checkCommandDocs} from '../src/deps/core.js';
 import {createChatCommands} from '../src/commands.js';
 import {setCurrentChat} from '../src/current.js';
 import {createSubStore} from '../src/host/subchat-store.js';
@@ -109,7 +109,8 @@ test('chat new takes a model, validates it and passes the provider choice', asyn
 	assert.equal(env.fake.opens.length, 0);
 	a.closeAll();
 	await done;
-	await assert.rejects(run(env.chat, ['new', 'Bad Model!'], makeCtx()), /Invalid model "Bad Model!"\. Usage: chat new \[--provider <id>\] \[model\]/);
+	await assert.rejects(run(env.chat, ['new', '--provider', 'fake', 'Bad Model!'], makeCtx()), /Invalid model "Bad Model!"\. Usage: chat new \[--provider <id>\] \[model\]/);
+	await assert.rejects(run(env.chat, ['new'], makeCtx()), /Several models are installed and none is chosen yet: fake, other\./);
 	await assert.rejects(run(env.chat, ['new', 'a', 'b'], makeCtx()), /Usage: chat new/);
 	await assert.rejects(run(env.chat, ['new', '--provider'], makeCtx()), /needs a provider id/);
 	await assert.rejects(run(env.chat, ['new', '--provider', 'nope'], makeCtx()), /Unknown chat provider "nope"\. Installed: fake, other/);

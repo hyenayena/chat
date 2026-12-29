@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {PrintOptions} from '../../../../src/api.js';
-import {frameClock} from '../kit.js';
+import {frameClock} from '../deps/core.js';
 import type {ShellRun, ShellRunner} from '../contract/shell-context.js';
 import {formatShellBlock} from './shell-block.js';
 import {addPending, EMPTY_LIVE, pendingContext, pushLive, type LiveLines} from './shell-mode.js';

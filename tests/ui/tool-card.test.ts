@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {highlightTone, stringCells, stripStyles, styledCells, toneSgr, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {highlightTone, stringCells, stripStyles, styledCells, toneSgr, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {resetHighlighterForTests, preloadHighlighter} from '../../src/ui/highlight.js';
 import {bashExit, errorReason, foldSummary, formatToolCard, formatToolGroup, runningToolRow, type ToolLike} from '../../src/ui/tool-card.js';
 import {SGR} from '../helpers/sgr16.js';

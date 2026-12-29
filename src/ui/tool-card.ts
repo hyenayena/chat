@@ -1,4 +1,4 @@
-import {colorDepth, formatElapsed, glyph, highlightTone, paintTokens, ruledRows, statusRow, stringCells, truncateCells, wrapRows, type GlyphName} from '../kit.js';
+import {colorDepth, formatElapsed, glyph, highlightTone, paintTokens, ruledRows, statusRow, stringCells, truncateCells, wrapRows, type GlyphName} from '../deps/core.js';
 import {FILE_TOOLS, formatFileCard} from './file-card.js';
 import {highlighterFor} from './highlight.js';
 import {sgr} from './sgr.js';

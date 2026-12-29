@@ -1,4 +1,4 @@
-import type {GallerySection} from '../kit.js';
+import type {GallerySection} from '../deps/core.js';
 
 const scrub = (s: string): string => s;
 

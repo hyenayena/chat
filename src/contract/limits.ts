@@ -1,4 +1,4 @@
-import {canonicalTimeZone, currentTimeZone} from '../kit.js';
+import {canonicalTimeZone, currentTimeZone} from '../deps/core.js';
 
 export type LimitType =
 	| 'five_hour'

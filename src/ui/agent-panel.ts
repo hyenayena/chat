@@ -1,4 +1,4 @@
-import {rowTier, spinnerFrame, stringCells, truncateCells, type SpanRow} from '../kit.js';
+import {rowTier, spinnerFrame, stringCells, truncateCells, type SpanRow} from '../deps/core.js';
 import type {AgentBox, AgentsState} from './agents.js';
 import {toolOneLiner, type Scrub} from './present.js';
 

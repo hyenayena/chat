@@ -1,4 +1,4 @@
-export type {PickerItem} from '../kit.js';
+export type {PickerItem} from '../deps/core.js';
 
 export function ago(ms: number, now: number): string {
 	const s = Math.max(0, Math.round((now - ms) / 1000));

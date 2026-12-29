@@ -1,4 +1,4 @@
-import {sanitizeBlock} from '../kit.js';
+import {sanitizeBlock} from '../deps/core.js';
 
 export const makeScrub =
 	(redact: (s: string) => string) =>

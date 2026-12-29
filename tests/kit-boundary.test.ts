@@ -1,18 +1,10 @@
 import assert from 'node:assert/strict';
-import {readdirSync, readFileSync, statSync} from 'node:fs';
+import {readFileSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 
 const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
-const ADAPTERS = new Set([path.join(srcDir, 'kit.ts'), path.join(srcDir, 'ui', 'kit.ts')]);
-
-function walk(dir: string): string[] {
-	return readdirSync(dir).flatMap(name => {
-		const full = path.join(dir, name);
-		return statSync(full).isDirectory() ? walk(full) : /\.(ts|tsx)$/.test(name) ? [full] : [];
-	});
-}
 
 function staticSpecifiers(source: string): string[] {
 	const out: string[] = [];
@@ -20,18 +12,6 @@ function staticSpecifiers(source: string): string[] {
 	for (const m of source.matchAll(pattern)) out.push((m[1] ?? m[2]) as string);
 	return out;
 }
-
-test('only the two adapter files import from core', () => {
-	const offenders: string[] = [];
-	for (const file of walk(srcDir)) {
-		const text = readFileSync(file, 'utf8');
-		const specs = [...staticSpecifiers(text), ...[...text.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)].map(m => m[1] as string)];
-		const touches = specs.some(s => /(^|\/)core\//.test(s));
-		if (touches && !ADAPTERS.has(file)) offenders.push(path.relative(srcDir, file));
-		if (!touches && ADAPTERS.has(file)) offenders.push(`${path.relative(srcDir, file)} (adapter without core import)`);
-	}
-	assert.deepEqual(offenders, []);
-});
 
 function resolveLocal(from: string, spec: string): string | undefined {
 	if (!spec.startsWith('.')) return undefined;
@@ -59,7 +39,7 @@ for (const entry of ['index.ts', 'public.ts']) {
 					bad.push(`${path.relative(srcDir, file)} -> ${spec}`);
 					continue;
 				}
-				if (file === path.join(srcDir, 'ui', 'kit.ts')) continue;
+				if (file === path.join(srcDir, 'deps', 'core-ui.ts')) continue;
 				const next = resolveLocal(file, spec);
 				if (next) queue.push(next);
 			}
@@ -68,3 +48,25 @@ for (const entry of ['index.ts', 'public.ts']) {
 		assert.deepEqual(bad, []);
 	});
 }
+
+test('what the yena app builds in never reaches the host code, which the app does not have', () => {
+	const entries = ['contract/permission.ts', 'file-save.ts', 'host/client.ts', 'host/wire.ts', 'open-flow.ts', 'ui/highlight.ts'];
+	const seen = new Set<string>();
+	const queue = entries.map(e => path.join(srcDir, e));
+	const bad: string[] = [];
+	while (queue.length > 0) {
+		const file = queue.pop() as string;
+		if (seen.has(file)) continue;
+		seen.add(file);
+		if (file === path.join(srcDir, 'deps', 'host.ts')) bad.push(path.relative(srcDir, file));
+		const text = readFileSync(file, 'utf8');
+		// Types too: the app's type check follows them.
+		for (const m of text.matchAll(/(?:\bfrom|^import|\bimport\()\s*['"]([^'"]+)['"]/gm)) {
+			const spec = m[1] as string;
+			const next = resolveLocal(file, spec);
+			if (next) queue.push(next);
+		}
+	}
+	assert.ok(seen.size > entries.length, 'the walk found the module graph');
+	assert.deepEqual(bad, []);
+});

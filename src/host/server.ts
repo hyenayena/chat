@@ -1,200 +1,49 @@
-import {randomBytes, randomUUID} from 'node:crypto';
-import {chmodSync, lstatSync, mkdirSync, unlinkSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {chmodSync} from 'node:fs';
 import net from 'node:net';
-import path from 'node:path';
-import type {CommandBridge, CommandInfo, CommandRunRequest, CommandRunResult, Logger} from '../../../../src/api.js';
+import type {CommandBridge, Logger} from '../../../../src/api.js';
 import type {ChatEvent} from '../contract/events.js';
 import type {PermissionDecision} from '../contract/permission.js';
-import type {ChatProvider, ChatSession, HostFeeds, OpenedChat, OpenEnv, OpenRequest, Origin} from '../contract/provider.js';
-import type {ChatProfile} from '../contract/profile.js';
-import {TABLE_LIMITS, tableEntry, type TableEntry} from '../contract/table-log.js';
-import type {ProfileStore} from '../profile-bindings.js';
+import type {ChatProvider, ChatSession, OpenedChat, OpenEnv, OpenRequest, Origin} from '../contract/provider.js';
 import type {ProfileTable} from '../profiles.js';
 import {isInteractive} from '../contract/provider.js';
-import {ContractError} from '../contract/validate.js';
 import {readRelayId, relayId, relayRequest} from '../contract/relay.js';
 import {setCurrentChat} from '../current.js';
-import {isBoundToChat, type CallerContext, type FollowUpTarget} from '../follow-ups.js';
+import {type CallerContext, type FollowUpTarget} from '../follow-ups.js';
 import {originOf} from '../origin.js';
-import type {Workplace} from '../deps/workplace.js';
-import {noopLog} from '../log.js';
-import {readGitBranch} from '../git-head.js';
-import {mentionFiles} from '../files.js';
-import {createShellRunner} from '../shell-run.js';
-import type {ShellRun} from '../contract/shell-context.js';
+import {noopLog} from '../deps/core.js';
+import {errClass} from '../log.js';
 import {createCaller} from './caller.js';
 import {FollowUpQueue, heldNotice} from './follow-up-queue.js';
-import type {SubStore} from './subchat-store.js';
-import {WriteMark, type RecentChats} from '../recent-chats.js';
+import type {SubRecord} from './subchat-store.js';
+import {WriteMark} from '../recent-chats.js';
 import {lastOwnSession} from '../last-chat.js';
-import {TASK_MAX, Subchats, type Sub, type SubHeld} from './subchats.js';
+import {type Sub, Subchats, type SubHeld, TASK_MAX} from './subchats.js';
+import {scopeBridge, usesConsole} from '../contract/tool-scope.js';
+import type {WorkPlace} from '../work.js';
 import {IMAGE_LIMITS, NO_IMAGES_MESSAGE} from '../contract/images.js';
-import {
-	createLineDecoder,
-	encode,
-	HISTORY_MAX,
-	HISTORY_TEXT,
-	HOST_V,
-	ORIGINS,
-	readClientFrame,
-	scrubDeep,
-	type ClientFrame,
-	type HostFrame,
-	type HostOpenRequest,
-	type OpenedInfo,
-	type RpcOp,
-	type Snapshot,
-} from './wire.js';
+import type {TurnUsage} from '../contract/usage.js';
+import {noteUsage, usageRefusal} from '../usage-notes.js';
+import {type ClientFrame, type HostOpenRequest, scrubDeep, type Snapshot} from './wire.js';
+import {type ChatHostDeps, type Client, type Held, type HeldChatInfo, type HostStatus} from './held.js';
+import {acceptClient, clearSocket} from './clients.js';
+import {CloseListeners} from './close-listeners.js';
+import {ConsoleRuns} from './console-runs.js';
+import {logEvent} from './event-log.js';
+import {feedWindows} from './feeds.js';
+import {bindProfile, tableOf} from './module-chats.js';
+import {readShown} from './pictures.js';
+import {answerRpc} from './rpc.js';
+import {runShell} from './shell-lines.js';
+import {openedInfo, pinFrame, snapshotOf} from './snapshot.js';
+import {workPlaceOf} from './work-place.js';
 
-// A client that does not read is dropped rather than buffered without end.
-const MAX_BUFFERED = 16 * 1024 * 1024;
 const MAX_CLIENTS = 16;
 
-type Client = {
-	id: string;
-	socket: net.Socket;
-	held: Held | undefined;
-	// Its `!` lines running in the service, by id.
-	shells: Map<string, AbortController>;
-	// The window's console commands, when it offered them.
-	commands: CommandInfo[] | undefined;
-	send(frame: HostFrame): void;
-};
+const SHOWN_MAX = 100;
 
-type Run = {client: Client; req: CommandRunRequest; resolve: (r: CommandRunResult) => void; unabort: () => void};
-
-const OFF: CommandRunResult = {status: 'off', output: 'Console commands are not available here.', truncated: false, ms: 0};
-
-type Held = {
-	// The host's own id of this chat: a window that lost its connection joins it again by it (OpenedInfo.chat).
-	id: string;
-	provider: ChatProvider;
-	opened: OpenedChat;
-	origin: Origin;
-	startedAt: number;
-	clients: Set<Client>;
-	unsubscribe: () => void;
-	// The provider's live parts (`hostFeeds`) and what to undo when the chat closes.
-	feeds?: HostFeeds;
-	// A module chat: its profile, its session bound in the profile store here.
-	profile?: ChatProfile;
-	unbind?: () => void;
-	unfeed?: () => void;
-	// The chat's events, numbered: a window that comes back gets what it missed (`since`), as far as they are kept.
-	log: EventLog;
-	// What yena itself puts into the chat: its subchats' reports, its watches' events.
-	followUps: FollowUpQueue;
-	// It holds a conversation: one opened again or forked, or something was sent in it. Its session id does not tell: Grok
-	// and Gemini have one before the first message.
-	used: boolean;
-	// The chat is a subchat of another one held here.
-	subchat?: Sub;
-	// Notes the chat as one the user wrote in (not a module chat: its module opens it).
-	mark?: WriteMark;
-	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
-	lastActive: number;
-};
-
-type EventLog = {seq: number; items: {seq: number; frame: HostFrame; bytes: number}[]; bytes: number};
-
-// What a chat's log keeps for a window that comes back (a night of work fits; more and the window is told it missed some).
-export const LOG_LIMITS = {bytes: 8 * 1024 * 1024, events: 50_000} as const;
 /** Chats the service holds at once; past it the oldest idle one with no window and no question ends. */
 export const MAX_CHATS = 8;
-
-/** One chat the service holds, as the chat menu shows it. */
-export type HeldChatInfo = {
-	id: string;
-	providerId: string;
-	origin: Origin;
-	sessionId?: string;
-	title?: string;
-	state: string;
-	// Questions and permissions waiting for the user.
-	pending: number;
-	windows: number;
-	startedAt: number;
-	lastActive: number;
-	current: boolean;
-	profile?: string;
-	// A subchat: its name in its main chat.
-	subchat?: string;
-};
-
-const SHELL_SNAP_MS = 100;
-const SHELLS_PER_CLIENT = 2;
-
-export type ChatHostDeps = {
-	providers: (id: string) => ChatProvider | undefined;
-	commandBridge?: CommandBridge;
-	log?: Logger;
-	/** The provider in the Chat settings: what an empty provider in `open` means (the yena app does not choose one). */
-	defaultProvider?: () => Promise<string | undefined>;
-	/** Module chats' sessions and what their views showed (chat's own store); without it a module chat does not open here. */
-	profiles?: ProfileStore;
-	/** The folders of the isolated projects, whose files `@` offers too. */
-	projectFolders?: () => Promise<string[]>;
-	/** Where subchats' rights are kept between openings, and the isolated projects; without them there are no subchats. */
-	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>};
-	/** Where the chats the user wrote in are noted, for "chat continue". */
-	recent?: RecentChats;
-	settleMs?: number;
-};
-
-export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number; chats: number; waiting: number};
-
-export function snapshotOf(s: ChatSession, scrub: (t: string) => string): Snapshot {
-	const snap: Snapshot = {
-		state: s.state,
-		...(s.sessionId !== undefined && {sessionId: s.sessionId}),
-		...(s.model !== undefined && {model: s.model}),
-		needsNewSession: s.needsNewSession,
-		mode: s.mode,
-		...(s.title !== undefined && {title: s.title}),
-		...(s.route && {route: s.route}),
-		...(s.context && {context: s.context}),
-		plan: [...(s.plan ?? [])],
-		tasks: [...((s.tasks ?? []) as Snapshot['tasks'])].slice(0, 100),
-		pendingPermissions: [...s.pendingPermissions].slice(0, 64),
-		queued: [...(s.queued ?? [])].slice(0, 16),
-		commands: [...(s.commands ?? [])].slice(0, 500),
-		...(s.takesImages && {images: true as const}),
-	};
-	return scrubDeep(snap, scrub);
-}
-
-const admitted = (opened: OpenedChat): Origin[] =>
-	ORIGINS.filter(o => {
-		try {
-			opened.admitSend(o);
-			return true;
-		} catch {
-			return false;
-		}
-	});
-
-const pinFrame = (name: string | undefined, scrub: (t: string) => string): HostFrame => ({t: 'pin', ...(name !== undefined && {name: scrub(name).slice(0, 200)})});
-
-// A frame is at most 4 MiB: the transcript and the file list stay well under it.
-const DETAIL_BYTES = 2 * 1024 * 1024;
-const FILES_BYTES = 512 * 1024;
-
-/** The transcript's last lines that fit; an earlier part cut off says so. */
-function capDetail(lines: readonly unknown[]): unknown[] {
-	const out: unknown[] = [];
-	let size = 0;
-	for (let i = lines.length - 1; i >= 0; i--) {
-		const n = JSON.stringify(lines[i]).length;
-		if (size + n > DETAIL_BYTES) {
-			out.unshift('… (the earlier part of this chat is too long to show here)');
-			break;
-		}
-		size += n;
-		out.unshift(lines[i]);
-	}
-	return out;
-}
-
 
 /**
  * The chats that live in yena's service: each opens through a provider here and outlives the windows; a window (and
@@ -210,21 +59,22 @@ export class ChatHost {
 	readonly #deps: ChatHostDeps;
 	readonly #log: Logger;
 	#server: net.Server | undefined;
-	readonly #runs = new Map<string, Run>();
-	// The window that opened or joined last: a chat's console commands run there while it shows that chat.
-	#console: Client | undefined;
 	// The chat whose assistant runs a command bound to its chat (`subchat`, `monitor start`).
 	readonly #caller = createCaller<Held>();
+	readonly #console: ConsoleRuns;
 	readonly #subs: Subchats | undefined;
+	readonly #closed = new CloseListeners();
 
 	constructor(deps: ChatHostDeps) {
 		this.#deps = deps;
 		this.#log = deps.log ?? noopLog;
+		this.#console = new ConsoleRuns(deps.commandBridge, this.#caller);
 		if (deps.subchats) {
 			this.#subs = new Subchats({
 				...deps.subchats,
 				...(deps.commandBridge && {bridge: deps.commandBridge}),
 				log: this.#log,
+				provider: deps.providers,
 				open: (provider, req, sub) => this.#openSubchat(provider, req, sub),
 				end: (chat, reason) => this.#serial(() => this.#drop(chat as Held, reason, true)),
 				working: (provider, except) => [...this.#chats.values()].filter(h => h.provider === provider && h !== except && h.opened.session.state === 'running').length,
@@ -245,6 +95,26 @@ export class ChatHost {
 		// The user gives work from a module chat (its module's command); its assistant and agents give none.
 		if (chat.profile && assistant) throw new Error('Only the user gives a task from a module chat');
 		return {subs, main: subs.mainOf(chat), assistant, inSubchat: chat.subchat !== undefined};
+	}
+
+	/** The chat a command came from, as a place that gives work (`workFrom`). */
+	workPlace(ctx: CallerContext): WorkPlace {
+		const subs = this.#subs;
+		if (!subs) throw new Error('Work is not given here');
+		const origin = originOf(ctx);
+		if (!isInteractive(origin)) throw new Error('Only the user or an assistant in a chat gives work');
+		const assistant = origin === 'assistant';
+		const from = this.#caller.get() ?? (assistant || !this.#current ? undefined : (subs.mainOf(this.#current) as Held));
+		if (!from || this.#chats.get(from.id) !== from) throw new Error("Work is given from a chat in yena's service; no such chat runs this command");
+		if (from.profile && assistant) throw new Error('Only the user gives a task from a module chat');
+		const self = from.subchat?.chat === from ? from.subchat : undefined;
+		const main = subs.mainOf(from) as Held;
+		return workPlaceOf({from, main, self, assistant, subs}, {
+			held: h => this.#chats.get(h.id) === h,
+			providers: this.#deps.providers,
+			show: file => this.#show(main, file),
+			closed: this.#closed,
+		});
 	}
 
 	/** The module's chat the user has open now, for its module's command (`profileTable`). */
@@ -272,21 +142,6 @@ export class ChatHost {
 				return sub.name;
 			},
 		};
-	}
-
-	/** What was said at the table of a module chat, for its provider when the chat is opened again. */
-	async #tableOf(provider: ChatProvider, session: string, store: ProfileStore): Promise<TableEntry[]> {
-		// All of it: a line is kept with the number of the message it came after.
-		const [history, records] = await Promise.all([provider.history(session, {limit: Number.MAX_SAFE_INTEGER}), store.lines(session)]);
-		const out: TableEntry[] = [];
-		let n = 0;
-		for (const m of history) {
-			if (m.role !== 'user') continue;
-			n++;
-			out.push(tableEntry(m.text));
-			for (const l of records) if (l.n === n && !('kind' in l)) out.push({who: 'agent', agent: l.agent, text: l.text});
-		}
-		return out.slice(-TABLE_LIMITS.kept);
 	}
 
 	/** Where a watch started by this command sends its events (`followUps`). */
@@ -325,11 +180,12 @@ export class ChatHost {
 	}
 
 	#relayed(h: Held): Snapshot['pendingPermissions'] {
-		return (this.#subs?.of(h) ?? []).flatMap(s => (s.chat ? s.chat.opened.session.pendingPermissions.map(r => scrubDeep(relayRequest(s.chat!.id, s.name, s.title, r), s.chat!.opened.scrub)) : []));
+		// A chat of the user shows the questions of all the work done for it.
+		return (h.subchat?.chat === h ? [] : (this.#subs?.allOf(h) ?? [])).flatMap(s => (s.chat ? s.chat.opened.session.pendingPermissions.map(r => scrubDeep(relayRequest(s.chat!.id, s.name, s.title, r), s.chat!.opened.scrub)) : []));
 	}
 
 	#working(h: Held): boolean {
-		return h.opened.session.state === 'running' || this.#pending(h) > 0 || this.#subs?.busy(h) === true || (h.subchat?.chat === h && h.subchat.status === 'queued') || h.subchat?.status === 'starting';
+		return h.opened.session.state === 'running' || this.#pending(h) > 0 || this.#subs?.busy(h) === true || (h.subchat?.chat === h && h.subchat.status === 'queued') || h.subchat?.status === 'starting' || (h.subchat?.chat === h && h.subchat.status === 'waiting');
 	}
 
 	#snapshot(h: Held): Snapshot {
@@ -338,47 +194,11 @@ export class ChatHost {
 		return relayed.length === 0 ? snap : {...snap, pendingPermissions: [...snap.pendingPermissions, ...scrubDeep(relayed, h.opened.scrub)].slice(0, 64)};
 	}
 
-	/** The console tools of the current chat (see #bridgeFor). */
+	/** The console tools of the current chat (see ConsoleRuns). */
 	readonly bridge: CommandBridge = {
-		list: () => this.#bridgeFor(() => this.#current).list(),
-		run: req => this.#bridgeFor(() => this.#current).run(req),
+		list: () => this.#console.bridgeFor(() => this.#current).list(),
+		run: req => this.#console.bridgeFor(() => this.#current).run(req),
 	};
-
-	/** A chat's console tools: the commands of a window that shows it (as when the chat ran in the window), else the service's own. */
-	#bridgeFor(held: () => Held | undefined): CommandBridge {
-		return {
-			list: () => this.#consoleClient(held())?.commands ?? this.#deps.commandBridge?.list() ?? [],
-			run: req => {
-				const chat = held();
-				if (chat && this.#deps.commandBridge && isBoundToChat(req.line)) return this.#caller.run(chat, this.#deps.commandBridge, req);
-				const client = this.#consoleClient(chat);
-				if (!client) return this.#deps.commandBridge ? this.#deps.commandBridge.run(req) : Promise.resolve(OFF);
-				return new Promise(resolve => {
-					const id = randomUUID();
-					const onAbort = (): void => client.send({t: 'abort', id});
-					req.signal?.addEventListener('abort', onAbort, {once: true});
-					this.#runs.set(id, {client, req, resolve, unabort: () => req.signal?.removeEventListener('abort', onAbort)});
-					client.send({t: 'run', id, line: req.line, caller: req.caller, ...(req.timeoutMs !== undefined && {timeoutMs: req.timeoutMs})});
-				});
-			},
-		};
-	}
-
-	#consoleClient(held: Held | undefined): Client | undefined {
-		const c = this.#console;
-		if (c && c.commands && !c.socket.destroyed && (c.held === undefined || c.held === held)) return c;
-		for (const other of held?.clients ?? []) if (other.commands) return other;
-		return undefined;
-	}
-
-	#endRuns(client: Client): void {
-		for (const [id, run] of this.#runs) {
-			if (run.client !== client) continue;
-			this.#runs.delete(id);
-			run.unabort();
-			run.resolve({status: 'aborted', output: 'The window that ran the command closed.', truncated: false, ms: 0});
-		}
-	}
 
 	get current(): {provider: ChatProvider; opened: OpenedChat; origin: Origin} | undefined {
 		const h = this.#current;
@@ -423,16 +243,7 @@ export class ChatHost {
 
 	/** Listens in the service's private folder (0700, the host's own socket is there too; hidden from the chat's sandbox). */
 	listen(socketPath: string, uid = process.getuid?.() ?? -1): Promise<void> {
-		const dir = path.dirname(socketPath);
-		// The service may start the chat host before the host opens its own socket in the same folder.
-		mkdirSync(dir, {recursive: true, mode: 0o700});
-		const st = lstatSync(dir);
-		if (!st.isDirectory() || st.isSymbolicLink() || (uid >= 0 && st.uid !== uid) || (st.mode & 0o077) !== 0) throw new Error(`The service folder ${dir} is not private`);
-		try {
-			if (lstatSync(socketPath).isSocket()) unlinkSync(socketPath);
-		} catch {
-			// none yet
-		}
+		clearSocket(socketPath, uid);
 		return new Promise((resolve, reject) => {
 			const server = net.createServer(socket => this.#accept(socket));
 			server.once('error', reject);
@@ -474,6 +285,7 @@ export class ChatHost {
 
 	#serial(fn: () => Promise<void>): Promise<void> {
 		const run = this.#busy.then(fn, fn);
+		// quiet: only the order matters here; the caller gets the failure
 		this.#busy = run.catch(() => undefined);
 		return run;
 	}
@@ -483,72 +295,23 @@ export class ChatHost {
 			socket.destroy();
 			return;
 		}
-		const client: Client = {
-			id: randomUUID().slice(0, 8),
-			socket,
-			held: undefined,
-			shells: new Map(),
-			commands: undefined,
-			send: frame => {
-				if (socket.destroyed) return;
-				if (socket.writableLength > MAX_BUFFERED) {
-					this.#log.warn('chat host client too slow', {client: client.id});
-					socket.destroy();
-					return;
-				}
-				socket.write(encode(frame));
-			},
-		};
-		this.#clients.add(client);
-		const decode = createLineDecoder();
-		let hello = false;
-		socket.on('data', chunk => {
-			let frames: unknown[];
-			try {
-				frames = decode(chunk as Buffer);
-			} catch (err) {
-				this.#log.warn('chat host frame refused', {field: err instanceof ContractError ? err.message : 'data'});
-				socket.destroy();
-				return;
-			}
-			for (const raw of frames) {
-				let frame: ClientFrame | undefined;
-				try {
-					frame = readClientFrame(raw);
-				} catch (err) {
-					this.#log.warn('chat host frame refused', {field: err instanceof ContractError ? err.message : 'frame'});
-					socket.destroy();
-					return;
-				}
-				if (!frame) continue;
-				if (!hello) {
-					if (frame.t !== 'hello' || frame.v !== HOST_V) {
-						socket.destroy();
-						return;
-					}
-					hello = true;
-					client.send({t: 'hello', v: HOST_V});
-					continue;
-				}
-				this.#onFrame(client, frame);
-			}
-		});
-		socket.on('error', () => undefined);
-		socket.on('close', () => {
-			this.#endRuns(client);
-			for (const ac of client.shells.values()) ac.abort();
-			client.shells.clear();
-			if (this.#console === client) this.#console = undefined;
-			this.#clients.delete(client);
-			client.held?.clients.delete(client);
-			client.held = undefined;
-		});
+		this.#clients.add(acceptClient(socket, this.#log, {frame: (client, frame) => this.#onFrame(client, frame), close: client => this.#left(client)}));
+	}
+
+	#left(client: Client): void {
+		this.#console.closed(client);
+		for (const ac of client.shells.values()) ac.abort();
+		client.shells.clear();
+		if (this.#console.window === client) this.#console.window = undefined;
+		this.#clients.delete(client);
+		client.held?.clients.delete(client);
+		client.held = undefined;
 	}
 
 	/** An answer given in the main chat to a question of its subchat. */
 	#answerRelayed(main: Held, client: Client, id: string, decision: PermissionDecision): void {
 		const ref = readRelayId(id);
-		const chat = this.#subs?.of(main).find(s => s.chat?.id === ref?.chat)?.chat;
+		const chat = this.#subs?.allOf(main).find(s => s.chat?.id === ref?.chat)?.chat;
 		const session = chat?.opened.session;
 		if (!ref || !session || !session.answerPermission(ref.id, decision)) {
 			client.send({t: 'event', event: {type: 'permission-resolved', id, pending: this.#pending(main)}});
@@ -564,20 +327,7 @@ export class ChatHost {
 			return;
 		}
 		if (frame.t === 'ran' || frame.t === 'ask') {
-			const run = this.#runs.get(frame.id);
-			if (!run || run.client !== client) return;
-			if (frame.t === 'ran') {
-				this.#runs.delete(frame.id);
-				run.unabort();
-				run.resolve(frame.result);
-				return;
-			}
-			const confirm = run.req.confirm;
-			const cid = frame.cid;
-			void (confirm ? confirm(frame.req) : Promise.resolve(false)).then(
-				ok => client.send({t: 'answer', id: frame.id, cid, ok: ok === true}),
-				() => client.send({t: 'answer', id: frame.id, cid, ok: false}),
-			);
+			this.#console.onFrame(client, frame);
 			return;
 		}
 		if (frame.t === 'shell.stop') {
@@ -646,7 +396,7 @@ export class ChatHost {
 					s.setTitle?.(frame.title);
 					return;
 				case 'shell.run':
-					this.#shell(client, held, frame.id, frame.command);
+					runShell(client, held, frame.id, frame.command, this.#log);
 					return;
 				case 'record': {
 					const id = s.sessionId;
@@ -671,7 +421,7 @@ export class ChatHost {
 					return;
 				}
 				case 'rpc':
-					void this.#rpc(held, frame.op, frame.arg).then(
+					void answerRpc(held, frame.op, frame.arg, this.#deps).then(
 						value => client.send({t: 'rpc', id: frame.id, ok: true, ...(value !== undefined && {value: scrubDeep(value, scrub)})}),
 						err => client.send({t: 'rpc', id: frame.id, ok: false, error: scrub(err instanceof Error ? err.message : 'failed').slice(0, 2000)}),
 					);
@@ -683,68 +433,6 @@ export class ChatHost {
 			refused(err);
 		}
 	}
-	async #rpc(held: Held, op: RpcOp, arg: string | undefined): Promise<unknown> {
-		const s = held.opened.session;
-		const need = (): string => {
-			if (arg === undefined) throw new Error('missing argument');
-			return arg;
-		};
-		switch (op) {
-			case 'backgroundTasks':
-				return (await s.backgroundTasks?.()) === true;
-			case 'stopTask':
-				if (!s.stopTask) throw new Error('not supported');
-				await s.stopTask(need());
-				return undefined;
-			case 'mcpStatus':
-				return s.mcpStatus ? await s.mcpStatus() : undefined;
-			case 'reconnectMcp':
-				if (!s.reconnectMcp) throw new Error('not supported');
-				await s.reconnectMcp(need());
-				return undefined;
-			case 'rewindFiles':
-				if (!s.rewindFiles) return {canRewind: false, error: 'not supported'};
-				return s.rewindFiles(need());
-			case 'history': {
-				const id = s.sessionId ?? held.opened.resume;
-				if (id === undefined) return [];
-				const n = arg === undefined ? 40 : Number(arg);
-				if (!Number.isSafeInteger(n) || n < 1 || n > HISTORY_MAX) throw new Error(`history takes 1 to ${HISTORY_MAX} messages`);
-				const messages = await held.provider.history(id, {limit: n});
-				return messages.slice(-n).map(m => ({role: m.role, text: m.text.length > HISTORY_TEXT ? `${m.text.slice(0, HISTORY_TEXT)}…` : m.text}));
-			}
-			// What a window elsewhere (the yena app) cannot read itself: the transcript, the project's branch and files.
-			case 'detail': {
-				const id = s.sessionId ?? held.opened.resume;
-				if (id === undefined) return [];
-				return capDetail(await held.provider.detail(id));
-			}
-			case 'branch':
-				return (await readGitBranch(held.opened.projectDir).catch(() => undefined)) ?? null;
-			case 'lines': {
-				const id = s.sessionId;
-				return held.profile && id && this.#deps.profiles ? this.#deps.profiles.lines(id) : [];
-			}
-			case 'file': {
-				const f = await s.file?.(need());
-				if (!f) throw new Error('The file is not there any more');
-				if (f.data.length > (IMAGE_LIMITS.fileBytes * 4) / 3) throw new Error('The file is too large to send here');
-				return f;
-			}
-			case 'files': {
-				const files = await mentionFiles(held.opened.projectDir, (await this.#deps.projectFolders?.().catch(() => [])) ?? []).catch(() => []);
-				const out: string[] = [];
-				let size = 0;
-				for (const f of files) {
-					size += f.length + 4;
-					if (size > FILES_BYTES) break;
-					out.push(f);
-				}
-				return out;
-			}
-		}
-	}
-
 	/** The held chat an open joins, or undefined when it opens a new one. */
 	#find(req: HostOpenRequest, providerId: string): Held | undefined {
 		const all = [...this.#chats.values()].filter(h => h.opened.session.state !== 'closed');
@@ -775,7 +463,7 @@ export class ChatHost {
 	async #open(client: Client, requested: string, req: HostOpenRequest): Promise<void> {
 		// Empty: the current chat's provider, else the one in the Chat settings.
 		const providerId = requested !== '' ? requested : (this.#current?.provider.id ?? (await this.#deps.defaultProvider?.()) ?? '');
-		if (client.commands) this.#console = client;
+		if (client.commands) this.#console.window = client;
 		const found = this.#find(req, req.chat !== undefined ? requested : providerId);
 		if (found) {
 			this.#join(client, found, true, req.since);
@@ -810,11 +498,12 @@ export class ChatHost {
 		const store = this.#deps.subchats?.store;
 		// "Continue" goes back to the chat the user talked in, not to a subchat that spoke last.
 		if (store && !req.fresh && req.resume === undefined && !req.profile) {
-			const last = await provider.lastSession().catch(() => undefined);
-			const parent = last === undefined ? undefined : (await store.get(last).catch(() => undefined))?.parent;
+			const last = await provider.lastSession().catch(err => void this.#log.debug('last session not read', {provider: provider.id, err: errClass(err)}));
+			const parent = last === undefined ? undefined : (await store.get(last).catch(err => void this.#log.warn('subchat records not read', {err: errClass(err)})))?.parent;
 			if (parent !== undefined) {
 				// Not a module chat: its module opens it (`clan resume`), with its agents. Nor its subchat, which the provider
 				// would open as its last session: the last ordinary chat, or a new one.
+				// quiet: a chat whose records cannot be read is an ordinary one
 				const own = (await this.#deps.profiles?.has(parent).catch(() => false)) ? await lastOwnSession(provider, store, this.#deps.profiles) : parent;
 				if (own !== undefined) open.resume = own;
 				else open.fresh = true;
@@ -822,10 +511,10 @@ export class ChatHost {
 		}
 		// A subchat's session opened again, or a fork of it, keeps the rights the subchat had.
 		const record = open.resume !== undefined ? await store?.get(open.resume) : undefined;
-		const table = req.profile?.agentInput === 'turn' && open.resume !== undefined && this.#deps.profiles ? await this.#tableOf(provider, open.resume, this.#deps.profiles).catch(err => void this.#log.warn('table not read', {err})) : undefined;
-		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write}}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
-		if (record && req.fork) this.#keepRights(held, record.title, record.write);
-		if (req.profile && this.#deps.profiles) this.#bindProfile(held, req.profile, this.#deps.profiles);
+		const table = req.profile?.agentInput === 'turn' && open.resume !== undefined && this.#deps.profiles ? await tableOf(provider, open.resume, this.#deps.profiles).catch(err => void this.#log.warn('table not read', {err})) : undefined;
+		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write}, ...(record.tools && {tools: record.tools})}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
+		if (record && req.fork) this.#keepRights(held, record);
+		if (req.profile && this.#deps.profiles) bindProfile(held, req.profile, this.#deps.profiles, this.#log);
 		this.#touch(held);
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh, chats: this.#chats.size});
 		const session = held.opened.resume ?? held.opened.session.sessionId;
@@ -844,10 +533,10 @@ export class ChatHost {
 		}).then(() => held!);
 	}
 
-	#keepRights(held: Held, title: string, write: string[]): void {
+	#keepRights(held: Held, {title, write, tools}: SubRecord): void {
 		held.opened.session.subscribe(e => {
 			if (e.type !== 'ui' || e.event.kind !== 'session') return;
-			this.#deps.subchats?.store.put({session: e.event.sessionId, provider: held.provider.id, title, write, at: Date.now()}).catch(err => this.#log.warn('subchat rights not kept', {err}));
+			this.#deps.subchats?.store.put({session: e.event.sessionId, provider: held.provider.id, title, write, ...(tools && {tools}), at: Date.now()}).catch(err => this.#log.warn('subchat rights not kept', {err}));
 		});
 	}
 
@@ -859,7 +548,8 @@ export class ChatHost {
 			print: notice,
 			notice,
 			wait: () => Promise.resolve(false),
-			commandBridge: this.#bridgeFor(() => ref.held),
+			// Without a command of the console there is no console: its tools would only fill the context.
+			...(usesConsole(req.tools) && {commandBridge: scopeBridge(this.#console.bridgeFor(() => ref.held), req.tools)}),
 		};
 		// The service is the background: the chat runs here, never in a runner of its own.
 		const opened = await provider.open({...req, attach: false, keep: false}, env);
@@ -880,9 +570,11 @@ export class ChatHost {
 				notice: text => {
 					for (const c of clients) c.send({t: 'notice', text: opened.scrub(text).slice(0, 2000)});
 				},
+				limited: () => usageRefusal('follow-up', provider.id) !== undefined,
 				log: this.#log,
 				...(this.#deps.settleMs !== undefined && {settleMs: this.#deps.settleMs}),
 			}),
+			shown: new Map(),
 			used: req.resume !== undefined || opened.resume !== undefined,
 			lastActive: now,
 		};
@@ -894,7 +586,7 @@ export class ChatHost {
 			});
 		}
 		held.unsubscribe = opened.session.subscribe(e => this.#onEvent(held, e));
-		this.#feed(held);
+		feedWindows(held, this.#log);
 		this.#chats.set(held.id, held);
 		return held;
 	}
@@ -914,24 +606,8 @@ export class ChatHost {
 		this.#touch(held);
 		const o = held.opened;
 		const log = held.log;
-		const first = log.items[0]?.seq ?? log.seq + 1;
-		// A window that comes back gets the events it missed, then the snapshot; one that missed more than is kept is told.
-		const replay = since !== undefined && since <= log.seq ? (since + 1 >= first ? 'replay' : 'gap') : undefined;
-		// A window that joins a chat with messages shows them: the session it is in now (a fresh chat has one after its first answer).
-		const resume = reattached ? (o.session.sessionId ?? o.resume) : o.resume;
-		const info: OpenedInfo = {
-			providerId: held.provider.id,
-			projectDir: o.projectDir,
-			...(o.model !== undefined && {model: o.model}),
-			...(o.account !== undefined && {account: o.account}),
-			...(resume !== undefined && {resume}),
-			...(reattached && {reattached: {startedAt: held.startedAt}}),
-			admits: admitted(o),
-			...(held.feeds && (held.feeds.shell || held.feeds.pin) && {feeds: {...(held.feeds.shell && {shell: {hasTmp: held.feeds.shell.hasTmp}}), ...(held.feeds.pin && {pin: true as const})}}),
-			chat: held.id,
-			seq: replay === 'replay' ? since! : log.seq,
-			...(replay && {back: replay}),
-		};
+		const info = openedInfo(held, reattached, since);
+		const replay = info.back;
 		client.send({t: 'opened', info: scrubDeep(info, o.scrub), snap: this.#snapshot(held)});
 		if (replay === 'replay') {
 			for (const item of log.items) if (item.seq > since!) client.send(item.frame);
@@ -943,93 +619,32 @@ export class ChatHost {
 		if (f?.pin) client.send(pinFrame(f.pin.current(), o.scrub));
 	}
 
-	/** The provider's live parts of this chat, read here and sent to its windows (a snapshot at most every 100 ms). */
-	#feed(held: Held): void {
-		let feeds: HostFeeds | undefined;
-		try {
-			feeds = held.provider.hostFeeds?.(held.opened.session);
-		} catch (err) {
-			this.#log.warn('chat host feeds failed', {err: err instanceof Error ? err.name : 'error'});
-		}
-		if (!feeds) return;
-		held.feeds = feeds;
-		const scrub = held.opened.scrub;
-		const offs: (() => void)[] = [];
-		let timer: NodeJS.Timeout | undefined;
-		if (feeds.shell) {
-			const feed = feeds.shell.feed;
-			offs.push(
-				feed.subscribe(() => {
-					timer ??= setTimeout(() => {
-						timer = undefined;
-						const snap = scrubDeep(feed.get(), scrub);
-						for (const c of held.clients) c.send({t: 'shell', snap});
-					}, SHELL_SNAP_MS);
-				}),
-			);
-		}
-		if (feeds.pin) {
-			const pin = feeds.pin;
-			offs.push(pin.subscribe(() => {
-				for (const c of held.clients) c.send(pinFrame(pin.current(), scrub));
-			}));
-		}
-		held.unfeed = () => {
-			if (timer) clearTimeout(timer);
-			for (const off of offs) off();
-			try {
-				feeds.dispose();
-			} catch {}
-		};
+	/** A picture of the shelf as a card in the chat, like one its own model made. */
+	async #show(held: Held, {name, path: from}: {name: string; path: string}): Promise<void> {
+		const f = await readShown(from);
+		const size = Math.floor((f.data.length * 3) / 4);
+		if (size > IMAGE_LIMITS.fileBytes) throw new Error('The picture is too large to show here');
+		const id = randomBytes(4).toString('hex');
+		held.shown.set(id, from);
+		if (held.shown.size > SHOWN_MAX) held.shown.delete(held.shown.keys().next().value!);
+		this.#tell(held, {type: 'ui', event: {kind: 'file', file: {id, name, path: from, mediaType: f.mediaType, size}}});
 	}
 
-	/** A module chat's session goes in the profile store as its view in a window would bind it (the session is here). */
-	#bindProfile(held: Held, profile: ChatProfile, store: ProfileStore): void {
-		held.profile = profile;
-		const session = held.opened.session;
-		const failed = (err: unknown): void => this.#log.warn('chat host profile record failed', {err: err instanceof Error ? err.name : 'error'});
-		let bound: string | undefined;
-		held.unbind = session.subscribe(e => {
-			if (e.type === 'ui' && e.event.kind === 'session' && bound !== e.event.sessionId) {
-				bound = e.event.sessionId;
-				store.bind(bound, {id: profile.id, owner: profile.owner, ...(profile.noun !== undefined && {noun: profile.noun}), args: profile.args ?? []}).catch(failed);
-			} else if (e.type === 'sent') {
-				const id = session.sessionId;
-				if (id) store.touch(id).catch(failed);
-			}
-		});
-	}
-
-	/** A `!` line of a window's chat, run in its project folder here; output streams back, redacted like the chat. */
-	#shell(client: Client, held: Held, id: string, command: string): void {
-		const scrub = held.opened.scrub;
-		const done = (run: ShellRun): void => client.send({t: 'shell.done', id, run: scrubDeep(run, scrub)});
-		const failed = (error: string): void => done({command, stdout: '', stderr: '', outcome: 'failed', error, truncated: false, ms: 0});
-		if (client.shells.has(id)) return;
-		if (client.shells.size >= SHELLS_PER_CLIENT) return failed('Too many shell lines are running');
-		const ac = new AbortController();
-		client.shells.set(id, ac);
-		const run = createShellRunner({cwd: held.opened.projectDir, log: this.#log});
-		this.#log.info('chat shell line', {client: client.id});
-		void run({command, signal: ac.signal, onOutput: (stream, text) => client.send({t: 'shell.out', id, stream, text: scrub(text)})}).then(
-			r => {
-				client.shells.delete(id);
-				done(r);
-			},
-			err => {
-				client.shells.delete(id);
-				failed(err instanceof Error ? err.message : 'failed');
-			},
-		);
+	#count(held: Held, usage: TurnUsage): void {
+		const sub = held.subchat?.chat === held ? held.subchat : undefined;
+		const session = (sub ? (this.#subs!.mainOf(held) as Held) : held).opened.session.sessionId;
+		const model = usage.model ?? held.opened.session.model;
+		noteUsage({...usage, ...(model !== undefined && {model}), provider: held.provider.id, purpose: sub ? 'subchat' : 'chat', ...(sub?.role !== undefined && {role: sub.role}), ...(session !== undefined && {session})});
 	}
 
 	#onEvent(held: Held, e: ChatEvent): void {
+		if (e.type === 'turn-end' && e.usage) this.#count(held, e.usage);
 		if (e.type === 'sent' || (e.type === 'state' && e.state === 'running')) held.used = true;
 		held.mark?.onEvent(e);
 		if (held.followUps.onEvent(e)) return;
 		this.#tell(held, e);
 		const sub = held.subchat;
-		const main = sub?.chat === held ? (sub.parent as Held) : undefined;
+		const main = sub?.chat === held ? (this.#subs?.mainOf(held) as Held | undefined) : undefined;
 		if (sub && main && this.#chats.get(main.id) === main) {
 			if (e.type === 'permission-requested') this.#tell(main, {type: 'permission-requested', request: scrubDeep(relayRequest(held.id, sub.name, sub.title, e.request), held.opened.scrub), pending: this.#pending(main)});
 			else if (e.type === 'permission-resolved') this.#tell(main, {type: 'permission-resolved', id: relayId(held.id, e.id), pending: this.#pending(main)});
@@ -1040,12 +655,7 @@ export class ChatHost {
 	/** Numbers an event of the chat and sends it to its windows. */
 	#tell(held: Held, e: ChatEvent): void {
 		const event = scrubDeep(e.type === 'sent' ? ({type: 'sent', text: e.text} as const) : e, held.opened.scrub);
-		const log = held.log;
-		const frame: HostFrame = {t: 'event', event, seq: ++log.seq};
-		const bytes = JSON.stringify(event).length + 32;
-		log.items.push({seq: log.seq, frame, bytes});
-		log.bytes += bytes;
-		while (log.items.length > 0 && (log.bytes > LOG_LIMITS.bytes || log.items.length > LOG_LIMITS.events)) log.bytes -= log.items.shift()!.bytes;
+		const frame = logEvent(held.log, event);
 		if (e.type === 'sent' || e.type === 'permission-requested') held.lastActive = Date.now();
 		for (const c of held.clients) c.send(frame);
 		if (e.type === 'state' && e.state === 'closed' && this.#chats.get(held.id) === held) void this.#serial(() => this.#drop(held, 'the chat ended'));
@@ -1061,7 +671,7 @@ export class ChatHost {
 			else setCurrentChat(undefined);
 		}
 		// Questions of a subchat that closes go from its main chat too.
-		const main = held.subchat?.chat === held ? (held.subchat.parent as Held) : undefined;
+		const main = held.subchat?.chat === held ? (this.#subs?.mainOf(held) as Held | undefined) : undefined;
 		const asked = main ? held.opened.session.pendingPermissions.map(r => relayId(held.id, r.id)) : [];
 		held.unsubscribe();
 		held.followUps.close();
@@ -1082,6 +692,7 @@ export class ChatHost {
 		if (main && this.#chats.get(main.id) === main) for (const id of asked) this.#tell(main, {type: 'permission-resolved', id, pending: this.#pending(main)});
 		// Not awaited: ending a subchat waits its turn behind this one.
 		void this.#subs?.dropParent(held);
+		this.#closed.fire(held.id, err => this.#log.warn('work not told that its chat closed', {err}));
 		this.#log.info('chat host closed', {reason, ms: Date.now() - held.startedAt, chats: this.#chats.size});
 	}
 }

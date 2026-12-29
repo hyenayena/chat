@@ -41,7 +41,7 @@ The architecture notes are in the md hub, `/data/md/architecture/chat/`.
 - **Commands of the open chat:** `chat compact` sends `/compact` to the chat. The names come from the chat's `commands`, else from the default provider's `commandHints()`. The own names above win.
 - **`fix`** (deny) starts a chat like `chat start` with the dev-start failure record as the message.
 - **After a `reload`** typed in the chat or run by its assistant, the next bare `chat` reopens the same session (a profile chat included) once. If it cannot, it opens a new chat with a notice.
-- **Providers** are registered by other modules (`registerChatProvider`). The default one is the saved one or the first. With none, every command that needs one fails with `No chat provider is installed`.
+- **Providers** are registered by other modules (`registerChatProvider`). The default one is the one saved in the settings, else the one a chat was last opened with, else the only one installed. No provider is preferred by its name or its place in a list: with several and none chosen the command says so and lists them. With none, every command that needs one fails with `No chat provider is installed`.
 
 ### Who is asking: the origin
 

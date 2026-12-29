@@ -1,4 +1,4 @@
-import {SGR_ATTR, colorDepth, sgrTable} from '../kit.js';
+import {SGR_ATTR, colorDepth, sgrTable} from '../deps/core.js';
 
 type Table = ReturnType<typeof sgrTable>;
 

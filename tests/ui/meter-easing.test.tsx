@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React, {createElement, useState} from 'react';
 void React;
-import {frameClock, paintTone, setMotionPref, stringCells, stripStyles, withColorDepth} from '../../src/kit.js';
+import {frameClock, paintTone, setMotionPref, stringCells, stripStyles, withColorDepth} from '../../src/deps/core.js';
 import {ChatStatusBar} from '../../src/ui/ChatStatusBar.js';
 import {chatStatusRow, type StatusInput} from '../../src/ui/status-bar.js';
 import {mountHarness, wait} from './testkit.js';

@@ -1,4 +1,4 @@
-import {SGR_ATTR, SGR_RESET, colorDepth, glyph, paintTone, styledCells, wrapRows, type ColorDepth} from '../kit.js';
+import {SGR_ATTR, SGR_RESET, colorDepth, glyph, paintTone, styledCells, wrapRows, type ColorDepth} from '../deps/core.js';
 
 export type Align = 'left' | 'right' | 'center';
 export type Table = {header: string[]; align: Align[]; rows: string[][]; more: number; end: number};

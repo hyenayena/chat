@@ -6,7 +6,7 @@ import type {CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResul
 import type {OpenRequest, Origin, ProviderCommand, TaskInfo} from '../contract/provider.js';
 import type {ShellSnapshot} from '../contract/shell.js';
 import {checkProfile} from '../contract/profile.js';
-import type {NewRecord} from '../profile-bindings.js';
+import type {NewRecord} from '../profile-store.js';
 import {SHELL_LIMITS, type ShellOutcome, type ShellRun} from '../contract/shell-context.js';
 import {
 	ContractError,

@@ -3,6 +3,7 @@ import type {ChatController, ToolPatch} from './events.js';
 import type {ChatMode} from './permission.js';
 import type {ChatProfile} from './profile.js';
 import type {TableEntry} from './table-log.js';
+import type {ToolScope} from './tool-scope.js';
 import type {ShellFeed} from './shell.js';
 import type {ChatUsage} from './usage.js';
 import type {Workspace} from './workspace.js';
@@ -86,6 +87,8 @@ export type OpenRequest = {
 	profile?: ChatProfile;
 	// Set by yena's service for a subchat (chat 0.7.58): it may write only here. A window cannot send it.
 	workspace?: Workspace;
+	// Set by yena's service too: the only tools this chat has. A window cannot send it.
+	tools?: ToolScope;
 	// Set by yena's service for a module chat opened again: what was said at its table (`createTableLog`). A window cannot send it.
 	table?: readonly TableEntry[];
 };
@@ -140,7 +143,15 @@ export type DescribeRow = {label: string; value: string};
 
 export type LegacyChatPrefs = {permissionMode?: 'acceptEdits' | 'plan' | 'auto'; inputMode?: 'vim'; keepRunning?: boolean};
 
+/**
+ * What a model can do, so that work is given to one that can do it. `tools`: it acts (files, commands, yena's console,
+ * agents); without them it only writes text. `images`: it takes pictures.
+ */
+export type Abilities = {tools: boolean; images: boolean};
+
 export interface ChatProvider {
+	/** Not said (a provider older than chat 0.7.64): ask the opened chat. */
+	readonly abilities?: Abilities;
 	/** It keeps `OpenRequest.workspace` (chat 0.7.58); subchats open only with a provider that does. */
 	readonly workspaces?: true;
 	readonly id: string;

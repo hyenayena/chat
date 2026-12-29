@@ -1,5 +1,5 @@
 import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../public.js';
-import {formatElapsed, type GlyphName} from '../kit.js';
+import {formatElapsed, type GlyphName} from '../deps/core.js';
 
 export type ToolFamily = 'read' | 'search' | 'edit' | 'shell' | 'web' | 'agent' | 'task' | 'other';
 

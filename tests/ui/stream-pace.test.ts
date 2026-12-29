@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {FRAME_MS, STREAM_PACE, paceArrive, paceFlush, paceStep} from '../../src/kit.js';
+import {FRAME_MS, STREAM_PACE, paceArrive, paceFlush, paceStep} from '../../src/deps/core.js';
 import {markdownHold, newStreamPace, streamPaceStep} from '../../src/ui/stream-pace.js';
 import {ANSWER} from './testkit.js';
 

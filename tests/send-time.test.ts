@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {sendWithTime} from '../src/send-time.js';
-import {withTimeZone} from '../src/kit.js';
+import {withTimeZone} from '../src/deps/core.js';
 
 type Call = {text: string; opts?: {command?: boolean; context?: string; time?: string}};
 const fake = (fail = false) => {

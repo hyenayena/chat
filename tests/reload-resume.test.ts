@@ -5,7 +5,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import type {EventBus} from '../../../src/api.js';
 import {createChatCommands} from '../src/commands.js';
-import {RELOAD_TOPIC} from '../src/kit.js';
+import {RELOAD_TOPIC} from '../src/deps/core.js';
 import {createReloadResume, RELOAD_RESUME_FILE, RELOAD_RESUME_MAX_AGE_MS} from '../src/reload-resume.js';
 import {registerChatProfile, registerChatProvider} from '../src/public.js';
 import {makeCtx} from './helpers/fake-ctx.js';

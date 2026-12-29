@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import stringWidth from 'string-width';
 import {makeScrub} from '../../src/contract/scrub.js';
 import React, {createElement} from 'react';
-import {stripStyles} from '../../src/kit.js';
+import {stripStyles} from '../../src/deps/core.js';
 import {makeReveal} from '../../src/contract/reveal.js';
 import {ChatView} from '../../src/ui/ChatView.js';
 import {liveTail} from '../../src/ui/present.js';

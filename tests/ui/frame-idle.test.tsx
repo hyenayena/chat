@@ -3,7 +3,7 @@ import {afterEach, test} from 'node:test';
 import React, {createElement, useState} from 'react';
 void React;
 import {makeScrub} from '../../src/contract/scrub.js';
-import {frameClock, setMotionPref, stripStyles, withColorDepth} from '../../src/kit.js';
+import {frameClock, setMotionPref, stripStyles, withColorDepth} from '../../src/deps/core.js';
 import {AgentPanel} from '../../src/ui/AgentPanel.js';
 import {initialAgents, reduceAgents} from '../../src/ui/agents.js';
 import {PlanWidget} from '../../src/ui/PlanWidget.js';

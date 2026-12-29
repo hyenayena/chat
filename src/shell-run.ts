@@ -3,7 +3,7 @@ import {StringDecoder} from 'node:string_decoder';
 import type {Logger} from '../../../src/api.js';
 import {MAX_DURATION_MS} from './contract/turn-stats.js';
 import {SHELL_LIMITS, type ShellOutcome, type ShellRun, type ShellRunner} from './contract/shell-context.js';
-import {createCapture, scrubSecretEnv, type Capture} from './kit.js';
+import {createCapture, scrubSecretEnv, type Capture} from './deps/core.js';
 import {errClass} from './log.js';
 
 const LINE_MAX = 4096;
@@ -86,7 +86,7 @@ export function createShellRunner(o: ShellRunnerOptions): ShellRunner {
 					try {
 						child?.kill(sig);
 					} catch {
-						// already gone
+						// quiet: already gone
 					}
 				}
 			};
@@ -172,7 +172,9 @@ export function createShellRunner(o: ShellRunnerOptions): ShellRunner {
 			};
 			child.stdout?.on('data', feed(out, 'stdout'));
 			child.stderr?.on('data', feed(err, 'stderr'));
+			// quiet: "close" follows and ends the run
 			child.stdout?.on('error', () => {});
+			// quiet: "close" follows and ends the run
 			child.stderr?.on('error', () => {});
 			child.on('error', e => {
 				if (child?.pid !== undefined) return;

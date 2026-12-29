@@ -1,5 +1,5 @@
 import type {ChatMode, ContextInfo} from '../public.js';
-import {SGR_ATTR, colorDepth, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../kit.js';
+import {SGR_ATTR, colorDepth, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth, type ThemeTone} from '../deps/core.js';
 import {formatLiveElapsed} from './tool-kind.js';
 import {DEFAULT_PHRASE_MOTION, paintPhrase, type PhraseMotion} from './phrase-motion.js';
 import {formatTokens} from './turn-summary.js';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
-import {createFrameClock, setMotionPref} from '../../src/kit.js';
+import {createFrameClock, setMotionPref} from '../../src/deps/core.js';
 import {createHeaderEase} from '../../src/ui/header-ease.js';
 
 afterEach(() => setMotionPref(false));

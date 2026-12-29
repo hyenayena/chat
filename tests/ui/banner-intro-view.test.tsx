@@ -3,7 +3,7 @@ import {afterEach, test} from 'node:test';
 import React, {createElement} from 'react';
 void React;
 import {makeScrub} from '../../src/contract/scrub.js';
-import {setMotionPref, stringCells, stripStyles} from '../../src/kit.js';
+import {setMotionPref, stringCells, stripStyles} from '../../src/deps/core.js';
 import {createBannerIntro} from '../../src/ui/banner-intro.js';
 import {ChatView} from '../../src/ui/ChatView.js';
 import {fakeController, mountHarness} from './testkit.js';

@@ -17,6 +17,16 @@ const valid = (p: ChatProvider): boolean =>
 	typeof p.admit === 'function' &&
 	typeof p.ask === 'function';
 
+let preferred: (() => Promise<ChatProvider | undefined>) | undefined;
+
+/** How to find the provider of a chat that names none; the chat module sets it from its settings. */
+export const setPreferredProvider = (find: typeof preferred): void => {
+	preferred = find;
+};
+
+/** The provider for a chat that names none. No provider is preferred by its name; undefined: none is installed. */
+export const preferredProvider = async (): Promise<ChatProvider | undefined> => (await preferred?.()) ?? entries[0]?.provider;
+
 let gone: ((id: string) => void) | undefined;
 
 /** Told when a provider is unregistered (its module's reload), so a chat of it can end. */
@@ -34,7 +44,9 @@ export function registerChatProvider(p: ChatProvider): (() => void) | undefined 
 		entries.splice(at, 1);
 		try {
 			gone?.(entry.id);
-		} catch {}
+		} catch {
+			// quiet: a listener's failure must not keep the provider registered
+		}
 	};
 }
 

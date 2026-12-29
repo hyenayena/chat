@@ -1,4 +1,4 @@
-import {currentTimeZone, formatLocalTime, zonedParts} from '../kit.js';
+import {currentTimeZone, formatLocalTime, zonedParts} from '../deps/core.js';
 
 export const TIME_CONTEXT_PREFIX = 'Current time: ';
 export const TIME_CONTEXT_MAX = 160;

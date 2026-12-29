@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stripStyles} from '../../src/kit.js';
+import {stripStyles} from '../../src/deps/core.js';
 import {toolHeader} from '../../src/ui/present.js';
 import {runningToolRow} from '../../src/ui/tool-card.js';
 import {initialTranscript, reduceTranscript} from '../../src/ui/transcript.js';

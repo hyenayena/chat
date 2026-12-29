@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React, {createElement} from 'react';
-import {liveRowCap, stripStyles} from '../../src/kit.js';
+import {liveRowCap, stripStyles} from '../../src/deps/core.js';
 import {makeReveal} from '../../src/contract/reveal.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 import {ChatView} from '../../src/ui/ChatView.js';

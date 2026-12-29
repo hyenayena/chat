@@ -31,7 +31,7 @@ With `control.host` present the chat reads keys only while focused and lays out 
 ### Esc and Ctrl+C
 
 - **In the first 10 s of a turn** Esc interrupts at once.
-- **After that** the first Esc only shows `Press Esc again to interrupt`, and a second within 2 s interrupts. So a stray Esc (a split mouse report, for example) does not end a long turn (`escapeInterrupts` in `src/ui/ChatView.tsx`).
+- **After that** the first Esc only shows `Press Esc again to interrupt`, and a second within 2 s interrupts. So a stray Esc (a split mouse report, for example) does not end a long turn (`escapeInterrupts` in `src/ui/chat-view/words.ts`).
 - The next message continues the same conversation.
 
 ## The input

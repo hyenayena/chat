@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {viewerRowsOf} from '../../src/ui/ChatView.js';
+import {viewerRowsOf} from '../../src/ui/chat-view/viewer.js';
 
 test('the transcript viewer wraps once per width and reuses the rows while scrolling', () => {
 	const v = {lines: ['x'.repeat(25), 'short'], top: -1};

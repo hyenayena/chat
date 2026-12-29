@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SGR_ATTR, stringCells, withColorDepth} from '../../src/kit.js';
+import {SGR_ATTR, stringCells, withColorDepth} from '../../src/deps/core.js';
 import {bannerAnimates, formatBanner, MASCOT, pawFrame, PAW_PARTS, PAW_STEPS, PLAIN_LOGO, WORDMARK} from '../../src/ui/banner.js';
 
 const ESC = String.fromCharCode(27);

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React, {createElement} from 'react';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {ChatView, clearSentHistory} from '../../src/ui/ChatView.js';
+import {ChatView} from '../../src/ui/ChatView.js';
+import {clearSentHistory} from '../../src/ui/chat-view/sent-history.js';
 import {fakeController, mountHarness} from './testkit.js';
 
 const ESC = '\u001b';

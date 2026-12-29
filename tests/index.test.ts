@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {gallerySections} from '../src/kit.js';
+import {gallerySections} from '../src/deps/core.js';
 import plugin from '../src/index.js';
 import {registerChatProvider} from '../src/public.js';
 import {makeFakeLog} from './helpers/fake-log.js';

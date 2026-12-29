@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {ChatEvent, UiEvent} from '../../src/public.js';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {ROW_BREAKPOINTS, stringCells, type SpanRow} from '../../src/kit.js';
+import {ROW_BREAKPOINTS, stringCells, type SpanRow} from '../../src/deps/core.js';
 import {layoutPanel, navigate, PANEL, revealAgent} from '../../src/ui/agent-panel.js';
 import {focusAgent, initialAgents, reduceAgents, type AgentsState} from '../../src/ui/agents.js';
 

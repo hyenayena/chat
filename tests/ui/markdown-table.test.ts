@@ -1,7 +1,7 @@
 import '../helpers/sgr16.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {styledCells} from '../../src/kit.js';
+import {styledCells} from '../../src/deps/core.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 import {renderMarkdown} from '../../src/ui/markdown.js';
 import {formatAssistantBlock} from '../../src/ui/present.js';

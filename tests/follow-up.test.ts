@@ -4,7 +4,7 @@ import {bindToChat, followUpContext, formatFollowUp, FOLLOW_UP_TURNS, isFollowUp
 import {isBoundToChat} from '../src/follow-ups.js';
 import {readRelayId, relayId, relayRequest} from '../src/contract/relay.js';
 import {FollowUpQueue} from '../src/host/follow-up-queue.js';
-import {noopLog} from '../src/log.js';
+import {noopLog} from '../src/deps/core.js';
 import {formatSentLine} from '../src/ui/present.js';
 import {makeSession, type FakeSession} from './helpers/fake-provider.js';
 

@@ -1,4 +1,4 @@
-import {allocateRows, fixedRowBudget, heldRows, liveRowCap, rowTier, type RowPart} from '../kit.js';
+import {allocateRows, fixedRowBudget, heldRows, liveRowCap, rowTier, type RowPart} from '../deps/core.js';
 import {layoutPanel, PANEL, type PanelLayout} from './agent-panel.js';
 import type {AgentsState} from './agents.js';
 import {PLAN, planWidgetRows, type PlanView} from './plan-widget.js';

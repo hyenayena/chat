@@ -1,6 +1,6 @@
 import {BLOCK_DISPLAY_CAP, clampChars, limitNoticeText, readFollowUp, systemClock} from '../public.js';
 import type {AuditEntry, ChatMode, FollowUp} from '../public.js';
-import {SGR_ATTR, formatElapsed, glyph, paintTone, sliceCells, sliceStyledCells, stringCells, styledCells, truncateCells, wrapRows} from '../kit.js';
+import {SGR_ATTR, formatElapsed, glyph, paintTone, sliceCells, sliceStyledCells, stringCells, styledCells, truncateCells, wrapRows} from '../deps/core.js';
 import {sgr} from './sgr.js';
 import type {PrintAction, PrintOptions} from '../../../../src/api.js';
 import type {RouteInfo} from '../public.js';
@@ -409,7 +409,7 @@ export function formatOut(out: Out, scrub: Scrub, reveal: Scrub = scrub, width?:
 		case 'account':
 			return formatNotice(
 				out.reason === 'pinned'
-					? `Now on account "${out.account}" (chosen with "claude auth use").`
+					? `Now on account "${out.account}" (you chose it).`
 					: `Now on account "${out.account}" instead of "${out.previous}".`,
 				scrub,
 			);

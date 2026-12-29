@@ -9,7 +9,7 @@ import {QuestionPrompt} from './QuestionPrompt.js';
 import {newPromptEntry, promptEntryKey, promptEntryPaste, rearmEntry, type PromptEntry} from './prompt-entry.js';
 import {ARM_MS, layoutPrompt, type QuestionPromptState, type ToolPromptState} from './prompt-state.js';
 import {promptBudget} from './chat-layout.js';
-import {useViewHost, useTerminalSize} from './kit.js';
+import {useViewHost, useTerminalSize} from '../deps/core-ui.js';
 
 export interface PermissionPanelProps {
 	session: ModuleSession;

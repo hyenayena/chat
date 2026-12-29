@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import type {EventBus} from '../../../src/api.js';
 import {setActivityEvents, watchChatActivity} from '../src/activity.js';
-import type {ActivityReport} from '../src/kit.js';
+import type {ActivityReport} from '../src/deps/core.js';
 import {makeSession} from './helpers/fake-provider.js';
 
 const reports: ActivityReport[] = [];

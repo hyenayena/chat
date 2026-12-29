@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chatStatusRow} from '../../src/ui/status-bar.js';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {stringCells, stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {stringCells, stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {
 	assistantPrint,
 	formatThinking,
@@ -223,7 +223,7 @@ test('account notices name the reason: another account, or the pinned one', () =
 	const changed = formatOut({kind: 'account', account: 'spare', previous: 'work', reason: 'changed'}, scrub);
 	assert.equal(plain(changed), 'Now on account "spare" instead of "work".');
 	const pinned = formatOut({kind: 'account', account: 'spare', previous: 'work', reason: 'pinned'}, scrub);
-	assert.equal(plain(pinned), 'Now on account "spare" (chosen with "claude auth use").');
+	assert.equal(plain(pinned), 'Now on account "spare" (you chose it).');
 });
 
 const TABLE = '| name | description | notes |\n| --- | --- | --- |\n| alpha | a rather long description of alpha | first |\n| beta | another long description for beta | second |';
@@ -446,7 +446,7 @@ test('plan notes have no blank row, even when an item text spans lines', () => {
 
 test('typingRow names the pending agents in their tones, clips to columns-1 and gives click cells', async () => {
 	const {typingRow} = await import('../../src/ui/present.js');
-	const {stripStyles, styledCells, withColorDepth} = await import('../../src/kit.js');
+	const {stripStyles, styledCells, withColorDepth} = await import('../../src/deps/core.js');
 	const agents = Object.fromEntries(
 		['a', 'b', 'c', 'd', 'e'].map((n, i) => [n, {description: 'd', prompt: 'p', label: n.toUpperCase().repeat(5), tone: (['teal', 'green', 'yellow', 'orange', 'blue'] as const)[i]!}]),
 	);

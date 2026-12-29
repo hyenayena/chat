@@ -2,7 +2,7 @@ import type {Key} from 'ink';
 import {BASH_REVIEW_MAX, PAYLOAD_REVIEW_MAX, QUESTION_LIMITS, REASON_MAX} from '../public.js';
 import type {PermissionDecision, Preview, QuestionRequest, QuestionSpec, ToolRequest} from '../public.js';
 import {previewCardRows} from './file-card.js';
-import {sanitizeMultilineInput, wrapRows, type FrameRow, type Tone} from '../kit.js';
+import {sanitizeMultilineInput, wrapRows, type FrameRow, type Tone} from '../deps/core.js';
 
 export type Reveal = (s: string) => string;
 

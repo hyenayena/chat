@@ -8,15 +8,16 @@ A chat can give a task to a chat of its own and stay free. Back to the [README](
 
 | Command | Assistant | What it does |
 |---|---|---|
-| `subchat start <title> <task> [--project <name>] [--provider <id>]` | confirm | Starts a subchat |
-| `subchat send <subchat> <message>` | confirm | Writes to one: into its running turn, else as its next turn |
+| `subchat start <title> <task> [--project <name>] [--provider <id>] [--files <ids>]` | confirm | Starts a subchat |
+| `subchat send <subchat> <message> [--files <ids>]` | confirm | Writes to one: into its running turn, else as its next turn |
 | `subchat list`, `subchat read <subchat>` | safe | The subchats; the last report |
 | `subchat stop <subchat>` | safe | Stops one; its worktree and session stay |
 
 - Three work at once per provider, so that one of its four places stays for the main chat. More wait; at most six work or wait.
-- The assistant starts and writes to subchats only in a turn the user began. A subchat has no subchats.
+- The assistant starts and writes to subchats only in a turn the user began. A subchat has none of its own, except one that leads work of the `team` module.
 - From a [module chat](module-api.md#work-from-a-module-chat) only the user starts them. `chat continue` opens neither such a chat (its module does) nor its subchats.
 - To look into one, or write to it yourself: `chat resume` lists it as `subchat s1`. `chat continue` goes to the main chat.
+- `waiting`: its own turn has ended while its subchats still work; its report comes after theirs.
 - When the main chat ends, its subchats stop. After a restart of the service they are listed again, and a message wakes them.
 
 ## What a subchat may write
@@ -29,6 +30,22 @@ A chat can give a task to a chat of its own and stay free. Back to the [README](
 - The rights only shrink: what is not writable for the main chat is not for a subchat (`narrowReader`), and `project finish` closes both.
 - They are kept with the session in `<YENA_DATA>/chat/subchats.json`, so a subchat opened again in the service, or a fork of it, has the same. A window without the service does not read them: there it is a chat like any other.
 - As for any chat: a Bash line runs in the sandbox only when the provider's sandbox is on; else the user is asked about it.
+
+## Tools
+
+A subchat can be given only some tools (`OpenRequest.tools`, `src/contract/tool-scope.ts`), the same words for every model: `read`, `write`, `bash`, `web`, `yena` (the whole console) and `yena:<command>`. A scope only takes tools away. The provider closes what is not in it, where it can so that the model does not see it; without a word for the console the chat has no console at all. Without `write` nothing is writable, for its commands either. It is kept with the session like the rights.
+
+## Files
+
+`--files f1,f2` sends files of the `files` module along, eight at most. A model that reads files gets their paths, one that takes pictures gets the pictures, and one that only writes text gets the words of text files. Pictures a subchat makes with its provider's own tools are kept there too, and its report lists their ids. Other modules: `src/shelf.ts`.
+
+## What it costs
+
+Each turn tells what it took (`usage` of `turn-end`). The chat host passes that on with the provider, the model, the purpose, the role and the user's chat (`onUsage` in `src/usage-notes.ts`), and asks `usageRefusal` before it starts a subchat, a turn for a report, or an extra call. The `usage` module keeps the numbers and the user's limits; without it nothing is refused. The user's own messages never ask.
+
+## Work for other modules
+
+`workFrom(ctx)` (`src/work.ts`, in `src/public.ts`) gives a module the chat a command came from as a place to give work: `start` opens a subchat with a provider, tools, a project or the folder of earlier work, and `onReport` takes the end of each of its turns, which then does not go into the chat. With `nested` that subchat may give work itself: `s1.1` works for `s1`, and its report goes to `s1`. Names, limits and questions are those of the user's chat on every level: six live, three at work per provider. `followUps` says whether its sign-in takes messages the user did not write; if not, the module asks the user first. `files` and `role` go with the work; `show` puts a picture into the user's chat.
 
 ## Questions
 

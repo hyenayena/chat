@@ -16,6 +16,8 @@ export type QueueOptions = {
 	notice: (text: string) => void;
 	log: Logger;
 	settleMs?: number;
+	/** The user's limit of tokens is reached: nothing starts a turn but the user. */
+	limited?: () => boolean;
 };
 
 /**
@@ -161,7 +163,9 @@ export class FollowUpQueue {
 		try {
 			opened.admitSend('module');
 			return 'free';
-		} catch {}
+		} catch {
+			// quiet: refused: tried as a common message below
+		}
 		try {
 			opened.admitSend(kind);
 			return 'bounded';
@@ -177,7 +181,7 @@ export class FollowUpQueue {
 		const admission = this.#admission(item.kind);
 		if (typeof admission === 'object') return 'held';
 		const text = formatFollowUp(item);
-		const over = admission === 'bounded' && (this.#stopped || this.#used >= FOLLOW_UP_TURNS);
+		const over = this.#o.limited?.() === true || (admission === 'bounded' && (this.#stopped || this.#used >= FOLLOW_UP_TURNS));
 		try {
 			if (session.state === 'running') {
 				if (this.#turn === 'auto' && over) return 'held';

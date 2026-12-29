@@ -1,3 +1,4 @@
+import type {TurnUsage} from './usage.js';
 import type {AgentItem, ChatEvent, ChatState, ContextInfo, RouteInfo, ToolPatch, TurnOutcome, UiEvent} from './events.js';
 import {ACCOUNT_REASONS, ROUTE_OUTCOMES, ROUTE_SOURCES} from './events.js';
 import type {AuditEntry, CancelCause, PermissionDecision, PermissionRequest, Preview, QuestionRequest, ToolRequest} from './permission.js';
@@ -399,6 +400,21 @@ export const readTurnSummary = (v: unknown): TurnSummary => {
 	};
 };
 
+const MAX_TOKENS = 1_000_000_000_000;
+export const readTurnUsage = (v: unknown): TurnUsage => {
+	const o = rec(v, 'usage');
+	const count = (key: 'calls' | 'input' | 'cacheWrite' | 'cacheRead' | 'output'): number => nonNeg(o[key], key, MAX_TOKENS);
+	return {
+		calls: count('calls'),
+		input: count('input'),
+		cacheWrite: count('cacheWrite'),
+		cacheRead: count('cacheRead'),
+		output: count('output'),
+		...(has(o, 'model') && {model: str(o.model, 'model', 200)}),
+		...(o.about === true && {about: true as const}),
+	};
+};
+
 export const readRouteInfo = (v: unknown): RouteInfo => {
 	const o = rec(v, 'route');
 	const tier = (key: string): Tier | undefined => (has(o, key) ? oneOf(o[key], TIERS, key) : undefined);
@@ -434,6 +450,7 @@ export const readChatEvent = (v: unknown): ChatEvent | undefined => {
 				outcome: oneOf(o.outcome, OUTCOMES, 'outcome') as TurnOutcome,
 				...(has(o, 'error') && {error: str(o.error, 'error', 20_000)}),
 				...(has(o, 'summary') && {summary: readTurnSummary(o.summary)}),
+				...(has(o, 'usage') && {usage: readTurnUsage(o.usage)}),
 			};
 		case 'permission-requested':
 			return {type: 'permission-requested', request: readPermissionRequest(o.request), pending: int(o.pending, 'pending')};

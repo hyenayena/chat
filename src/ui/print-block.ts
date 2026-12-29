@@ -1,5 +1,5 @@
 import type {PrintAction, PrintOptions, RenderedPrint} from '../../../../src/api.js';
-import {stripStyles} from '../kit.js';
+import {stripStyles} from '../deps/core.js';
 
 const PROBE_WIDTH = 80;
 

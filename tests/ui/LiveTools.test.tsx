@@ -2,7 +2,7 @@ import '../helpers/locale.js';
 import React from 'react';
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
-import {frameClock, setMotionPref, stringCells, stripStyles, toneSgr, withColorDepth} from '../../src/kit.js';
+import {frameClock, setMotionPref, stringCells, stripStyles, toneSgr, withColorDepth} from '../../src/deps/core.js';
 import {LiveTools, toolLayout} from '../../src/ui/LiveTools.js';
 import type {RunningTool, ToolOut} from '../../src/ui/transcript.js';
 import {mountHarness} from './testkit.js';

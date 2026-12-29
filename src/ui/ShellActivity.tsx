@@ -3,7 +3,7 @@ import {Box, Text} from 'ink';
 import type {ViewHost} from '../../../../src/api.js';
 import type {ShellFeed} from '../public.js';
 import type {ShellSnapshot} from '../public.js';
-import {OutputTail, useFrame, useSpinner, useViewHost} from './kit.js';
+import {OutputTail, useFrame, useSpinner, useViewHost} from '../deps/core-ui.js';
 
 export type ShellActivityProps = {
 	watch: ShellFeed;
