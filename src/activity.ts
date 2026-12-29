@@ -1,6 +1,6 @@
 import type {EventBus} from '../../../src/api.js';
 import type {ChatEvent, ChatState} from './contract/events.js';
-import {reportActivity, type ActivityState} from './kit.js';
+import {reportActivity, type ActivityState} from './deps/core.js';
 
 let events: EventBus | undefined;
 

@@ -1,10 +1,10 @@
 import React, {useSyncExternalStore} from 'react';
-import {fixedRowBudget} from '../kit.js';
+import {fixedRowBudget} from '../deps/core.js';
 import type {ViewHost} from '../../../../src/api.js';
 import {layoutPanel} from './agent-panel.js';
 import type {AgentStore} from './agent-store.js';
 import {anyRunning} from './agents.js';
-import {SpanRows, useEnteringKeys, useSpinner, useViewHost, useTerminalSize} from './kit.js';
+import {SpanRows, useEnteringKeys, useSpinner, useViewHost, useTerminalSize} from '../deps/core-ui.js';
 import type {Scrub} from './present.js';
 
 export type AgentPanelProps = {store: AgentStore; host?: ViewHost; scrub: Scrub; rows?: number; maxRows?: number; pressed?: string};

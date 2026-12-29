@@ -1,4 +1,4 @@
-import {checklistRows, rowTier, type ChecklistItem} from '../kit.js';
+import {checklistRows, rowTier, type ChecklistItem} from '../deps/core.js';
 import type {PlanItem} from '../public.js';
 import type {Scrub} from './tool-args.js';
 

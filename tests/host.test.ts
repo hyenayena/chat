@@ -1,9 +1,11 @@
+import {noopLog} from '../src/deps/core.js';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile, chmod} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {HostUnavailable, openOverStream, openViaHost, type RemoteChat} from '../src/host/client.js';
+import {HostUnavailable, openOverStream, openViaHost} from '../src/host/client.js';
+import {type RemoteChat} from '../src/host/remote-chat.js';
 import {ChatHost} from '../src/host/server.js';
 import {createLineDecoder, readClientFrame, readHostFrame, scrubDeep} from '../src/host/wire.js';
 import {currentChat} from '../src/current.js';
@@ -260,7 +262,7 @@ test('a window adds the extras of its provider to a hosted chat and drops them w
 	let disposed = 0;
 	(t.fake.provider as {hostedExtras?: unknown}).hostedExtras = () => ({pin: {current: () => 'work', subscribe: () => () => {}}, dispose: () => void disposed++});
 	try {
-		const p = viaHost(t.fake.provider, t.socketPath, (await import('../src/log.js')).noopLog);
+		const p = viaHost(t.fake.provider, t.socketPath, noopLog);
 		const opened = (await p.open({origin: 'user', fresh: true}, {print() {}, notice() {}, wait: async () => false}))!;
 		assert.equal(opened.pin?.current(), 'work');
 		assert.equal(opened.hosted, true);
@@ -694,7 +696,7 @@ test('a window that lost its stream joins its chat again: what it missed comes i
 });
 
 test('a window away longer than the chat\'s log is told it missed some; a chat that ended meanwhile ends in the window', async () => {
-	const {LOG_LIMITS} = await import('../src/host/server.js');
+	const {LOG_LIMITS} = await import('../src/host/event-log.js');
 	const limits = LOG_LIMITS as {events: number};
 	const kept = limits.events;
 	const t = await start(parallelFake());

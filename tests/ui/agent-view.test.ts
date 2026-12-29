@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {ChatEvent} from '../../src/public.js';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {stringCells} from '../../src/kit.js';
+import {stringCells} from '../../src/deps/core.js';
 import {agentViewLines} from '../../src/ui/agent-view.js';
 import {AGENTS_CAPS, initialAgents, reduceAgents, type AgentBox} from '../../src/ui/agents.js';
 

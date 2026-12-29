@@ -13,7 +13,7 @@
 - A new chat opens beside the ones there, never in their place; at most `MAX_CHATS` (8).
 - Past that, the oldest idle chat with no window and no waiting question ends. When each works or is shown, the new one is refused.
 - A chat nobody wrote in and nobody shows ends when another opens.
-- How many work at once is the provider's limit (claude: 4).
+- How many work at once is the provider's limit (4 for every model here).
 
 ## Which chat an open joins
 

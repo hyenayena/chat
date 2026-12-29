@@ -7,7 +7,7 @@ import {internalsOf} from '../module-sessions.js';
 import {PermissionPanel, type PermissionPanelProps} from './PermissionPanel.js';
 import {ShellActivity} from './ShellActivity.js';
 import {WaitingView, type WaitingViewProps} from './WaitingView.js';
-import {ListPicker, type ListPickerProps} from './kit.js';
+import {ListPicker, type ListPickerProps} from '../deps/core-ui.js';
 
 export type {ChatStartProps, ChatViewProps, ListPickerProps, PermissionPanelProps as PermissionElementProps, WaitingViewProps};
 

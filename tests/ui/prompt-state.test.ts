@@ -18,7 +18,7 @@ import {
 	type QuestionPromptState,
 	type ToolPromptState,
 } from '../../src/ui/prompt-state.js';
-import {styledCells, stripStyles} from '../../src/kit.js';
+import {styledCells, stripStyles} from '../../src/deps/core.js';
 import {questionReq, toolReq} from './testkit.js';
 import {promptBudget} from '../../src/ui/chat-layout.js';
 

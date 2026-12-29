@@ -1,8 +1,10 @@
-import {appendFile, mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
+import {appendFile, mkdir, readFile, rm, stat} from 'node:fs/promises';
 import path from 'node:path';
 import type {Logger} from '../../../src/api.js';
+import {writeFileAtomic} from './deps/host.js';
 import {DIRECTION_LIMITS, PROFILE_AGENT_RE, PROFILE_ARG_RE, PROFILE_ID_RE, PROFILE_LIMITS} from './contract/profile.js';
-import {noopLog} from './log.js';
+import {noopLog} from './deps/core.js';
+import type {NewRecord, ProfileBinding, ProfileStore, SavedRecord} from './profile-store.js';
 
 export const PROFILES_FILE = 'profiles.json';
 export const LINES_DIR = 'profile-lines';
@@ -13,25 +15,7 @@ export const MAX_LINES_BYTES = 1024 * 1024;
 export const SESSION_ID_RE = /^[A-Za-z0-9-]{1,128}$/;
 const NOUN_RE = /^[a-z]{2,16}$/;
 
-export type ProfileBinding = {id: string; owner: string; noun?: string; args: string[]; at: number; last: number};
-export type BoundSession = ProfileBinding & {sessionId: string};
-export type SavedRecord =
-	| {n: number; at: number; agent: string; text: string}
-	| {n: number; at: number; kind: 'direction'; text: string}
-	| {n: number; at: number; kind: 'silence'};
-export type NewRecord = {n: number; kind?: 'line'; agent: string; text: string} | {n: number; kind: 'direction'; text: string} | {n: number; kind: 'silence'};
-
-export type ProfileStore = {
-	bind(sessionId: string, binding: {id: string; owner: string; noun?: string; args?: readonly string[]}): Promise<void>;
-	touch(sessionId: string): Promise<void>;
-	lookup(sessionId: string): Promise<ProfileBinding | undefined>;
-	has(sessionId: string): Promise<boolean>;
-	ids(): Promise<ReadonlySet<string>>;
-	listFor(id: string, limit: number): Promise<BoundSession[]>;
-	addRecord(sessionId: string, record: NewRecord): Promise<void>;
-	addLine(sessionId: string, line: {n: number; agent: string; text: string}): Promise<void>;
-	lines(sessionId: string): Promise<SavedRecord[]>;
-};
+export type {BoundSession, NewRecord, ProfileBinding, ProfileStore, SavedRecord} from './profile-store.js';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
@@ -86,6 +70,7 @@ export function createProfileStore(opts: {dataDir: string; log?: Logger}): Profi
 
 	const serial = <T>(task: () => Promise<T>): Promise<T> => {
 		const run = queue.then(task, task);
+		// quiet: only the order matters here; the caller gets the failure
 		queue = run.catch(() => {});
 		return run;
 	};
@@ -126,12 +111,10 @@ export function createProfileStore(opts: {dataDir: string; log?: Logger}): Profi
 			for (const id of map.keys()) if (!keep.has(id)) dropped.push(id);
 			for (const id of dropped) map.delete(id);
 		}
-		await mkdir(opts.dataDir, {recursive: true, mode: 0o700});
-		const tmp = `${file}.${process.pid}.tmp`;
-		await writeFile(tmp, `${JSON.stringify({v: 1, sessions: Object.fromEntries(map)})}\n`, {mode: 0o600});
-		await rename(tmp, file);
+		await writeFileAtomic(file, `${JSON.stringify({v: 1, sessions: Object.fromEntries(map)})}\n`);
 		invalidWarned = false;
 		for (const id of dropped) counts.delete(id);
+		// quiet: lines left behind are not read again
 		for (const id of dropped) await rm(path.join(linesDir, `${id}.jsonl`), {force: true}).catch(() => {});
 		if (dropped.length > 0) log.info('profile bindings pruned', {dropped: dropped.length});
 	};
@@ -178,9 +161,7 @@ export function createProfileStore(opts: {dataDir: string; log?: Logger}): Profi
 					break;
 				}
 			}
-			const tmp = `${target}.${process.pid}.tmp`;
-			await writeFile(tmp, serialized.slice(from).join(''), {mode: 0o600});
-			await rename(tmp, target);
+			await writeFileAtomic(target, serialized.slice(from).join(''));
 			counts.set(sessionId, serialized.length - from);
 		});
 

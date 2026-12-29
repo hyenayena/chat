@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SGR_ATTR, stringCells, stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {SGR_ATTR, stringCells, stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {SHIMMER_PAUSE, SHIMMER_WIDTH, chatStatusRow, contextSegment, contextTone, shimmer, shortModel, type StatusInput} from '../../src/ui/status-bar.js';
 
 const ESC = String.fromCharCode(27);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {ShellRun} from '../../src/contract/shell-context.js';
-import {styledCells, stripStyles, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {styledCells, stripStyles, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {formatShellBlock, SHELL_OUTPUT_ROWS} from '../../src/ui/shell-block.js';
 
 const run = (extra: Partial<ShellRun> = {}): ShellRun => ({command: 'ls -la', stdout: '', stderr: '', outcome: 'exited', exitCode: 0, truncated: false, ms: 200, ...extra});

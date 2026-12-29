@@ -1,11 +1,12 @@
 import type {Command, CommandContext, Logger} from '../../../../src/api.js';
 import type {Origin} from '../contract/provider.js';
-import {chatProvider, chatProviders, onProviderGone} from '../registry.js';
+import {chatProvider, preferredProvider, onProviderGone} from '../registry.js';
 import {ChatHost} from './server.js';
 import {setHostOpener} from './opener.js';
-import type {ProfileStore} from '../profile-bindings.js';
+import type {ProfileStore} from '../profile-store.js';
 import {loadWorkplace} from '../deps/workplace.js';
 import {setFollowUpSource} from '../follow-ups.js';
+import {setWorkSource} from '../work.js';
 import {setProfileTables} from '../profiles.js';
 import {createRecentChats} from '../recent-chats.js';
 import {createSubStore} from './subchat-store.js';
@@ -22,6 +23,7 @@ export async function stopChatHost(): Promise<void> {
 	running = undefined;
 	setHostOpener(undefined);
 	setFollowUpSource(undefined);
+	setWorkSource(undefined);
 	setProfileTables(undefined);
 	onProviderGone(undefined);
 	await host?.close();
@@ -30,9 +32,9 @@ export async function stopChatHost(): Promise<void> {
 async function openHostChat(origin: Origin): Promise<void> {
 	const host = running;
 	if (!host) throw new Error("No chat host runs in this process");
-	const first = chatProviders()[0];
-	if (!first) throw new Error('No chat provider is registered');
-	await host.openNew(host.current?.provider.id ?? first.id, origin);
+	const id = host.current?.provider.id ?? (await preferredProvider())?.id;
+	if (id === undefined) throw new Error('No chat provider is registered');
+	await host.openNew(id, origin);
 }
 
 export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>}): Command {
@@ -45,6 +47,7 @@ export function createChatHostCommand(deps: {log: Logger; dataDir?: string; sock
 		running = host;
 		setHostOpener(openHostChat);
 		setFollowUpSource(caller => host.followUpTarget(caller));
+		setWorkSource(caller => host.workPlace(caller));
 		setProfileTables((id, caller) => host.profileTable(id, caller));
 		onProviderGone(id => void host.dropProvider(id).catch(err => deps.log.warn('chat host drop failed', {err})));
 	};

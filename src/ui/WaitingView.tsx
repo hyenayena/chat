@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Box, Text, useInput} from 'ink';
 import type {ViewHost} from '../../../../src/api.js';
-import {Spinner, useViewHost} from './kit.js';
+import {Spinner, useViewHost} from '../deps/core-ui.js';
 
 export const WAIT_POLL_MS = 1000;
 

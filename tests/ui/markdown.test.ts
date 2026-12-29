@@ -2,7 +2,7 @@ import '../helpers/sgr16.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {CODE_BLOCK_ROWS, renderMarkdown, renderMarkdownRows} from '../../src/ui/markdown.js';
 import {formatAssistantBlock} from '../../src/ui/present.js';
 

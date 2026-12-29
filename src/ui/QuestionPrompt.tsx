@@ -1,8 +1,8 @@
 import React from 'react';
 import {Box, Text} from 'ink';
 import type {QuestionRequest} from '../public.js';
-import {hangingRows, truncateCells, wrapRows} from '../kit.js';
-import {Frame, LabeledInput, labeledInputRows} from './kit.js';
+import {hangingRows, truncateCells, wrapRows} from '../deps/core.js';
+import {Frame, LabeledInput, labeledInputRows} from '../deps/core-ui.js';
 import {headerPrefix} from './PermissionPrompt.js';
 import {questionRows, type BodyRow, type PromptLayout, type QuestionPromptState, type Reveal} from './prompt-state.js';
 
@@ -37,7 +37,7 @@ export function QuestionPrompt(props: QuestionPromptProps) {
 	if (layout.tier === 'minimal' || layout.budget < 4) {
 		return (
 			<Text color="yellow" bold wrap="truncate">
-				{truncateCells('Question from Claude – enlarge the terminal to answer (n to dismiss)', layout.rowWidth)}
+				{truncateCells('Question from yena – enlarge the terminal to answer (n to dismiss)', layout.rowWidth)}
 			</Text>
 		);
 	}

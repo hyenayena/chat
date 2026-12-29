@@ -1,5 +1,7 @@
-import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
+import {isToolName} from '../contract/tool-scope.js';
+import {writeFileAtomic} from '../deps/host.js';
 
 /** What stays of a subchat after its chat closed: whose it was, and what it may write when it is opened again. */
 export type SubRecord = {
@@ -12,6 +14,9 @@ export type SubRecord = {
 	project?: string;
 	worktree?: string;
 	write: string[];
+	// The only tools it has; none said: all.
+	tools?: string[];
+	model?: string;
 	at: number;
 };
 
@@ -37,6 +42,9 @@ function parse(v: unknown): SubRecord | undefined {
 		...(isStr(r.name, 20) && {name: r.name}),
 		...(isStr(r.project, 64) && {project: r.project}),
 		...(isStr(r.worktree, 4096) && {worktree: r.worktree}),
+		// A list this code cannot read gives no tools.
+		...(r.tools !== undefined && {tools: Array.isArray(r.tools) ? r.tools.filter(isToolName) : []}),
+		...(isStr(r.model, 200) && {model: r.model}),
 	};
 }
 
@@ -51,6 +59,7 @@ export function createSubStore(dataDir: string): SubStore {
 	let busy: Promise<unknown> = Promise.resolve();
 	const serial = <T>(fn: () => Promise<T>): Promise<T> => {
 		const run = busy.then(fn, fn);
+		// quiet: only the order matters here; the caller gets the failure
 		busy = run.catch(() => undefined);
 		return run;
 	};
@@ -72,10 +81,7 @@ export function createSubStore(dataDir: string): SubStore {
 		put: record =>
 			serial(async () => {
 				const next = [...(await read()).filter(r => r.session !== record.session), record].slice(-MAX);
-				await mkdir(dataDir, {recursive: true, mode: 0o700});
-				const tmp = `${file}.${process.pid}.tmp`;
-				await writeFile(tmp, `${JSON.stringify({v: 1, subchats: next})}\n`, {mode: 0o600});
-				await rename(tmp, file);
+				await writeFileAtomic(file, `${JSON.stringify({v: 1, subchats: next})}\n`);
 			}),
 	};
 }

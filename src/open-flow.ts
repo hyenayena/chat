@@ -5,10 +5,11 @@ import type {ChatProvider, OpenedChat, OpenEnv, OpenRequest} from './contract/pr
 import type {ShellFeed} from './contract/shell.js';
 import type {ShellRunner} from './contract/shell-context.js';
 import {clockTime} from './clock-time.js';
-import {colorDepth, reducedMotion, type BannerNotes, type ColorDepth} from './kit.js';
+import {colorDepth, reducedMotion, type BannerNotes, type ColorDepth} from './deps/core.js';
 import {readGitBranch} from './git-head.js';
-import {errClass, noopLog} from './log.js';
-import type {ProfileStore} from './profile-bindings.js';
+import {noopLog} from './deps/core.js';
+import {errClass} from './log.js';
+import type {ProfileStore} from './profile-store.js';
 import {createShellPanel} from './shell-panel.js';
 import {createImageSource, type ImageSource} from './image-source.js';
 import {createShellRunner} from './shell-run.js';
@@ -128,18 +129,22 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 	const preScrub = makeScrub(t => provider.redact(t));
 	const freshGuess = req.fresh && !req.resume;
 	const branchOf = deps.remote?.readBranch ?? readGitBranch;
+	// quiet: without the list of projects only the chat's own folder is offered
 	const listFiles = deps.remote?.listFiles ?? (async (dir: string) => mentionFiles(dir, await (deps.projectFolders?.() ?? Promise.resolve([])).catch(() => []), listProjectFiles));
 
+	const unread = (what: string) => (err: unknown) => (log.warn('chat history not read', {what, errClass: errClass(err)}), []);
 	const readReplay = async (id: string) => {
-		const wide = profileStore ? await provider.history(id, {limit: Number.MAX_SAFE_INTEGER}).catch(() => []) : undefined;
+		const wide = profileStore ? await provider.history(id, {limit: Number.MAX_SAFE_INTEGER}).catch(unread('messages')) : undefined;
 		const [all, saved] = await Promise.all([
-			wide ?? provider.history(id, {limit: HISTORY_MESSAGES, ...(req.historyUntil && {until: req.historyUntil})}).catch(() => []),
-			profileStore ? profileStore.lines(id).catch(() => []) : Promise.resolve([]),
+			wide ?? provider.history(id, {limit: HISTORY_MESSAGES, ...(req.historyUntil && {until: req.historyUntil})}).catch(unread('messages')),
+			profileStore ? profileStore.lines(id).catch(unread('lines')) : Promise.resolve([]),
 		]);
 		return {wide, all, saved};
 	};
 	const [hint, title, replay0] = await Promise.all([
+		// quiet: only a hint; the opened chat tells its model
 		openReq.model !== undefined ? Promise.resolve(openReq.model) : (provider.openingModel?.(openReq) ?? Promise.resolve(undefined)).catch(() => undefined),
+		// quiet: the chat opens without its old title
 		req.resume ? provider.title(req.resume).catch(() => undefined) : Promise.resolve(undefined),
 		// A remote chat (the yena app) reads its history once it opened: the server has it then.
 		req.resume && !deps.remote ? readReplay(req.resume) : Promise.resolve(undefined),
@@ -307,6 +312,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 			opened = await provider.open(openReq, env);
 		} catch (err) {
 			closeView();
+			// quiet: the start failure is logged below
 			await mounted.catch(() => {});
 			log.error('chat start failed', {errClass: errClass(err)});
 			throw err;

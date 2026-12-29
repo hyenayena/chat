@@ -12,7 +12,7 @@ import {
 	wrapRows,
 	type CodeToken,
 	type ColorDepth,
-} from '../kit.js';
+} from '../deps/core.js';
 import {fenceLanguage, highlighterFor} from './highlight.js';
 import {inlineTokens, parseMarkdown, type InlineToken, type MdBlock} from './markdown-parse.js';
 import {renderTable} from './markdown-table.js';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {formatReset, limitIndicator, limitNoticeText, usageLimitLabel, type Clock, type RateLimitInfo} from '../../src/public.js';
-import {withTimeZone} from '../../src/kit.js';
+import {withTimeZone} from '../../src/deps/core.js';
 
 const NOW = Date.UTC(2026, 9, 21, 12, 46, 0);
 const at = (iso: string): number => Date.parse(iso) / 1000;

@@ -1,7 +1,7 @@
 import '../helpers/sgr16.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {
 	FILE_CARD_ROWS,
 	FILE_CARD_TAIL,

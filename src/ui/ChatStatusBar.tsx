@@ -1,6 +1,6 @@
 import React, {useMemo, useRef} from 'react';
 import {Text} from 'ink';
-import {useFrame, useReducedMotion, useSettled, useSpinner, useTween} from './kit.js';
+import {useFrame, useReducedMotion, useSettled, useSpinner, useTween} from '../deps/core-ui.js';
 import {pickWorkingVerb} from './present.js';
 import type {PhraseMotion} from './phrase-motion.js';
 import {SHIMMER_STEP_MS, chatStatusRow, isActive, type StatusInput, type StatusPart} from './status-bar.js';

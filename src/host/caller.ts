@@ -4,6 +4,8 @@ import type {CommandBridge, CommandRunRequest, CommandRunResult} from '../../../
 const RETRY_MS = 300;
 const BUSY_MAX_MS = 20_000;
 
+export type Caller<T> = ReturnType<typeof createCaller<T>>;
+
 /** Which chat's assistant runs the command that is running: commands bound to a chat read it (`bindToChat`). */
 export function createCaller<T>() {
 	const storage = new AsyncLocalStorage<T>();

@@ -7,10 +7,13 @@ void React;
 import {makeScrub} from '../../src/contract/scrub.js';
 import type {PermissionRequest} from '../../src/public.js';
 import {makeReveal} from '../../src/contract/reveal.js';
-import {armExpiry, BUSY_HINT, ChatView, clearSentHistory, restoreSentHistory, ESC_AGAIN_MS, ESC_CONFIRM_AFTER_MS, escapeInterrupts, MAX_QUEUED, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {ChatView, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {armExpiry, MAX_QUEUED} from '../../src/ui/chat-view/limits.js';
+import {BUSY_HINT, ESC_AGAIN_MS, ESC_CONFIRM_AFTER_MS, escapeInterrupts} from '../../src/ui/chat-view/words.js';
+import {clearSentHistory, restoreSentHistory} from '../../src/ui/chat-view/sent-history.js';
 import {createChatElement} from '../../src/ui/mount.js';
 import {WORKING_VERBS} from '../../src/ui/present.js';
-import {frameClock, liveRowCap, setMotionPref, stripStyles} from '../../src/kit.js';
+import {frameClock, liveRowCap, setMotionPref, stripStyles} from '../../src/deps/core.js';
 import {fakeController, fakePin, mountHarness, questionReq, toolReq, type FakeController} from './testkit.js';
 
 const SECRET = 'sk-ant-oat-TESTVALUE0123456789abcdef';
@@ -214,7 +217,6 @@ test('reduced motion still paces the stream: a burst does not land at once, and 
 		setMotionPref(false);
 	}
 });
-
 
 test('paced text grows over several ticks and ends complete', async () => {
 	const t = setup({columns: 200, rows: 24});
@@ -1863,7 +1865,7 @@ test('an account change and a pin are printed as notices', async () => {
 	t.controller.emit({type: 'account', account: 'spare', previous: 'work', reason: 'changed'});
 	await t.settle();
 	assert.equal(t.printed.length, 2);
-	assert.match(t.printed[0] as string, /Now on account "work" \(chosen with "claude auth use"\)/);
+	assert.match(t.printed[0] as string, /Now on account "work" \(you chose it\)/);
 	assert.match(t.printed[1] as string, /Now on account "spare" instead of "work"/);
 });
 

@@ -1,9 +1,9 @@
-import {wrapLines} from '../kit.js';
+import {wrapLines} from '../deps/core.js';
 import type {AgentBox, AgentEntry} from './agents.js';
 import {formatNotice, formatOut, formatWarning, formatThinkingText, formatUserLine, sgr, type Scrub} from './present.js';
 import {formatToolGroup, runningToolRow} from './tool-card.js';
 import {isFoldable} from './tool-kind.js';
-import {glyph} from '../kit.js';
+import {glyph} from '../deps/core.js';
 import type {ToolOut} from './transcript.js';
 
 const blockOf = (e: AgentEntry, scrub: Scrub, reveal: Scrub, width: number): string => {

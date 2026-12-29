@@ -6,7 +6,7 @@ import type {Tier} from '../../src/public.js';
 import {formatOut, formatRouteBlock, routeBarText, routeBlockOf, toolHeader} from '../../src/ui/present.js';
 import {runningToolRow} from '../../src/ui/tool-card.js';
 import {initialTranscript, reduceTranscript, ROUTE_TOOL_ID, type Out, type TranscriptState} from '../../src/ui/transcript.js';
-import {stringCells, stripStyles} from '../../src/kit.js';
+import {stringCells, stripStyles} from '../../src/deps/core.js';
 
 const ESC = String.fromCharCode(27);
 const plain = (s: string): string => s.replace(new RegExp(`${ESC}\\[[\\d;]*m`, 'g'), '');

@@ -3,8 +3,9 @@ import {afterEach, test} from 'node:test';
 import React, {createElement, type ReactElement} from 'react';
 import {makeScrub} from '../../src/contract/scrub.js';
 import type {PlanItem} from '../../src/public.js';
-import {stripStyles} from '../../src/kit.js';
-import {ChatView, clearSentHistory, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {stripStyles} from '../../src/deps/core.js';
+import {ChatView, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {clearSentHistory} from '../../src/ui/chat-view/sent-history.js';
 import {fakeController, mountHarness, toolReq, type FakeController} from './testkit.js';
 
 void React;

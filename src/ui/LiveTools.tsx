@@ -1,7 +1,7 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {HIGHLIGHT_STEPS, fadeStyled, inkTone, truncateCells} from '../kit.js';
-import {useEntering, useEnteringKeys, useSpinner} from './kit.js';
+import {HIGHLIGHT_STEPS, fadeStyled, inkTone, truncateCells} from '../deps/core.js';
+import {useEntering, useEnteringKeys, useSpinner} from '../deps/core-ui.js';
 import {formatToolCard, formatToolGroup, runningToolRow} from './tool-card.js';
 import {foldClass} from './tool-kind.js';
 import type {Scrub} from './tool-args.js';

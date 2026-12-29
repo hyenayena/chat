@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {sanitizeBlock, sanitizeMultilineInput} from '../../src/kit.js';
+import {sanitizeBlock, sanitizeMultilineInput} from '../../src/deps/core.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 
 const OSC_LIKE = /\u001b[\]PX^_][\s\S]*?(?:\u0007|\u001b\\|$)/g;

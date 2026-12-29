@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stringCells} from '../../src/kit.js';
+import {stringCells} from '../../src/deps/core.js';
 import {cursorFromClick, inputRows} from '../../src/ui/InputLine.js';
 
 const FAMILY = '\u{1f468}‍\u{1f469}‍\u{1f467}';

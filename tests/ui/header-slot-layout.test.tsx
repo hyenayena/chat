@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React, {createElement, type ReactElement} from 'react';
-import {fixedRowBudget, liveRowCap, stripStyles} from '../../src/kit.js';
+import {fixedRowBudget, liveRowCap, stripStyles} from '../../src/deps/core.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 import type {PlanItem} from '../../src/public.js';
-import {ChatView, clearSentHistory} from '../../src/ui/ChatView.js';
+import {ChatView} from '../../src/ui/ChatView.js';
+import {clearSentHistory} from '../../src/ui/chat-view/sent-history.js';
 import {fakeController, mountHarness} from './testkit.js';
 
 void React;

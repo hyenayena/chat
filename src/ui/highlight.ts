@@ -1,4 +1,4 @@
-import type {CodeToken, DiffHighlighter, ThemeTone} from '../kit.js';
+import type {CodeToken, DiffHighlighter, ThemeTone} from '../deps/core.js';
 
 export const HIGHLIGHT_LANGUAGES = [
 	'typescript',

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {chmod, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {chmod, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -11,6 +11,8 @@ import {createSubStore} from '../src/host/subchat-store.js';
 import {createRecentChats} from '../src/recent-chats.js';
 import {createProfileStore, type ProfileStore} from '../src/profile-bindings.js';
 import {isFollowUp, isInteractive, readFollowUp, type ChatEvent, type HistoryMessage, type OpenEnv, type OpenRequest, type Origin, type PermissionRequest} from '../src/public.js';
+import {setShelf, type ShelfFile} from '../src/shelf.js';
+import {onUsage, setUsageGate, type UsageNote} from '../src/usage-notes.js';
 import {makeProvider, makeSession, type FakeSession} from './helpers/fake-provider.js';
 
 const wait = (ms = 40) => new Promise<void>(r => setTimeout(r, ms));
@@ -111,7 +113,7 @@ async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) =
 		settleMs: 5,
 		recent: createRecentChats(dir),
 		...(o.profiles && {profiles: o.profiles}),
-		subchats: {store, workplace: async () => ({project: name => (isolated && name === 'app' ? {dir: '/work/app', docs: '/docs/app'} : undefined)})},
+		subchats: {store, workplace: async () => ({project: name => (isolated && name === 'app' ? {writes: (tree: string) => [`/work/app/.yena-worktrees/${tree}`, '/docs/app', ...['objects', 'refs', 'logs', `worktrees/${tree}`].map(d => `/work/app/.git/${d}`)]} : undefined)})},
 	});
 	await host.listen(socketPath);
 	const notices: string[] = [];
@@ -474,5 +476,175 @@ test('a module chat opened again gets what was said at its table, and its subcha
 	} finally {
 		await t.done();
 		await rm(data, {recursive: true, force: true});
+	}
+});
+
+test('work is given on several levels: names, tools, reports to who asked, and the last word when all has ended', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const place = t.host.workPlace(user);
+		assert.equal(place.self, undefined);
+		const reports: string[] = [];
+		const lead = await place.start({title: 'Lead', task: 'x', provider: 'fake', tools: ['read', 'yena:team'], nested: true, onReport: r => reports.push(`${r.status}: ${r.text}`)});
+		await wait();
+		assert.deepEqual(t.opens[1]!.tools, ['read', 'yena:team']);
+		assert.equal((await t.envs[1]!.commandBridge!.run({line: 'account list', caller: 'yena'})).status, 'denied');
+		assert.deepEqual(t.lines, []);
+
+		const {subs, main: held} = t.host.subchats(user);
+		const top = subs.of(held)[0]!;
+		const got: string[] = [];
+		await subs.start(top.chat!, {title: 'Part', task: 'y', provider: t.fake.provider, tools: ['read'], onReport: r => got.push(r.text)});
+		await wait();
+		assert.deepEqual(subs.allOf(held).map(s => s.name), ['s1', 's1.1']);
+		assert.equal(t.envs[2]!.commandBridge, undefined, 'no console in its tools: none in its context');
+
+		// The leader ends its turn while a part works: not its last word yet.
+		t.sessions[1]!.say('given out');
+		t.sessions[1]!.end();
+		await wait();
+		assert.equal(top.status, 'waiting');
+		assert.deepEqual(reports, []);
+		t.sessions[2]!.ask(ask);
+		await wait();
+		assert.equal(main.session.pendingPermissions.length, 1, 'a question of any level is shown to the user');
+		main.session.answerPermission(main.session.pendingPermissions[0]!.id, {kind: 'deny'});
+		await wait();
+		t.sessions[2]!.say('part done');
+		t.sessions[2]!.emit({type: 'ui', event: {kind: 'context', used: 900, max: 1000}} as never);
+		t.sessions[2]!.end();
+		await wait();
+		assert.deepEqual(got, ['part done']);
+		assert.equal(subs.allOf(held)[1]!.tokens, 900);
+		lead.send('the part is done');
+		await wait();
+		t.sessions[1]!.say('all done');
+		t.sessions[1]!.end();
+		await wait();
+		assert.deepEqual(reports, ['done: all done']);
+		assert.equal(t.sessions[0]!.sent.length, 1, 'the main chat hears of it from who asked for the work');
+
+		let closed = 0;
+		place.onClosed(() => void closed++);
+		main.session.end?.();
+		await wait();
+		assert.equal(closed, 1);
+		await assert.rejects(place.start({title: 'x', task: 'x', provider: 'fake'}), /ended meanwhile/);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a subchat stopped while someone waits for it tells them', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const reports: string[] = [];
+		await t.host.workPlace(user).start({title: 'A', task: 'x', provider: 'fake', onReport: r => reports.push(r.status)});
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		await subs.stop(subs.of(held)[0]!);
+		assert.deepEqual(reports, ['stopped']);
+	} finally {
+		await t.done();
+	}
+});
+
+test('files go to a subchat with its task, and a picture it makes comes back with its report', async () => {
+	const t = await setup();
+	const kept: string[] = [];
+	const file = (id: string, name: string): ShelfFile => ({id, name, path: `/shelf/${id}-${name}`, size: 1});
+	const off = setShelf({get: async id => (id === 'f1' ? file('f1', 'a.txt') : undefined), read: async () => Buffer.from('x'), keep: async (source, name) => (kept.push(source), file('f2', name))});
+	try {
+		const main = await t.open();
+		main.session.send('draw');
+		await wait();
+		t.sessions[0]!.end();
+		const {subs, main: held} = t.host.subchats(user);
+		await assert.rejects(subs.start(held, {title: 'x', task: 'x', provider: t.fake.provider, files: ['f9']}), /There is no file f9/);
+		await subs.start(held, {title: 'Draw', task: 'Draw it.', provider: t.fake.provider, files: ['f1']});
+		await wait();
+		assert.match(t.sessions[1]!.sent[0]!.text, /- f1 a\.txt, \/shelf\/f1-a\.txt/);
+		t.sessions[1]!.emit({type: 'ui', event: {kind: 'file', file: {id: 'p', name: 'cat.png', path: '/w/cat.png', mediaType: 'image/png', size: 1}}});
+		t.sessions[1]!.say('Here it is.');
+		t.sessions[1]!.end();
+		await wait();
+		assert.deepEqual(kept, ['/w/cat.png']);
+		assert.match(readFollowUp(t.sessions[0]!.sent[1]!.text)?.text ?? '', /Here it is\.\n\nFiles it made:\n- f2 cat\.png/);
+	} finally {
+		off();
+		await t.done();
+	}
+});
+
+test('what a turn took is told with its purpose, role and the chat of the user', async () => {
+	const t = await setup();
+	const notes: UsageNote[] = [];
+	const off = onUsage(n => notes.push(n));
+	const usage = {calls: 1, input: 10, cacheWrite: 0, cacheRead: 0, output: 5};
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		t.sessions[0]!.emit({type: 'turn-end', outcome: 'ok', usage: {...usage, model: 'big'}});
+		const {subs, main: held} = t.host.subchats(user);
+		await subs.start(held, {title: 'x', task: 'x', provider: t.fake.provider, role: 'coder'});
+		await wait();
+		t.sessions[1]!.emit({type: 'turn-end', outcome: 'ok', usage});
+		assert.deepEqual(notes.map(({provider, purpose, role, session, model, input}) => ({provider, purpose, role, session, model, input}))[0], {provider: 'fake', purpose: 'chat', role: undefined, session: 'session-1', model: 'big', input: 10});
+		assert.deepEqual([notes[1]!.purpose, notes[1]!.role, notes[1]!.session], ['subchat', 'coder', 'session-1']);
+	} finally {
+		off();
+		await t.done();
+	}
+});
+
+test('at a limit of the user no subchat starts and a report waits; the user\'s own message goes', async () => {
+	const t = await setup();
+	let full = false;
+	const off = setUsageGate(what => (full && what !== 'router' ? `no more ${what}` : undefined));
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		t.sessions[0]!.end();
+		const {subs, main: held} = t.host.subchats(user);
+		await subs.start(held, {title: 'x', task: 'x', provider: t.fake.provider});
+		await wait();
+		full = true;
+		await assert.rejects(subs.start(held, {title: 'y', task: 'y', provider: t.fake.provider}), /no more work/);
+		t.sessions[1]!.say('ready');
+		t.sessions[1]!.end();
+		await wait();
+		assert.equal(t.sessions[0]!.sent.length, 1, 'the report starts no turn');
+		main.session.send('and now?');
+		await wait();
+		assert.equal(t.sessions[0]!.sent.length, 2);
+		assert.match(t.sessions[0]!.sent[1]!.context ?? '', /ready/, 'it goes with that message');
+	} finally {
+		off();
+		await t.done();
+	}
+});
+
+test('a module shows a picture in the chat of the user', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		const seen: ChatEvent[] = [];
+		main.session.subscribe(e => void seen.push(e));
+		const from = path.join(t.dir, 'cat.png');
+		await writeFile(from, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+		await t.host.workPlace(user).show({name: 'cat.png', path: from});
+		await wait();
+		const shown = seen.flatMap(e => (e.type === 'ui' && e.event.kind === 'file' ? [e.event.file] : []));
+		assert.deepEqual(shown.map(f => [f.name, f.mediaType]), [['cat.png', 'image/png']]);
+	} finally {
+		await t.done();
 	}
 });

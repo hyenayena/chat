@@ -56,6 +56,7 @@ async function withTemp<T>(use: (dir: string) => Promise<T>): Promise<T> {
 }
 
 async function readCapped(file: string): Promise<Buffer | undefined> {
+	// quiet: no such file: the caller tells
 	const st = await stat(file).catch(() => undefined);
 	if (!st?.isFile()) return undefined;
 	if (st.size > MAX_FILE) throw new Error('The picture is larger than 50 MB');

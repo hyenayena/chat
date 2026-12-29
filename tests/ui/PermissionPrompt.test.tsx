@@ -6,7 +6,7 @@ import {PermissionPrompt, toolHeader} from '../../src/ui/PermissionPrompt.js';
 import {promptBudget} from '../../src/ui/chat-layout.js';
 import {initQuestionPrompt, initToolPrompt, layoutPrompt, type ToolPromptState} from '../../src/ui/prompt-state.js';
 import {optionWindow, QuestionPrompt} from '../../src/ui/QuestionPrompt.js';
-import {frameClock, stringCells, stripStyles} from '../../src/kit.js';
+import {frameClock, stringCells, stripStyles} from '../../src/deps/core.js';
 import {mountHarness, questionReq, toolReq} from './testkit.js';
 
 const reveal = makeReveal(s => s);

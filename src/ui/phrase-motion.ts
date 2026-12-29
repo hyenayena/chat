@@ -1,4 +1,4 @@
-import {SGR_ATTR, activeTheme, paintTone, type ColorDepth, type Hex, type ThemeTone} from '../kit.js';
+import {SGR_ATTR, activeTheme, paintTone, type ColorDepth, type Hex, type ThemeTone} from '../deps/core.js';
 
 type Rgb = readonly [number, number, number];
 

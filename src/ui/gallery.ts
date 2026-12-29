@@ -1,4 +1,4 @@
-import {COLUMN_BREAKPOINTS, FRAME_MS, createTween, columnTier, easedSizeSteps, fixedRowBudget, liveRowCap, paintTone, ROW_BREAKPOINTS, rowTier, SIDE_BY_SIDE_MIN_WIDTH, sliceStyledCells, spinnerFrame, styledCells, type ColumnTier, type GallerySection} from '../kit.js';
+import {COLUMN_BREAKPOINTS, FRAME_MS, createTween, columnTier, easedSizeSteps, fixedRowBudget, liveRowCap, paintTone, ROW_BREAKPOINTS, rowTier, SIDE_BY_SIDE_MIN_WIDTH, sliceStyledCells, spinnerFrame, styledCells, type ColumnTier, type GallerySection} from '../deps/core.js';
 import {PLAN} from './plan-widget.js';
 
 const scrub = (s: string): string => s;
@@ -9,7 +9,7 @@ const patch = {hunks: [{oldStart: 11, newStart: 11, lines: [' const rows = split
 export const chatGallerySection: GallerySection = {
 	name: 'chat',
 	title: 'Chat transcript',
-	description: 'The pieces of the claude chat as they are drawn today',
+	description: 'The pieces of the chat as they are drawn today',
 	load: async () => {
 		const p = await import('./present.js');
 		return ({width: columns}) => {
@@ -234,7 +234,7 @@ export const planGallerySection: GallerySection = {
 	title: 'Plan widget',
 	description: 'The pinned plan checklist, its modes and the transcript notes',
 	load: async () => {
-		const kit = await import('../kit.js');
+		const kit = await import('../deps/core.js');
 		const present = await import('./present.js');
 		const items = (done: number, active: boolean, n = planSteps.length) =>
 			planSteps.slice(0, n).map((text, i) => ({text: i === done && active ? 'Patching parse()' : text, state: i < done ? ('done' as const) : i === done && active ? ('active' as const) : ('open' as const)}));
@@ -401,7 +401,7 @@ export const streamGallerySection: GallerySection = {
 	title: 'Streaming pace',
 	description: 'A Markdown answer arriving in bursts: one row per frame with the clock, the unshown backlog and the last row of the paced tail',
 	load: async () => {
-		const [kit, pace, present] = await Promise.all([import('../kit.js'), import('./stream-pace.js'), import('./present.js')]);
+		const [kit, pace, present] = await Promise.all([import('../deps/core.js'), import('./stream-pace.js'), import('./present.js')]);
 		return ({width, depth}) => {
 			const sp = pace.newStreamPace();
 			const frameMs = 150;

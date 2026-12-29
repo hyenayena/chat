@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {GLYPHS} from '../../src/kit.js';
+import {GLYPHS} from '../../src/deps/core.js';
 import {FAMILY_GLYPH, FOLDABLE_TOOLS, isFoldable, mcpParts, toolFamily, type ToolFamily} from '../../src/ui/tool-kind.js';
 import {displayName} from '../../src/ui/tool-args.js';
 

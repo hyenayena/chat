@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React from 'react';
-import {stringCells} from '../../src/kit.js';
+import {stringCells} from '../../src/deps/core.js';
 import {makeReveal} from '../../src/contract/reveal.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 import type {PermissionRequest} from '../../src/public.js';

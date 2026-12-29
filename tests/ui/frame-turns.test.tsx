@@ -4,7 +4,7 @@ import React, {createElement} from 'react';
 void React;
 import {makeScrub} from '../../src/contract/scrub.js';
 import {ChatView} from '../../src/ui/ChatView.js';
-import {startFrameMetrics} from '../../src/ui/kit.js';
+import {startFrameMetrics} from '../../src/deps/core-ui.js';
 import {fakeController, mountHarness} from './testkit.js';
 
 const scrub = makeScrub(s => s);

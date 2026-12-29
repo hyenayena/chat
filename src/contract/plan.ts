@@ -1,4 +1,4 @@
-import {sanitizeText} from '../kit.js';
+import {sanitizeText} from '../deps/core.js';
 
 export type PlanStatus = 'pending' | 'in_progress' | 'completed';
 export type PlanItem = {id?: string; content: string; activeForm?: string; status: PlanStatus};

@@ -16,7 +16,7 @@ import {
 	toneSgr,
 	type GallerySection,
 	type ThemeTone,
-} from '../kit.js';
+} from '../deps/core.js';
 
 const scrub = (s: string): string => s;
 

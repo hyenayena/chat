@@ -4,7 +4,7 @@ import React, {type ReactElement} from 'react';
 void React;
 import type {MountControl} from '../../../../src/api.js';
 import type {OpenedChat} from '../../src/public.js';
-import {stripStyles} from '../../src/kit.js';
+import {stripStyles} from '../../src/deps/core.js';
 import {STARTING_STATUS} from '../../src/chat-start.js';
 import {runChatView} from '../../src/open-flow.js';
 import {makeCtx} from '../helpers/fake-ctx.js';

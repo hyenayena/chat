@@ -1,0 +1,93 @@
+import type net from 'node:net';
+import type {CommandBridge, CommandInfo, Logger} from '../../../../src/api.js';
+import type {ChatProvider, HostFeeds, OpenedChat, Origin} from '../contract/provider.js';
+import type {ChatProfile} from '../contract/profile.js';
+import type {ProfileStore} from '../profile-store.js';
+import type {Workplace} from '../deps/workplace.js';
+import type {EventLog} from './event-log.js';
+import type {FollowUpQueue} from './follow-up-queue.js';
+import type {SubStore} from './subchat-store.js';
+import type {RecentChats, WriteMark} from '../recent-chats.js';
+import type {Sub} from './subchats.js';
+import type {HostFrame} from './wire.js';
+
+export type Client = {
+	id: string;
+	socket: net.Socket;
+	held: Held | undefined;
+	// Its `!` lines running in the service, by id.
+	shells: Map<string, AbortController>;
+	// The window's console commands, when it offered them.
+	commands: CommandInfo[] | undefined;
+	send(frame: HostFrame): void;
+};
+
+export type Held = {
+	// The host's own id of this chat: a window that lost its connection joins it again by it (OpenedInfo.chat).
+	id: string;
+	provider: ChatProvider;
+	opened: OpenedChat;
+	origin: Origin;
+	startedAt: number;
+	clients: Set<Client>;
+	unsubscribe: () => void;
+	// The provider's live parts (`hostFeeds`) and what to undo when the chat closes.
+	feeds?: HostFeeds;
+	// A module chat: its profile, its session bound in the profile store here.
+	profile?: ChatProfile;
+	unbind?: () => void;
+	unfeed?: () => void;
+	// The chat's events, numbered: a window that comes back gets what it missed (`since`), as far as they are kept.
+	log: EventLog;
+	// What yena itself puts into the chat: its subchats' reports, its watches' events.
+	followUps: FollowUpQueue;
+	// It holds a conversation: one opened again or forked, or something was sent in it. Its session id does not tell: Grok
+	// and Gemini have one before the first message.
+	used: boolean;
+	// Pictures yena itself put into the chat (`WorkPlace.show`), by id.
+	shown: Map<string, string>;
+	// The chat is a subchat of another one held here.
+	subchat?: Sub;
+	// Notes the chat as one the user wrote in (not a module chat: its module opens it).
+	mark?: WriteMark;
+	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
+	lastActive: number;
+};
+
+/** One chat the service holds, as the chat menu shows it. */
+export type HeldChatInfo = {
+	id: string;
+	providerId: string;
+	origin: Origin;
+	sessionId?: string;
+	title?: string;
+	state: string;
+	// Questions and permissions waiting for the user.
+	pending: number;
+	windows: number;
+	startedAt: number;
+	lastActive: number;
+	current: boolean;
+	profile?: string;
+	// A subchat: its name in its main chat.
+	subchat?: string;
+};
+
+export type ChatHostDeps = {
+	providers: (id: string) => ChatProvider | undefined;
+	commandBridge?: CommandBridge;
+	log?: Logger;
+	/** The provider in the Chat settings: what an empty provider in `open` means (the yena app does not choose one). */
+	defaultProvider?: () => Promise<string | undefined>;
+	/** Module chats' sessions and what their views showed (chat's own store); without it a module chat does not open here. */
+	profiles?: ProfileStore;
+	/** The folders of the isolated projects, whose files `@` offers too. */
+	projectFolders?: () => Promise<string[]>;
+	/** Where subchats' rights are kept between openings, and the isolated projects; without them there are no subchats. */
+	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>};
+	/** Where the chats the user wrote in are noted, for "chat continue". */
+	recent?: RecentChats;
+	settleMs?: number;
+};
+
+export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number; chats: number; waiting: number};

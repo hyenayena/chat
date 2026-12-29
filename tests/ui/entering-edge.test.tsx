@@ -19,7 +19,7 @@ import {
 	toneSgr,
 	withColorDepth,
 	type SpanRow,
-} from '../../src/kit.js';
+} from '../../src/deps/core.js';
 import {layoutPanel} from '../../src/ui/agent-panel.js';
 import {initialAgents, reduceAgents, type AgentsState} from '../../src/ui/agents.js';
 import {formatToolCard, formatToolGroup} from '../../src/ui/tool-card.js';

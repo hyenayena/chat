@@ -1,6 +1,6 @@
 import type {TurnOutcome} from '../public.js';
 import type {TurnSummary} from '../public.js';
-import {colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth} from '../kit.js';
+import {colorDepth, formatElapsed, glyph, paintTone, sanitizeText, segmentBar, stringCells, truncateCells, type BarSegment, type ColorDepth} from '../deps/core.js';
 
 export const SUMMARY_MIN_MS = 30_000;
 const FILE_ROW_MAX_PATH = 4096;

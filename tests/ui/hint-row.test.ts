@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stringCells} from '../../src/kit.js';
+import {stringCells} from '../../src/deps/core.js';
 import {hintRowText} from '../../src/ui/hint-row.js';
 
 test('a key hint wins over the mode confirmation, which wins over a notice', () => {

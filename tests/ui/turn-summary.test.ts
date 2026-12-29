@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {TurnSummary} from '../../src/public.js';
-import {stringCells, stripStyles, styledCells, withColorDepth} from '../../src/kit.js';
+import {stringCells, stripStyles, styledCells, withColorDepth} from '../../src/deps/core.js';
 import {formatOut} from '../../src/ui/present.js';
 import {formatTokens, showSummary, turnFilesRows, turnSummaryRow} from '../../src/ui/turn-summary.js';
 

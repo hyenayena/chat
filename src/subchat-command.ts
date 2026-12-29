@@ -3,9 +3,11 @@ import type {ChatProvider} from './contract/provider.js';
 import {makeScrub} from './contract/scrub.js';
 import {chatHost} from './host/command.js';
 import {TASK_MAX, type Sub, type Subchats, type SubHeld} from './host/subchats.js';
-import {commandError} from './kit.js';
+import {shelfFiles} from './shelf.js';
+import {commandError} from './deps/core.js';
 
-const START_USAGE = 'subchat start <title> <task> [--project <name>] [--provider <id>]';
+const START_USAGE = 'subchat start <title> <task> [--project <name>] [--provider <id>] [--files <ids>]';
+const idsOf = (list: string | undefined): string[] => (list ?? '').split(',').map(s => s.trim()).filter(s => s !== '');
 const plain = makeScrub(s => s);
 
 type Here = {subs: Subchats; main: SubHeld; assistant: boolean; inSubchat: boolean};
@@ -16,6 +18,7 @@ const STATUS: Record<Sub['status'], string> = {
 	queued: 'waits for a free place',
 	starting: 'starting',
 	working: 'working',
+	waiting: 'waits for the chats it gave work to',
 	idle: 'finished its turn',
 	failed: 'failed',
 	stopped: 'stopped',
@@ -40,24 +43,24 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 	};
 	const find = (h: Here, name: string | undefined): Sub => {
 		if (name === undefined) throw usage('Give the subchat, as "subchat list" shows it');
-		const sub = h.subs.of(h.main).find(s => s.name === name);
+		const sub = h.subs.allOf(h.main).find(s => s.name === name);
 		if (!sub) throw commandError('not-found', `No subchat "${plain(name).slice(0, 20)}" in this chat (subchat list)`);
 		return sub;
 	};
 
 	const start = async (args: readonly string[], ctx: CommandContext): Promise<void> => {
 		const words: string[] = [];
-		const options: {project?: string; provider?: string} = {};
+		const options: {project?: string; provider?: string; files?: string} = {};
 		for (let i = 0; i < args.length; i++) {
 			const word = args[i]!;
 			if (word === '--') {
 				words.push(...args.slice(i + 1));
 				break;
 			}
-			if (word === '--project' || word === '--provider') {
+			if (word === '--project' || word === '--provider' || word === '--files') {
 				const value = args[++i];
 				if (value === undefined || value.startsWith('--')) throw usage(`${word} needs a value`);
-				options[word === '--project' ? 'project' : 'provider'] = value;
+				options[word.slice(2) as 'project' | 'provider' | 'files'] = value;
 			} else if (/^--[a-z]/.test(word)) throw usage(`Unknown option "${plain(word).slice(0, 40)}"`);
 			else words.push(word);
 		}
@@ -67,7 +70,7 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 		if (task.length > TASK_MAX) throw usage(`The task is longer than ${TASK_MAX} characters`);
 		const h = here(ctx);
 		mayStart(h);
-		const sub = await h.subs.start(h.main, {title, task, provider: options.provider === undefined ? h.main.provider : deps.provider(options.provider), ...(options.project !== undefined && {project: options.project})});
+		const sub = await h.subs.start(h.main, {title, task, provider: options.provider === undefined ? h.main.provider : deps.provider(options.provider), ...(options.project !== undefined && {project: options.project}), files: idsOf(options.files)});
 		const refused = h.main.followUps.refusal('report');
 		ctx.print(`Subchat ${sub.name} takes it: ${plain(sub.title)}${options.project === undefined ? ' (it writes no project files)' : ` (in a worktree of ${options.project} of its own)`}.`);
 		ctx.print(refused === undefined ? 'Its report comes to this chat by itself: do not wait for it or ask for it, end your turn or go on with other work.' : "Its report comes with the user's next message: this chat takes nothing by itself. Do not wait for it.");
@@ -102,12 +105,13 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 				options: [
 					{name: '--project', value: 'name', description: 'Isolated project to change: a worktree on a new branch is made, and it writes only there'},
 					{name: '--provider', value: 'id', description: "Chat provider to use (default: this chat's)"},
+					{name: '--files', value: 'ids', description: 'Files to pass with the task: f1,f2 as "files list" shows them'},
 				],
 				notes: ['Without --project it writes no project files'],
 			},
 			{name: 'list', usage: 'subchat list', description: "This chat's subchats", agent: 'safe'},
 			{name: 'read', usage: 'subchat read <subchat>', description: 'The last report of a subchat', agent: 'safe', args: [name]},
-			{name: 'send', usage: 'subchat send <subchat> <message>', description: 'Write to a subchat', agent: 'confirm', args: [name, {name: 'message', description: 'The message, quoted'}]},
+			{name: 'send', usage: 'subchat send <subchat> <message> [--files <ids>]', description: 'Write to a subchat', agent: 'confirm', args: [name, {name: 'message', description: 'The message, quoted'}], options: [{name: '--files', value: 'ids', description: 'Files to pass with it: f1,f2'}]},
 			{name: 'stop', usage: 'subchat stop <subchat>', description: 'Stop a subchat; its worktree and session stay', agent: 'safe', args: [name]},
 		],
 		run: async ([sub, ...rest], ctx) => {
@@ -117,7 +121,7 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 				case undefined:
 				case 'list': {
 					const h = here(ctx);
-					const all = h.subs.of(h.main);
+					const all = h.subs.allOf(h.main);
 					if (all.length === 0) return ctx.print('No subchats.');
 					for (const s of all) ctx.print(describe(s));
 					return;
@@ -125,11 +129,14 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 				case 'read':
 					return read(rest[0], ctx);
 				case 'send': {
+					const at = rest.indexOf('--files');
+					const files = at < 0 ? [] : idsOf(rest.splice(at, 2)[1]);
 					if (rest.length !== 2 || rest[1]!.trim() === '') throw usage('Usage: subchat send <subchat> <message>. Quote the message');
 					const h = here(ctx);
 					mayStart(h);
 					const to = find(h, rest[0]);
-					h.subs.send(to, rest[1]!.trim());
+					await shelfFiles(files);
+					h.subs.send(to, rest[1]!.trim(), files);
 					return ctx.print(`Sent to ${to.name}. Its report comes to this chat.`);
 				}
 				case 'stop': {

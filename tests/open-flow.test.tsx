@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import React from 'react';
 void React;
 import {setActivityEvents} from '../src/activity.js';
-import {withColorDepth, type ColorDepth} from '../src/kit.js';
+import {withColorDepth, type ColorDepth} from '../src/deps/core.js';
 import {bannerAnimationOn, loadUiChecked, NEEDS_MOUNT_MESSAGE, runChatView, UI_MISSING_MESSAGE} from '../src/open-flow.js';
 import {checkProfile, makeScrub} from '../src/public.js';
 import {makeFakeLog} from './helpers/fake-log.js';
@@ -664,7 +664,7 @@ test('the banner is drawn again when the opened chat names another model than th
 });
 
 test('the banner shows the updates offered and is drawn again when one comes while the chat is open', async () => {
-	const {createBannerNotes} = await import('../src/kit.js');
+	const {createBannerNotes} = await import('../src/deps/core.js');
 	const notes = createBannerNotes();
 	notes.add({text: 'Updates: chat 0.7.47 → 0.7.48'});
 	const f = makeProvider();

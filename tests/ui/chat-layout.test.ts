@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {ChatEvent, PlanItem} from '../../src/public.js';
-import {fixedRowBudget, liveRowCap, ROW_BREAKPOINTS} from '../../src/kit.js';
+import {fixedRowBudget, liveRowCap, ROW_BREAKPOINTS} from '../../src/deps/core.js';
 import {initialAgents, reduceAgents, type AgentsState} from '../../src/ui/agents.js';
 import {activityZone, headerLayout, liveLayout, SHELL_LIVE_MAX_ROWS, promptBudget, viewerHeight, type LiveHeights, type LiveNeeds} from '../../src/ui/chat-layout.js';
 import type {PlanView} from '../../src/ui/plan-widget.js';

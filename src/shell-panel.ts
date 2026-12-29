@@ -1,5 +1,6 @@
 import type {Logger, MountControl, UiElement} from '../../../src/api.js';
-import {errClass, noopLog} from './log.js';
+import {noopLog} from './deps/core.js';
+import {errClass} from './log.js';
 import type {ShellFeed} from './contract/shell.js';
 
 export const SHOW_AFTER_MS = 500;

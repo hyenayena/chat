@@ -6,9 +6,10 @@ import type {ChatProvider, OpenedChat} from './contract/provider.js';
 import {makeScrub} from './contract/scrub.js';
 import {currentChat, userChatsBusy} from './current.js';
 import {watchChatActivity} from './activity.js';
-import {sanitizeText} from './kit.js';
-import {errClass, noopLog} from './log.js';
-import {chatProvider, chatProviders} from './registry.js';
+import {sanitizeText} from './deps/core.js';
+import {noopLog} from './deps/core.js';
+import {errClass} from './log.js';
+import {chatProvider, preferredProvider} from './registry.js';
 import {sendWithTime} from './send-time.js';
 
 export const OWNER = /^[a-z][a-z0-9-]{0,31}$/;
@@ -90,7 +91,7 @@ export async function openSession(req: ModuleSessionRequest): Promise<ModuleSess
 	opening = true;
 	const started = Date.now();
 	try {
-		const providerId = req.provider ?? chatProviders()[0]?.id;
+		const providerId = req.provider ?? (await preferredProvider())?.id;
 		if (providerId === undefined) return refuse('No chat provider is registered');
 		const provider = chatProvider(providerId);
 		if (!provider) return refuse(`Unknown chat provider "${sanitizeText(String(providerId), 40)}"`);

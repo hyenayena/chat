@@ -1,13 +1,14 @@
 import type {Logger, ModulePlugin} from '../../../src/api.js';
 import {createChatCommands} from './commands.js';
-import * as kit from './kit.js';
-import {noopLog} from './log.js';
+import * as kit from './deps/core.js';
+import {noopLog} from './deps/core.js';
 import {hostSocketPath} from './host/wire.js';
 import {stopChatHost} from './host/command.js';
 import {isolatedFolders} from './deps/project.js';
 import {releaseOpenFlows} from './open-flow.js';
 import {setActivityEvents} from './activity.js';
 import {setModuleSessionLog} from './module-sessions.js';
+import {setPreferredProvider} from './registry.js';
 import {chatGallerySection, diffGallerySection, layoutGallerySection, planGallerySection, statusGallerySection, streamGallerySection, toolsGallerySection} from './ui/gallery.js';
 import {markdownGallerySection} from './ui/markdown-gallery.js';
 import {motionGallerySection} from './ui/motion-gallery.js';
@@ -45,6 +46,7 @@ const plugin: ModulePlugin = host => {
 	const sections = registerGallery(log);
 	// A reload (mod reload): the chat in the service ends (its windows join the next one) and nothing of this copy stays.
 	host.onDispose?.(async () => {
+		setPreferredProvider(undefined);
 		releaseOpenFlows();
 		removeGallery(sections);
 		await stopChatHost();

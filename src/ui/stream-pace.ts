@@ -1,4 +1,4 @@
-import {newPace, paceStep, type PaceState} from '../kit.js';
+import {newPace, paceStep, type PaceState} from '../deps/core.js';
 import {fenceCloses, fenceOpen, type Fence} from './markdown-parse.js';
 
 export interface StreamPace {

@@ -1,8 +1,8 @@
 import React from 'react';
 import {Box, Text} from 'ink';
-import {glyph, inkTone, truncateCells} from '../kit.js';
+import {glyph, inkTone, truncateCells} from '../deps/core.js';
 import {formatLiveElapsed} from './tool-kind.js';
-import {OutputTail, useSpinner} from './kit.js';
+import {OutputTail, useSpinner} from '../deps/core-ui.js';
 import {SHELL_LIVE_MAX_ROWS} from './chat-layout.js';
 import type {Scrub} from './tool-args.js';
 import type {RunningShell} from './use-shell-run.js';

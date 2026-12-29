@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {afterEach, test} from 'node:test';
@@ -74,7 +74,13 @@ test('the hand-over runs once, takes the first non-empty provider, writes before
 test('a failed write does not clear, logs the failure and goes on with the defaults', async () => {
 	let cleared = 0;
 	const e = env([{legacy: {inputMode: 'vim'}, clearLegacy: async () => void cleared++}]);
-	mkdirSync(`${e.file}.${process.pid}.tmp`);
+	// A link that leads nowhere in the folder's place: nothing can be written, not even as root.
+	rmSync(e.dataDir, {recursive: true});
+	symlinkSync(`${e.dataDir}-gone`, e.dataDir);
+	cleanup.push(() => {
+		rmSync(e.dataDir, {force: true});
+		mkdirSync(e.dataDir);
+	});
 	assert.deepEqual(await e.prefs.load(), {});
 	assert.equal(cleared, 0);
 	assert.ok(e.log.records.some(r => r.level === 'warn' && r.msg === 'prefs hand-over failed'));
@@ -105,14 +111,21 @@ test('update writes atomically, keeps the other keys and removes a key given as 
 	assert.equal(existsSync(`${e.file}.${process.pid}.tmp`), false);
 });
 
-test('the default provider is the saved one when registered, else the first, and none throws', async () => {
+test('the default provider is the saved one, else the one used last, else the only one; none is taken for its name', async () => {
 	const e = env([{id: 'a', label: 'A'}, {id: 'b', label: 'B'}]);
 	await e.prefs.load();
-	assert.equal(e.prefs.defaultProvider().id, 'a');
+	assert.throws(() => e.prefs.defaultProvider(), /Several models are installed and none is chosen yet: a, b\./);
+	let last: string | undefined = 'b';
+	const used = createPrefs({dataDir: path.dirname(e.file), lastUsed: () => last});
+	assert.equal(used.defaultProvider().id, 'b');
+	last = 'gone';
+	assert.throws(() => used.defaultProvider(), /none is chosen yet/);
 	await e.prefs.update({provider: 'b'});
 	assert.equal(e.prefs.defaultProvider().id, 'b');
 	await e.prefs.update({provider: 'gone'});
-	assert.equal(e.prefs.defaultProvider().id, 'a');
+	assert.throws(() => e.prefs.defaultProvider(), /none is chosen yet/);
+	const one = env([{id: 'a', label: 'A'}]);
+	assert.equal(one.prefs.defaultProvider().id, 'a');
 	const none = env([]);
 	assert.throws(() => none.prefs.defaultProvider(), /No chat provider is installed/);
 });

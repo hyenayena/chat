@@ -1,7 +1,8 @@
-import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {ChatEvent} from './contract/events.js';
 import type {ChatSession} from './contract/provider.js';
+import {writeFileAtomic} from './deps/host.js';
 
 /** A chat the user wrote in; `at`: when they last did. */
 export type RecentChat = {provider: string; session: string; at: number};
@@ -20,13 +21,20 @@ function parse(v: unknown): RecentChat | undefined {
 }
 
 /** The chats the user wrote in last, of every provider, the newest first: "chat continue" opens the first of them. */
-export type RecentChats = {list(): Promise<RecentChat[]>; put(chat: RecentChat): Promise<void>};
+export type RecentChats = {
+	list(): Promise<RecentChat[]>;
+	put(chat: RecentChat): Promise<void>;
+	/** The newest one, as last read or noted. */
+	latest(): RecentChat | undefined;
+};
 
 export function createRecentChats(dataDir: string): RecentChats {
 	const file = path.join(dataDir, RECENT_FILE);
+	let latest: RecentChat | undefined;
 	let busy: Promise<unknown> = Promise.resolve();
 	const serial = <T>(fn: () => Promise<T>): Promise<T> => {
 		const run = busy.then(fn, fn);
+		// quiet: only the order matters here; the caller gets the failure
 		busy = run.catch(() => undefined);
 		return run;
 	};
@@ -41,15 +49,19 @@ export function createRecentChats(dataDir: string): RecentChats {
 		}
 	};
 	return {
-		list: () => serial(read),
+		latest: () => latest,
+		list: () =>
+			serial(async () => {
+				const all = await read();
+				latest = all[0];
+				return all;
+			}),
 		put: chat =>
 			serial(async () => {
 				if (!parse(chat)) return;
 				const next = [chat, ...(await read()).filter(r => r.session !== chat.session || r.provider !== chat.provider)].sort((a, b) => b.at - a.at).slice(0, MAX);
-				await mkdir(dataDir, {recursive: true, mode: 0o700});
-				const tmp = `${file}.${process.pid}.tmp`;
-				await writeFile(tmp, `${JSON.stringify({v: 1, chats: next})}\n`, {mode: 0o600});
-				await rename(tmp, file);
+				latest = next[0];
+				await writeFileAtomic(file, `${JSON.stringify({v: 1, chats: next})}\n`);
 			}),
 	};
 }

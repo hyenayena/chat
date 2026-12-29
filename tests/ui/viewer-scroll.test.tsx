@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import {afterEach, beforeEach, test} from 'node:test';
 import React, {createElement} from 'react';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {ChatView, clearSentHistory, type ChatViewProps} from '../../src/ui/ChatView.js';
-import {frameClock, setMotionPref} from '../../src/kit.js';
+import {ChatView, type ChatViewProps} from '../../src/ui/ChatView.js';
+import {clearSentHistory} from '../../src/ui/chat-view/sent-history.js';
+import {frameClock, setMotionPref} from '../../src/deps/core.js';
 import {fakeController, mountHarness, type FakeController} from './testkit.js';
 
 void React;

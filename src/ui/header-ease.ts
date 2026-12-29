@@ -1,4 +1,4 @@
-import {createEasedSize, type EasedSize, type EasedSizeOptions} from '../kit.js';
+import {createEasedSize, type EasedSize, type EasedSizeOptions} from '../deps/core.js';
 
 export type HeaderEase = {
 	plan: EasedSize;

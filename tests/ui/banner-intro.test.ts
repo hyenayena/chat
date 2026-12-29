@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {GLINT_FRAMES, createBannerIntro} from '../../src/ui/banner-intro.js';
-import {stringCells, stripStyles} from '../../src/kit.js';
+import {stringCells, stripStyles} from '../../src/deps/core.js';
 import {formatBanner} from '../../src/ui/banner.js';
 
 function setup() {

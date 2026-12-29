@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {stripStyles, styledCells, toneSgr} from '../../src/kit.js';
+import {stripStyles, styledCells, toneSgr} from '../../src/deps/core.js';
 import {PHRASE_MOTIONS, isPhraseMotion, paintPhrase, phraseLevels} from '../../src/ui/phrase-motion.js';
 import {parsePrefs} from '../../src/prefs.js';
 

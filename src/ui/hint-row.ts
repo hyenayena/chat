@@ -1,4 +1,4 @@
-import {sanitizeText, truncateCells} from '../kit.js';
+import {sanitizeText, truncateCells} from '../deps/core.js';
 
 export type HintRow = {keyHint?: string | undefined; confirm?: string | undefined; notice?: string | undefined; vimNormal: boolean};
 

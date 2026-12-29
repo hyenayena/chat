@@ -10,7 +10,7 @@ const testkit = pathToFileURL(fileURLToPath(new URL('./testkit.ts', import.meta.
 const script = `
 import React from 'react';
 const {mountHarness, fakeController} = await import(${JSON.stringify(testkit)});
-const {StatusBar, ListPicker, Frame, Spinner} = await import(${JSON.stringify(src('kit.ts'))});
+const {StatusBar, ListPicker, Frame, Spinner} = await import(${JSON.stringify(src('../deps/core-ui.ts'))});
 const {InputLine} = await import(${JSON.stringify(src('InputLine.tsx'))});
 const {LiveTools} = await import(${JSON.stringify(src('LiveTools.tsx'))});
 const {ChatView} = await import(${JSON.stringify(src('ChatView.tsx'))});

@@ -1,8 +1,9 @@
-import {mkdirSync, renameSync, writeFileSync} from 'node:fs';
 import {lstat, readFile, unlink} from 'node:fs/promises';
 import path from 'node:path';
 import type {Logger} from '../../../src/api.js';
-import {errClass, noopLog} from './log.js';
+import {writeFileAtomicSync} from './deps/host.js';
+import {noopLog} from './deps/core.js';
+import {errClass} from './log.js';
 import {SESSION_ID_RE} from './profile-bindings.js';
 
 const MARKER_MAX_BYTES = 4096;
@@ -49,10 +50,7 @@ export function createReloadResume(opts: {dataDir: string; log?: Logger; now?: (
 		record: entry => {
 			try {
 				if (!SESSION_ID_RE.test(entry.sessionId)) throw new Error('Invalid session id');
-				mkdirSync(opts.dataDir, {recursive: true});
-				const tmp = `${file}.${process.pid}.tmp`;
-				writeFileSync(tmp, `${JSON.stringify({v: 1, at: now(), ...entry})}\n`, {mode: 0o600});
-				renameSync(tmp, file);
+				writeFileAtomicSync(file, `${JSON.stringify({v: 1, at: now(), ...entry})}\n`);
 				log.info('reload resume recorded', {session8: entry.sessionId.slice(0, 8), provider: entry.provider});
 			} catch (err) {
 				log.warn('reload resume not recorded', {err});
@@ -65,6 +63,7 @@ export function createReloadResume(opts: {dataDir: string; log?: Logger; now?: (
 					const info = await lstat(file);
 					// A link or an oversized file is never read: only chat writes this small regular file.
 					if (!info.isFile() || info.size > MARKER_MAX_BYTES) {
+						// quiet: the outcome is logged below
 						await unlink(file).catch(() => undefined);
 						log.info('reload resume', {outcome: 'invalid'});
 						return undefined;
@@ -77,7 +76,7 @@ export function createReloadResume(opts: {dataDir: string; log?: Logger; now?: (
 					}
 					throw err;
 				}
-				await unlink(file).catch(() => undefined);
+				await unlink(file).catch(err => log.warn('reload resume mark not removed; the next reload opens this chat too', {errClass: errClass(err)}));
 				const parsed = parse(text);
 				if (typeof parsed === 'string') {
 					log.info('reload resume', {outcome: parsed});
@@ -87,6 +86,7 @@ export function createReloadResume(opts: {dataDir: string; log?: Logger; now?: (
 				return parsed;
 			} catch (err) {
 				log.warn('reload resume unreadable', {errClass: errClass(err)});
+				// quiet: the failure is logged above
 				await unlink(file).catch(() => undefined);
 				return undefined;
 			}

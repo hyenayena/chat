@@ -1,5 +1,5 @@
 import {SHELL_LIMITS, type ShellRun} from '../contract/shell-context.js';
-import {formatElapsed, glyph, paintTone, ruledRows, sliceStyledCells, statusRow, truncateCells, type ColorDepth, type ThemeTone} from '../kit.js';
+import {formatElapsed, glyph, paintTone, ruledRows, sliceStyledCells, statusRow, truncateCells, type ColorDepth, type ThemeTone} from '../deps/core.js';
 import {DURATION_MIN_MS} from './tool-kind.js';
 
 export const SHELL_OUTPUT_ROWS = 12;

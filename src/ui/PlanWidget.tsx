@@ -1,8 +1,8 @@
 import React, {useSyncExternalStore} from 'react';
 import {Box, Text} from 'ink';
-import {fadeStyled, pressedRow} from '../kit.js';
+import {fadeStyled, pressedRow} from '../deps/core.js';
 import type {ViewHost} from '../../../../src/api.js';
-import {useEntering, useFrameDeadline, useSpinner, useViewHost, useTerminalSize} from './kit.js';
+import {useEntering, useFrameDeadline, useSpinner, useViewHost, useTerminalSize} from '../deps/core-ui.js';
 import {PLAN, planVisible, planWidgetRows, type PlanView} from './plan-widget.js';
 import type {Scrub} from './tool-args.js';
 import type {Store} from './store.js';

@@ -11,8 +11,8 @@ import {
 	type Tone,
 	type ToolPromptState,
 } from './prompt-state.js';
-import {inkTone, truncateCells, wrapRows} from '../kit.js';
-import {Frame, LabeledInput, labeledInputRows, useEntering} from './kit.js';
+import {inkTone, truncateCells, wrapRows} from '../deps/core.js';
+import {Frame, LabeledInput, labeledInputRows, useEntering} from '../deps/core-ui.js';
 
 const REASON = 'Reason: ';
 const MAX_REASON_ROWS = 3;

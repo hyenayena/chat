@@ -1,7 +1,7 @@
 import {diffLines} from '../public.js';
 import type {ToolPatch} from '../public.js';
 import type {Preview} from '../public.js';
-import {prepareDiffCard, renderDiffCard, colorDepth, formatElapsed, glyph, type DiffCard, type DiffCardRow, type PreparedDiffCard} from '../kit.js';
+import {prepareDiffCard, renderDiffCard, colorDepth, formatElapsed, glyph, type DiffCard, type DiffCardRow, type PreparedDiffCard} from '../deps/core.js';
 import {highlighterFor, highlighterReady, languageFor} from './highlight.js';
 import {sgr} from './sgr.js';
 import {DURATION_MIN_MS} from './tool-kind.js';

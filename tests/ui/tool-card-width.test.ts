@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {makeScrub} from '../../src/contract/scrub.js';
-import {stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/kit.js';
+import {stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {formatToolCard, formatToolGroup, runningToolRow, type ToolLike} from '../../src/ui/tool-card.js';
 import {isFoldable} from '../../src/ui/tool-kind.js';
 
