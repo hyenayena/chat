@@ -49,6 +49,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		log,
 		wrote: chat => void recent.put(chat).catch(err => log.warn('recent chat not noted', {errClass: errClass(err)})),
 		...(deps.host && {host: deps.host}),
+		carryNext: carry => chatHost()?.carryNext(carry) ?? (() => undefined),
 		flow: () => ({...deps.flow, log, profiles, inputMode: () => (prefs.cached().inputMode === 'vim' ? 'vim' : 'normal'), bannerAnimation: () => prefs.cached().bannerAnimation !== false, phraseMotion: () => prefs.cached().phraseMotion ?? DEFAULT_PHRASE_MOTION}),
 	});
 
@@ -126,12 +127,14 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 
 	const newChat = async (args: string[], ctx: CommandContext, attach: boolean, notice?: string): Promise<void> => {
 		remember(ctx);
-		const {id, rest} = takeProvider(args);
+		const wanted = args.filter(a => a !== '--carry');
+		const {id, rest} = takeProvider(wanted);
 		if (rest.length > 1) throw new Error(NEW_USAGE);
 		const provider = await requested(id);
 		const model = rest[0];
 		if (model !== undefined && !provider.validModel(model)) throw new Error(`Invalid model "${plain(model).slice(0, 100)}". ${NEW_USAGE}`);
-		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: true, attach, ...(notice !== undefined && {notice}), ...(model !== undefined && {model}), ...(await prefsFor(provider))}, ctx);
+		const carried = wanted.length < args.length ? await carryChat(ctx) : undefined;
+		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: true, attach, ...(notice !== undefined && {notice}), ...carried, ...(model !== undefined && {model}), ...(await prefsFor(provider))}, ctx);
 	};
 
 	const openProfile = async (profile: ChatProfile, ctx: CommandContext): Promise<void> => {
@@ -297,12 +300,12 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 
 	const {currentSessionId, pick, resumeChat} = resuming({deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile});
 
-	const refuseBound = async (sessionId: string): Promise<void> => {
+	const refuseBound = async (sessionId: string, what = 'Fork and rewind are'): Promise<void> => {
 		const bound = await profiles.lookup(sessionId);
-		if (bound) throw new Error(`Fork and rewind are not available for a ${bound.noun ?? 'module'} session`);
+		if (bound) throw new Error(`${what} not available for a ${bound.noun ?? 'module'} session`);
 	};
 
-	const {rewindChat, forkChat, renameChat, exportChat, copyAnswer} = sessionCommands({deps, log, hub, live, activeProvider, prefsFor, remember, currentSessionId, pick, refuseBound});
+	const {carryChat, rewindChat, forkChat, renameChat, exportChat, copyAnswer} = sessionCommands({deps, log, hub, live, activeProvider, prefsFor, remember, currentSessionId, pick, refuseBound});
 
 	const {tasksCmd, mcpCmd, sessionCmd, sessionsCmd, stopCmd} = workCommands({log, live, activeProvider, pick});
 

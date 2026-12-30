@@ -7,6 +7,7 @@ import type {OpenRequest, Origin, ProviderCommand, TaskInfo} from '../contract/p
 import type {ShellSnapshot} from '../contract/shell.js';
 import {checkProfile} from '../contract/profile.js';
 import type {NewRecord} from '../profile-store.js';
+import {CARRY_MAX, isCarry} from '../contract/carry.js';
 import {SHELL_LIMITS, type ShellOutcome, type ShellRun} from '../contract/shell-context.js';
 import {
 	ContractError,
@@ -416,6 +417,11 @@ function readOpenRequest(v: unknown): HostOpenRequest {
 	}
 	const draft = optStr(v['draft'], 'draft', 64 * 1024);
 	if (draft !== undefined) req.draft = draft;
+	const carry = optStr(v['carry'], 'carry', CARRY_MAX);
+	if (carry !== undefined) {
+		if (!isCarry(carry)) throw new ContractError('carry');
+		req.carry = carry;
+	}
 	if (v['chat'] !== undefined) req.chat = chatId(v['chat']);
 	if (v['since'] !== undefined) req.since = count(v['since'], 'since');
 	if (v['profile'] !== undefined) {

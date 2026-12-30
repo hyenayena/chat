@@ -91,6 +91,8 @@ export type OpenRequest = {
 	tools?: ToolScope;
 	// Set by yena's service for a module chat opened again: what was said at its table (`createTableLog`). A window cannot send it.
 	table?: readonly TableEntry[];
+	// The chat before in short (`formatCarry`); the chat module sends it with the first message, a provider never sees it.
+	carry?: string;
 };
 
 export type OpenEnv = {
@@ -176,6 +178,8 @@ export interface ChatProvider {
 	commandHints(): readonly ProviderCommand[];
 	describe(session?: ChatSession): Promise<DescribeRow[]>;
 	ask(req: AskRequest, env: AskEnv): Promise<void>;
+	/** The chat in short, for a new one to go on from (`carryRequest`, asked of a small model without tools); undefined when it holds nothing. */
+	summarize?(id: string, opts: {origin: Origin; signal?: AbortSignal}): Promise<string | undefined>;
 	validModel(model: string): boolean;
 	// In yena's service: a call a window sends for the chat open here (live settings); throws on an unknown op.
 	// `session`: the chat it is for (the service holds several, chat 0.7.52).

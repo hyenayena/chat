@@ -2,6 +2,7 @@ import {SGR} from '../helpers/sgr16.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chatStatusRow} from '../../src/ui/status-bar.js';
+import {SEGMENTS_TOOLS} from '../../src/contract/tools.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 import {stringCells, stripStyles, styledCells, withColorDepth, type ColorDepth} from '../../src/deps/core.js';
 import {
@@ -254,6 +255,10 @@ test('yena console tools are shown as Yena with the command line', async () => {
 	const id = (s: string) => s;
 	assert.equal(toolHeader('mcp__yena__run_command', {command: 'http get https://x.test'}, id), 'Yena(http get https://x.test)');
 	assert.equal(toolHeader('mcp__yena__list_commands', {}, id), 'Yena(list commands)');
+	for (const name of SEGMENTS_TOOLS) {
+		assert.equal(toolHeader(name, {action: 'list'}, id), 'Segments(list)');
+		assert.equal(toolHeader(name, {action: 'fold', parts: [{from: 1, title: 'Voice'}, {from: 4}, null]}, id), 'Segments(fold "Voice", from 4)');
+	}
 	assert.equal(toolHeader('mcp__yena__list_commands', {command: 'mod'}, id), 'Yena(list commands mod)');
 	assert.equal(toolHeader('mcp__yena__run_command', {commands: ['mod list', 'a', 'b']}, id), 'Yena(mod list (+2 more))');
 	assert.equal(toolHeader('mcp__yena__run_command', {commands: ['mod list']}, id), 'Yena(mod list)');

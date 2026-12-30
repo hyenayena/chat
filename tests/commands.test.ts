@@ -47,7 +47,7 @@ test('the usages are exactly the planned ones', () => {
 	assert.deepEqual(
 		chat.subcommands!.map(s => s.usage),
 		[
-			'chat new [--provider <id>] [model]',
+			'chat new [--carry] [--provider <id>] [model]',
 			'chat continue',
 			'chat start [--provider <id>] <message…>',
 			'chat send <message…>',
@@ -109,7 +109,7 @@ test('chat new takes a model, validates it and passes the provider choice', asyn
 	assert.equal(env.fake.opens.length, 0);
 	a.closeAll();
 	await done;
-	await assert.rejects(run(env.chat, ['new', '--provider', 'fake', 'Bad Model!'], makeCtx()), /Invalid model "Bad Model!"\. Usage: chat new \[--provider <id>\] \[model\]/);
+	await assert.rejects(run(env.chat, ['new', '--provider', 'fake', 'Bad Model!'], makeCtx()), /Invalid model "Bad Model!"\. Usage: chat new \[--carry\] \[--provider <id>\] \[model\]/);
 	await assert.rejects(run(env.chat, ['new'], makeCtx()), /Several models are installed and none is chosen yet: fake, other\./);
 	await assert.rejects(run(env.chat, ['new', 'a', 'b'], makeCtx()), /Usage: chat new/);
 	await assert.rejects(run(env.chat, ['new', '--provider'], makeCtx()), /needs a provider id/);

@@ -1,7 +1,9 @@
 import {mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {CommandContext, Logger} from '../../../../src/api.js';
+import {carryTail, formatCarry} from '../contract/carry.js';
 import type {ChatHub} from '../hub.js';
+import {errClass} from '../log.js';
 import {originOf} from '../origin.js';
 import {plain} from './passthrough.js';
 import type {ChatCommandDeps} from '../commands.js';
@@ -18,7 +20,7 @@ export type SessionCommandsScope = {
 	remember: (ctx: CommandContext) => void;
 	currentSessionId: (provider: ChatProvider) => Promise<string | undefined>;
 	pick: (ctx: CommandContext, what: {title: string; empty: string; action: string; items: PickerItem[]}) => Promise<string | undefined>;
-	refuseBound: (sessionId: string) => Promise<void>;
+	refuseBound: (sessionId: string, what?: string) => Promise<void>;
 };
 
 /** What is done with the open session: fork, rewind, rename, export, copy. */
@@ -32,6 +34,31 @@ export function sessionCommands({deps, log, hub, live, activeProvider, prefsFor,
 		await refuseBound(id);
 		log.info('chat fork requested', {session8: id.slice(0, 8)});
 		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: false, resume: id, fork: true, ...(await prefsFor(provider))}, ctx);
+	};
+
+	/** The chat before in short, for the new one (`chat new --carry`). */
+	const carryChat = async (ctx: CommandContext): Promise<{carry: string; notice: string}> => {
+		const provider = await activeProvider();
+		const id = await currentSessionId(provider);
+		if (!id) throw new Error('There is no chat to carry over yet.');
+		await refuseBound(id, 'Carrying over is');
+		if (live()?.session.state === 'running') throw new Error('yena is still answering; wait or press Esc in the chat.');
+		ctx.print('Summarizing the chat for the new one…');
+		const started = Date.now();
+		const title = plain((await provider.title(id)) ?? 'Chat').slice(0, 120);
+		let summary: string | undefined;
+		try {
+			summary = (await provider.summarize?.(id, {origin: originOf(ctx), ...(ctx.signal && {signal: ctx.signal})}))?.trim();
+		} catch (err) {
+			if (ctx.signal?.aborted) throw err;
+			log.warn('chat not summarized', {session8: id.slice(0, 8), errClass: errClass(err)});
+		}
+		const written = summary !== undefined && summary !== '';
+		const text = written ? summary! : carryTail(await provider.history(id, {limit: 40}));
+		if (text === '') throw new Error('The chat has no messages to carry over yet.');
+		log.info('chat carried over', {session8: id.slice(0, 8), chars: text.length, summarized: written, ms: Date.now() - started});
+		const what = written ? 'Of that one it knows only this' : 'No summary could be written, so of that one it knows only the last messages';
+		return {carry: formatCarry(title, text), notice: `This chat goes on from "${title}". ${what}:\n\n${plain(text)}`.slice(0, 2000)};
 	};
 
 	const rewindChat = async (args: string[], ctx: CommandContext): Promise<void> => {
@@ -121,5 +148,5 @@ export function sessionCommands({deps, log, hub, live, activeProvider, prefsFor,
 		ctx.print(`Copied ${n === 1 ? 'the last answer' : `answer ${n} back`} (${answer.text.length} characters) · not in the clipboard? Ctrl+X shows it to select`);
 	};
 
-	return {rewindChat, forkChat, renameChat, exportChat, copyAnswer};
+	return {carryChat, rewindChat, forkChat, renameChat, exportChat, copyAnswer};
 }

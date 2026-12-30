@@ -3,7 +3,7 @@ import type {ArgumentDoc, Subcommand} from '../../../../src/api.js';
 /** The help and the refusals of the chat command. */
 export const START_MAX = 20_000;
 
-export const NEW_USAGE = 'Usage: chat new [--provider <id>] [model]';
+export const NEW_USAGE = 'Usage: chat new [--carry] [--provider <id>] [model]';
 
 export const START_USAGE = 'Usage: chat start [--provider <id>] <message…>';
 
@@ -36,11 +36,11 @@ export const PROVIDER_OPTION = {name: '--provider', value: '<id>', description: 
 export const OWN_SUBCOMMANDS: Subcommand[] = [
 	{
 		name: 'new',
-		usage: 'chat new [--provider <id>] [model]',
+		usage: 'chat new [--carry] [--provider <id>] [model]',
 		description: 'Start a new chat',
 		agent: 'deny',
 		args: [{name: 'model', description: 'Model of the chat (default: the one in the provider settings)'}],
-		options: [PROVIDER_OPTION],
+		options: [{name: '--carry', description: 'Give it a short summary of the chat before it'}, PROVIDER_OPTION],
 	},
 	{name: 'continue', usage: 'chat continue', description: 'Open the chat you wrote in last', agent: 'deny'},
 	{

@@ -15,6 +15,7 @@ export * from './contract/shell-context.js';
 export * from './contract/device-context.js';
 export * from './contract/time-context.js';
 export * from './contract/follow-up.js';
+export * from './contract/carry.js';
 export {isRelayed} from './contract/relay.js';
 export {narrowAccess, narrowReader, type Workspace} from './contract/workspace.js';
 export {isToolName, meetScopes, MODEL_TOOLS, scopeBridge, scopeCovers, usesConsole, withoutTools, type ModelTool, type ToolScope} from './contract/tool-scope.js';

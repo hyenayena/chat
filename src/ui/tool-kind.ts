@@ -1,4 +1,4 @@
-import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../public.js';
+import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL, SEGMENTS_TOOLS} from '../public.js';
 import {formatElapsed, type GlyphName} from '../deps/core.js';
 
 export type ToolFamily = 'read' | 'search' | 'edit' | 'shell' | 'web' | 'agent' | 'task' | 'other';
@@ -63,6 +63,7 @@ const FAMILIES: Readonly<Record<string, ToolFamily>> = {
 	TaskStop: 'task',
 	EnterPlanMode: 'task',
 	ExitPlanMode: 'task',
+	...Object.fromEntries(SEGMENTS_TOOLS.map(name => [name, 'task' as const])),
 };
 
 const MCP = /^mcp__(.+?)__(.+)$/;

@@ -14,6 +14,7 @@ import {type CallerContext, type FollowUpTarget} from '../follow-ups.js';
 import {originOf} from '../origin.js';
 import {noopLog} from '../deps/core.js';
 import {errClass} from '../log.js';
+import {openCarrying} from '../carry.js';
 import {createCaller} from './caller.js';
 import {FollowUpQueue, heldNotice} from './follow-up-queue.js';
 import type {SubRecord} from './subchat-store.js';
@@ -72,6 +73,7 @@ export class ChatHost {
 	readonly #console: ConsoleRuns;
 	readonly #subs: Subchats | undefined;
 	readonly #closed = new CloseListeners();
+	#carry: {carry: string} | undefined;
 
 	constructor(deps: ChatHostDeps) {
 		this.#deps = deps;
@@ -491,6 +493,18 @@ export class ChatHost {
 		return !h.used || (h.opened.session.sessionId === undefined && h.opened.resume === undefined);
 	}
 
+	/**
+	 * The next new chat a window opens gets this carry: the yena app shows the chat a command asked for, and an app older
+	 * than the carry would drop it on the way. Gives what to call when none opened.
+	 */
+	carryNext(carry: string): () => void {
+		const mine = {carry};
+		this.#carry = mine;
+		return () => {
+			if (this.#carry === mine) this.#carry = undefined;
+		};
+	}
+
 	async #open(client: Client, requested: string, req: HostOpenRequest): Promise<void> {
 		// Empty: the current chat's provider, else the one in the Chat settings.
 		const providerId = requested !== '' ? requested : (this.#current?.provider.id ?? (await this.#deps.defaultProvider?.()) ?? '');
@@ -503,7 +517,9 @@ export class ChatHost {
 		}
 		// The chat a window came back to ended while it was away: it is told so, and opens or picks another.
 		if (req.chat !== undefined) throw new Error('The chat ended while this window was away');
-		await this.#replace(providerId, req, client);
+		const carry = req.fresh && req.resume === undefined && !req.profile ? this.#carry?.carry : undefined;
+		await this.#replace(providerId, carry === undefined ? req : {...req, carry}, client);
+		if (carry !== undefined) this.#carry = undefined;
 	}
 
 	/** Makes room for one more chat: chats nobody wrote in and nobody shows end; then, past MAX_CHATS, the oldest idle one with no window and no question; none such refuses. */
@@ -583,7 +599,7 @@ export class ChatHost {
 			...(usesConsole(req.tools) && {commandBridge: scopeBridge(this.#console.bridgeFor(() => ref.held), req.tools)}),
 		};
 		// The service is the background: the chat runs here, never in a runner of its own.
-		const opened = await provider.open({...req, attach: false, keep: false}, env);
+		const opened = await openCarrying({...req, attach: false, keep: false}, r => provider.open(r, env));
 		if (!opened) throw new Error('Another session is running; close it first');
 		const now = Date.now();
 		const clients = new Set<Client>();

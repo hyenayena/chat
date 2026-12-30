@@ -18,6 +18,7 @@ Pure files: no `node:fs`, no React or Ink, no theme tables. `src/public.ts` re-e
 | `shell.ts` | `ShellCall`, `ShellSnapshot`, `ShellFeed` |
 | `shell-context.ts` | The `!` runs: `ShellRun`, `ShellRunner`, `SHELL_LIMITS`, `formatShellContext`, `isShellContext` (`architecture/chat/contract.md`). `send` takes the formatted text as `context` |
 | `device-context.ts` | Where a message came from outside yena's windows (the pin; spoken or typed), sent as `context`: `formatDeviceContext`. `isShellContext` knows it too |
+| `carry.ts` | A chat in short for the next one (`chat new --carry`): what the small model is asked (`carryRequest`, `CARRY_SYSTEM`) and the text sent as `context` (`formatCarry`). `isShellContext` knows it too |
 | `time-context.ts` | The `Current time:` line that `send` takes as `time`: `formatTimeContext`, `timeContextKey` and the strict `isTimeContext` |
 | `images.ts` | The limits of pictures in a message |
 | `module-session.ts`, `profile.ts` | Module sessions and chat profiles, see [module-api.md](module-api.md) |
@@ -53,6 +54,7 @@ Next to the contract:
 | `openingModel(request)`, optional | A model hint for the first frame |
 | `ask(request, env)` | A single question |
 | `sessions`, `history`, `prompts`, `detail`, `title`, `rename`, `lastSession`, `projectDir` | The session list and history |
+| `summarize(id, {origin, signal})`, optional | The chat in short, by a small model without tools; `undefined` when there is nothing to tell. Without it `chat new --carry` takes the last messages |
 | `running()`, `stop()` | Background chats |
 | `commandHints()`, `describe()`, `validModel()` | What the UI shows |
 | `legacyPrefs()`, `clearLegacyPrefs()`, optional | Old settings to hand over once |
