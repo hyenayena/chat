@@ -88,6 +88,8 @@ export type ChatHostDeps = {
 	/** Where the chats the user wrote in are noted, for "chat continue". */
 	recent?: RecentChats;
 	settleMs?: number;
+	/** Told when what waits for the user, or which windows show it, may have changed. */
+	changed?: () => void;
 };
 
 export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number; chats: number; waiting: number};

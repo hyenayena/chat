@@ -37,6 +37,8 @@ A chat's subchats live here too, see [subchats.md](subchats.md). They count as c
 
 Questions and permissions wait without a time limit while no window shows the chat. The next window that joins asks them (the snapshot carries them).
 
+The `io` module calls the user meanwhile on every output they have. It gets the list from `waiting()` in `src/host/server.ts` over the host's event bus; the contract is `src/contract/waiting.ts`. A subchat's question is left out while the one who gave it the work answers it (`Sub.asksUp`); its permissions never are.
+
 ## A window that lost its connection
 
 For example, the app's link started a new session after the computer slept. The window joins its chat again by the host's id (`OpenedInfo.chat`, the open's `chat`) and the number of the last event it saw (`seq`, the open's `since`).

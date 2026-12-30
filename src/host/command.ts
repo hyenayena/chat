@@ -1,5 +1,6 @@
-import type {Command, CommandContext, Logger} from '../../../../src/api.js';
+import type {Command, CommandContext, EventBus, Logger} from '../../../../src/api.js';
 import type {Origin} from '../contract/provider.js';
+import {ioChanged, offerWaiting} from '../contract/waiting.js';
 import {chatProvider, preferredProvider, onProviderGone} from '../registry.js';
 import {ChatHost} from './server.js';
 import {setHostOpener} from './opener.js';
@@ -13,6 +14,7 @@ import {createSubStore} from './subchat-store.js';
 import {hostSocketPath} from './wire.js';
 
 let running: ChatHost | undefined;
+let stopOffer: (() => void) | undefined;
 
 /** The chat host of this process, set only in yena's service. */
 export const chatHost = (): ChatHost | undefined => running;
@@ -21,6 +23,8 @@ export const chatHost = (): ChatHost | undefined => running;
 export async function stopChatHost(): Promise<void> {
 	const host = running;
 	running = undefined;
+	stopOffer?.();
+	stopOffer = undefined;
 	setHostOpener(undefined);
 	setFollowUpSource(undefined);
 	setWorkSource(undefined);
@@ -37,14 +41,15 @@ async function openHostChat(origin: Origin): Promise<void> {
 	await host.openNew(id, origin);
 }
 
-export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>}): Command {
+export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>; events?: EventBus}): Command {
 	const start = async (ctx: CommandContext): Promise<void> => {
 		// Only the service starts the host: a window (it can mount views) keeps its chats as before.
 		if (running || ctx.mount || ctx.headless) return;
-		const {dataDir} = deps;
-		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), log: deps.log.child('host')});
+		const {dataDir, events} = deps;
+		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), ...(events && {changed: () => ioChanged(events)}), log: deps.log.child('host')});
 		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));
 		running = host;
+		if (events) stopOffer = offerWaiting(events, () => host.waiting());
 		setHostOpener(openHostChat);
 		setFollowUpSource(caller => host.followUpTarget(caller));
 		setWorkSource(caller => host.workPlace(caller));

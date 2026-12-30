@@ -194,6 +194,30 @@ test('a subchat asks in the main chat; the answer reaches it, and "stop" stops o
 	}
 });
 
+test('what waits for the user has a subchat\'s permission once, and its question only when nobody above it answers', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		const sub = await subs.start(held, {title: 'T', task: 'work', provider: t.fake.provider});
+		await wait();
+		const s = t.sessions[1]!;
+		s.ask(ask);
+		s.ask({kind: 'question', id: 'q1', seq: 2, questions: [{question: 'Which?', header: '', multiSelect: false, options: []}]});
+		assert.deepEqual(t.host.waiting().map(w => [w.request.kind, w.windows]), [['tool', 1], ['question', 1]]);
+		sub.asksUp = true;
+		const [only, ...more] = t.host.waiting();
+		assert.equal(more.length, 0);
+		assert.equal(only!.answer({kind: 'allow'}), true);
+		assert.deepEqual(s.answers, ['p1:allow']);
+		assert.equal(only!.answer({kind: 'allow'}), false, 'answered already');
+	} finally {
+		await t.done();
+	}
+});
+
 test('three subchats work at once, the next waits for a place; no more than six live', async () => {
 	const t = await setup();
 	try {

@@ -393,6 +393,6 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir)})];
+	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir), ...(deps.events && {events: deps.events})})];
 }
 

@@ -3,7 +3,8 @@ import {chmodSync} from 'node:fs';
 import net from 'node:net';
 import type {CommandBridge, Logger} from '../../../../src/api.js';
 import type {ChatEvent} from '../contract/events.js';
-import type {PermissionDecision} from '../contract/permission.js';
+import type {PermissionDecision, PermissionRequest} from '../contract/permission.js';
+import type {Waiting} from '../contract/waiting.js';
 import type {ChatProvider, ChatSession, OpenedChat, OpenEnv, OpenRequest, Origin} from '../contract/provider.js';
 import type {ProfileTable} from '../profiles.js';
 import {isInteractive} from '../contract/provider.js';
@@ -44,6 +45,13 @@ const SHOWN_MAX = 100;
 
 /** Chats the service holds at once; past it the oldest idle one with no window and no question ends. */
 export const MAX_CHATS = 8;
+
+/** An answer names its question by the words shown; the session knows it by its own, which may hold a secret. */
+function unscrubbed(asked: PermissionRequest, shown: PermissionRequest, d: PermissionDecision): PermissionDecision {
+	if (d.kind !== 'answers' || asked.kind !== 'question' || shown.kind !== 'question') return d;
+	const own = new Map(shown.questions.map((q, i) => [q.question, asked.questions[i]!.question]));
+	return {kind: 'answers', answers: Object.fromEntries(Object.entries(d.answers).map(([q, a]) => [own.get(q) ?? q, a]))};
+}
 
 /**
  * The chats that live in yena's service: each opens through a provider here and outlives the windows; a window (and
@@ -184,6 +192,30 @@ export class ChatHost {
 		return (h.subchat?.chat === h ? [] : (this.#subs?.allOf(h) ?? [])).flatMap(s => (s.chat ? s.chat.opened.session.pendingPermissions.map(r => scrubDeep(relayRequest(s.chat!.id, s.name, s.title, r), s.chat!.opened.scrub)) : []));
 	}
 
+	/** What waits for the user in every chat here: what the windows of the user's own chats would ask. */
+	waiting(): Waiting[] {
+		return [...this.#chats.values()].flatMap(h => {
+			// A subchat's questions come with its main chat, while that is here.
+			const main = h.subchat?.chat === h ? (this.#subs?.mainOf(h) as Held | undefined) : undefined;
+			if (main && main !== h && this.#chats.get(main.id) === main) return [];
+			const {session, scrub} = h.opened;
+			const from = scrub(session.title ?? '');
+			const own = session.pendingPermissions.map((r): Waiting => {
+				const request = scrubDeep(r, scrub);
+				return {id: `${h.id}:${r.id}`, from, request, windows: h.clients.size, answer: d => session.answerPermission(r.id, unscrubbed(r, request, d))};
+			});
+			const subs = this.#subs?.allOf(h) ?? [];
+			const relayed = this.#relayed(h).flatMap((r): Waiting[] => {
+				const sub = subs.find(s => s.chat?.id === readRelayId(r.id)?.chat);
+				// Its question goes to the one who leads it first; a permission is always the user's to give.
+				if (r.kind === 'question' && sub?.asksUp) return [];
+				const windows = h.clients.size + ((sub?.chat as Held | undefined)?.clients.size ?? 0);
+				return [{id: `${h.id}:${r.id}`, from, request: scrubDeep(r, scrub), windows, answer: d => this.#answerRelayed(h, r.id, d)}];
+			});
+			return [...own, ...relayed];
+		});
+	}
+
 	#working(h: Held): boolean {
 		return h.opened.session.state === 'running' || this.#pending(h) > 0 || this.#subs?.busy(h) === true || (h.subchat?.chat === h && h.subchat.status === 'queued') || h.subchat?.status === 'starting' || (h.subchat?.chat === h && h.subchat.status === 'waiting');
 	}
@@ -306,19 +338,18 @@ export class ChatHost {
 		this.#clients.delete(client);
 		client.held?.clients.delete(client);
 		client.held = undefined;
+		this.#deps.changed?.();
 	}
 
 	/** An answer given in the main chat to a question of its subchat. */
-	#answerRelayed(main: Held, client: Client, id: string, decision: PermissionDecision): void {
+	#answerRelayed(main: Held, id: string, decision: PermissionDecision): boolean {
 		const ref = readRelayId(id);
 		const chat = this.#subs?.allOf(main).find(s => s.chat?.id === ref?.chat)?.chat;
 		const session = chat?.opened.session;
-		if (!ref || !session || !session.answerPermission(ref.id, decision)) {
-			client.send({t: 'event', event: {type: 'permission-resolved', id, pending: this.#pending(main)}});
-			return;
-		}
+		if (!ref || !session || !session.answerPermission(ref.id, decision)) return false;
 		// "Stop" on it stops the subchat's turn, as it would in its own window; the main chat goes on.
 		if (decision.kind === 'deny' && decision.stop) void session.interrupt().catch(err => this.#log.warn('subchat did not stop', {err}));
+		return true;
 	}
 
 	#onFrame(client: Client, frame: ClientFrame): void {
@@ -381,7 +412,7 @@ export class ChatHost {
 					return;
 				case 'answer':
 					if (readRelayId(frame.id)) {
-						this.#answerRelayed(held, client, frame.id, frame.decision);
+						if (!this.#answerRelayed(held, frame.id, frame.decision)) client.send({t: 'event', event: {type: 'permission-resolved', id: frame.id, pending: this.#pending(held)}});
 						return;
 					}
 					if (!s.answerPermission(frame.id, frame.decision)) client.send({t: 'event', event: {type: 'permission-resolved', id: frame.id, pending: s.pendingPermissions.length}});
@@ -604,6 +635,7 @@ export class ChatHost {
 		client.held = held;
 		held.clients.add(client);
 		this.#touch(held);
+		this.#deps.changed?.();
 		const o = held.opened;
 		const log = held.log;
 		const info = openedInfo(held, reattached, since);
@@ -658,6 +690,7 @@ export class ChatHost {
 		const frame = logEvent(held.log, event);
 		if (e.type === 'sent' || e.type === 'permission-requested') held.lastActive = Date.now();
 		for (const c of held.clients) c.send(frame);
+		if (e.type === 'permission-requested' || e.type === 'permission-resolved') this.#deps.changed?.();
 		if (e.type === 'state' && e.state === 'closed' && this.#chats.get(held.id) === held) void this.#serial(() => this.#drop(held, 'the chat ended'));
 	}
 
@@ -693,6 +726,7 @@ export class ChatHost {
 		// Not awaited: ending a subchat waits its turn behind this one.
 		void this.#subs?.dropParent(held);
 		this.#closed.fire(held.id, err => this.#log.warn('work not told that its chat closed', {err}));
+		this.#deps.changed?.();
 		this.#log.info('chat host closed', {reason, ms: Date.now() - held.startedAt, chats: this.#chats.size});
 	}
 }

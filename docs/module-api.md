@@ -1,6 +1,6 @@
 # Chats for other modules
 
-Three ways to use the chat from a module, all exported from `src/public.ts`. Back to the [README](../README.md).
+Four ways to use the chat from a module, all exported from `src/public.ts`. Back to the [README](../README.md).
 
 | You want | Use |
 |---|---|
@@ -8,6 +8,7 @@ Three ways to use the chat from a module, all exported from `src/public.ts`. Bac
 | To put a message into the user's open chat | [`postToChat`](#messages-to-the-open-chat) |
 | To tell a chat about work it started | [`followUps`](#events-of-a-watch) |
 | To open a chat with your own characters | [`openProfileChat`](#module-profiles) |
+| To ask the user something, or show what waits for them | [`offerWaiting`, `offerOutput`](#what-waits-for-the-user) |
 
 ## Module sessions
 
@@ -64,6 +65,14 @@ The event readers (`readChatEvent`, `readUiEvent`, `readPermissionRequest`, `rea
 - `undefined`: chats do not run in this process, or the caller is unattended. Use `postToChat`.
 
 Call `bindToChat('<command> <subcommand>')` when the module loads, so that the line runs in the service with its chat known. `monitor` is the example.
+
+## What waits for the user
+
+`src/contract/waiting.ts`: two offers on the host's event bus, which the `io` module brings together. Without it nobody asks for them.
+
+- `offerWaiting(events, list)` adds questions of your module to those of the chats; `answer` gets the user's decision.
+- `offerOutput(events, output)` adds a place that shows them.
+- `ioChanged(events)` after each change. All three keep their state on your side, so a reload of `io` loses nothing.
 
 ## Module profiles
 

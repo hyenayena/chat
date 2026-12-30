@@ -781,3 +781,25 @@ test('a message into a running answer: a session with no steering gives it back 
 	}
 	assert.deepEqual(steered, ['and this too']);
 });
+
+test('what waits in every chat is offered to the outputs, redacted, and answered from there', async () => {
+	const t = await start();
+	try {
+		const opened = await t.open();
+		const s = t.fake.sessions[0]!;
+		const question: PermissionRequest = {kind: 'question', id: 'q1', seq: 2, questions: [{question: 'Use sk-secret?', header: 'Key', multiSelect: false, options: []}]};
+		(s as unknown as {pendingPermissions: PermissionRequest[]}).pendingPermissions = [tool, question];
+		const answers: unknown[] = [];
+		s.answerPermission = (id, d) => (answers.push([id, d]), true);
+		const [first, second] = t.host.waiting();
+		assert.equal(first!.windows, 1);
+		assert.deepEqual((first!.request as typeof tool).input, {command: 'echo [key]'});
+		opened.close();
+		await tick();
+		assert.equal(t.host.waiting()[0]!.windows, 0);
+		assert.equal(second!.answer({kind: 'answers', answers: {'Use [key]?': 'no'}}), true);
+		assert.deepEqual(answers, [['q1', {kind: 'answers', answers: {'Use sk-secret?': 'no'}}]], 'under the words the session asked with');
+	} finally {
+		await t.done();
+	}
+});

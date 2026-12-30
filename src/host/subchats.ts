@@ -67,6 +67,8 @@ export type Sub = {
 	report?: {status: string; text: string};
 	// It was told that it is a subchat.
 	briefed?: boolean;
+	/** Its questions go to the one who gave it the work, not to the user. */
+	asksUp?: true;
 };
 
 export type SubDeps = {
