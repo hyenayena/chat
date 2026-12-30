@@ -16,7 +16,8 @@ End your turn or go on with other work: its report comes here by itself, as a me
 - `--files f1,f2`: files that go with the task, by id (`files put <path>` gives one). Pictures it makes come back as ids in the
   report: `files show <id>`.
 - `subchat list`, `subchat read <s1>` (the last report), `subchat send <s1> "<message>"`, `subchat stop <s1>`.
-- Three work at once; more wait for a place, six at most. Questions and permissions of a subchat appear in this chat for the user.
+- `subchat accept <s1>`: its work is good and no question about it is open; its chat closes. A remark goes to the same subchat
+  (`subchat send`, it opens again), a new task to a new one. Questions and permissions of a subchat appear in this chat for the user.
 
 Rules:
 - Start subchats only for what the user asked for. In a turn that began with a report or an event none can be started: say

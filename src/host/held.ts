@@ -88,6 +88,8 @@ export type HeldChatInfo = {
 	profile?: string;
 	// A subchat: its name in its main chat.
 	subchat?: string;
+	// Its subchats work.
+	busy?: boolean;
 };
 
 export type ChatHostDeps = {
@@ -101,7 +103,7 @@ export type ChatHostDeps = {
 	/** The folders of the isolated projects, whose files `@` offers too. */
 	projectFolders?: () => Promise<string[]>;
 	/** Where subchats' rights are kept between openings, and the isolated projects; without them there are no subchats. */
-	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>};
+	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>; limit?: () => Promise<number | undefined>};
 	/** Where the chats the user wrote in are noted, for "chat continue". */
 	recent?: RecentChats;
 	settleMs?: number;

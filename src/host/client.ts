@@ -7,7 +7,7 @@ import {makeReveal} from '../contract/reveal.js';
 import {makeScrub} from '../contract/scrub.js';
 import {ContractError} from '../contract/validate.js';
 import {noopLog} from '../deps/core.js';
-import {createLineDecoder, encode, HOST_V, type HostFrame, type HostOpenRequest, type OpenedInfo, readHostFrame} from './wire.js';
+import {createLineDecoder, encode, HOST_V, type HostFrame, type HostOpenRequest, type OpenChat, type OpenedInfo, readHostFrame} from './wire.js';
 import {type HostStream, RemoteChat} from './remote-chat.js';
 
 // Between attempts to join the chat again: quick at first, then every half minute until it works or the chat ends.
@@ -253,6 +253,7 @@ function openedOf(chat: RemoteChat, info: OpenedInfo): OpenedChat {
 		projectDir: info.projectDir,
 		...(info.feeds?.shell && {shell: {feed: chat.shellFeed, hasTmp: info.feeds.shell.hasTmp}}),
 		...(info.feeds?.pin && {pin: chat.pinFeed}),
+		team: chat.teamFeed,
 		...(info.model !== undefined && {model: info.model}),
 		...(info.account !== undefined && {account: info.account}),
 		...(info.resume !== undefined && {resume: info.resume}),
@@ -265,4 +266,35 @@ function openedOf(chat: RemoteChat, info: OpenedInfo): OpenedChat {
 		close: () => chat.close(),
 		flush: () => Promise.resolve(),
 	};
+}
+
+const CHATS_TIMEOUT_MS = 700;
+
+/** The chats of the user open in yena's service; none when it does not answer (one before chat 0.7.73 does not). */
+export function hostChats(socketPath: string): Promise<OpenChat[]> {
+	if (trustedSocket(socketPath)) return Promise.resolve([]);
+	return new Promise(resolve => {
+		const socket = net.createConnection(socketPath);
+		const done = (list: OpenChat[]): void => {
+			clearTimeout(timer);
+			socket.destroy();
+			resolve(list);
+		};
+		const timer = setTimeout(() => done([]), CHATS_TIMEOUT_MS);
+		const decode = createLineDecoder();
+		socket.on('connect', () => socket.write(encode({t: 'hello', v: HOST_V}) + encode({t: 'chats'})));
+		socket.on('data', chunk => {
+			try {
+				for (const raw of decode(chunk as Buffer)) {
+					const f = readHostFrame(raw);
+					if (f?.t === 'chats') return done(f.list);
+				}
+			} catch {
+				// quiet: the menu shows the chats without their marks
+				done([]);
+			}
+		});
+		socket.on('error', () => done([]));
+		socket.on('close', () => done([]));
+	});
 }

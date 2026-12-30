@@ -8,7 +8,7 @@ import {errClass} from './log.js';
 import {chatProvider, chatProviders} from './registry.js';
 import {isPhraseMotion, type PhraseMotion} from './ui/phrase-motion.js';
 
-export type ChatPrefs = {permissionMode?: 'acceptEdits' | 'plan' | 'auto'; inputMode?: 'vim'; keepRunning?: boolean; bannerAnimation?: boolean; phraseMotion?: PhraseMotion; provider?: string};
+export type ChatPrefs = {permissionMode?: 'acceptEdits' | 'plan' | 'auto'; inputMode?: 'vim'; keepRunning?: boolean; bannerAnimation?: boolean; phraseMotion?: PhraseMotion; provider?: string; chatsAtOnce?: number};
 
 export const PREFS_FILE = 'prefs.json';
 const PROVIDER_MAX = 40;
@@ -18,7 +18,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 export function parsePrefs(raw: unknown): ChatPrefs | undefined {
 	if (!isObject(raw) || raw['v'] !== 1) return undefined;
 	const out: ChatPrefs = {};
-	const {permissionMode, inputMode, keepRunning, bannerAnimation, phraseMotion, provider} = raw;
+	const {permissionMode, inputMode, keepRunning, bannerAnimation, phraseMotion, provider, chatsAtOnce} = raw;
 	if (permissionMode !== undefined) {
 		if (permissionMode !== 'acceptEdits' && permissionMode !== 'plan' && permissionMode !== 'auto') return undefined;
 		out.permissionMode = permissionMode;
@@ -42,6 +42,10 @@ export function parsePrefs(raw: unknown): ChatPrefs | undefined {
 	if (provider !== undefined) {
 		if (typeof provider !== 'string' || provider === '' || provider.length > PROVIDER_MAX) return undefined;
 		out.provider = provider;
+	}
+	if (chatsAtOnce !== undefined) {
+		if (!Number.isInteger(chatsAtOnce) || (chatsAtOnce as number) < 1) return undefined;
+		out.chatsAtOnce = chatsAtOnce as number;
 	}
 	return out;
 }

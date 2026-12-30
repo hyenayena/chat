@@ -3,6 +3,7 @@ import type {ChatController, ToolPatch} from './events.js';
 import type {ChatMode} from './permission.js';
 import type {ChatProfile} from './profile.js';
 import type {TableEntry} from './table-log.js';
+import type {TeamFeed} from './team-tree.js';
 import type {ToolScope} from './tool-scope.js';
 import type {ShellFeed} from './shell.js';
 import type {ChatUsage} from './usage.js';
@@ -89,6 +90,12 @@ export type OpenRequest = {
 	workspace?: Workspace;
 	// Set by yena's service too: the only tools this chat has. A window cannot send it.
 	tools?: ToolScope;
+	// Set by yena's service for a chat at work (chat 0.7.73): the agents of the provider's own it may call, by the names
+	// of their files; none: it calls none. A window cannot send it.
+	agents?: readonly string[];
+	// Set by yena's service too: its questions go to who gave it the work, so the provider closes the tool that asks the
+	// user. Permissions are still the user's.
+	asksUp?: boolean;
 	// Set by yena's service for a module chat opened again: what was said at its table (`createTableLog`). A window cannot send it.
 	table?: readonly TableEntry[];
 	// The chat before in short (`formatCarry`); the chat module sends it with the first message, a provider never sees it.
@@ -118,6 +125,8 @@ export type OpenedChat = {
 	detachedWhileRunning(): boolean;
 	shell?: {feed: ShellFeed; hasTmp: boolean};
 	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
+	// The chats at work for this one; only of a chat in yena's service.
+	team?: TeamFeed;
 	admitSend(origin: Origin): void;
 	close(): void;
 	flush(): Promise<void>;

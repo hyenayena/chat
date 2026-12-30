@@ -10,6 +10,7 @@ export * from './contract/diff.js';
 export * from './contract/truncate.js';
 export * from './contract/usage.js';
 export * from './contract/tools.js';
+export * from './contract/team-tree.js';
 export * from './contract/shell.js';
 export * from './contract/shell-context.js';
 export * from './contract/device-context.js';
@@ -21,7 +22,8 @@ export {narrowAccess, narrowReader, type Workspace} from './contract/workspace.j
 export {isToolName, meetScopes, MODEL_TOOLS, scopeBridge, scopeCovers, usesConsole, withoutTools, type ModelTool, type ToolScope} from './contract/tool-scope.js';
 export {setShelf, type Shelf, type ShelfFile} from './shelf.js';
 export {EXTRA_CALLS, noteUsage, onUsage, setUsageGate, usageRefusal, type ExtraCall, type UsageNote} from './usage-notes.js';
-export {workFrom, type WorkFolder, type WorkItem, type WorkPlace, type WorkReport, type WorkRequest} from './work.js';
+export {chatLimit, setChatLimit} from './chat-limit.js';
+export {workFrom, type WorkFolder, type WorkItem, type WorkMark, type WorkPlace, type WorkReport, type WorkRequest} from './work.js';
 export {bindToChat, followUps, type FollowUpChannel, type FollowUpRequest, type FollowUpTarget} from './follow-ups.js';
 export {sendWithTime} from './send-time.js';
 export * from './contract/scrub.js';

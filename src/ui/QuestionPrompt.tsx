@@ -1,6 +1,7 @@
 import React from 'react';
 import {Box, Text} from 'ink';
 import type {QuestionRequest} from '../public.js';
+import {isRelayed} from '../public.js';
 import {hangingRows, truncateCells, wrapRows} from '../deps/core.js';
 import {Frame, LabeledInput, labeledInputRows} from '../deps/core-ui.js';
 import {headerPrefix} from './PermissionPrompt.js';
@@ -72,7 +73,7 @@ export function QuestionPrompt(props: QuestionPromptProps) {
 	const hint = spec.multiSelect
 		? 'Space toggles · Enter submits · 1-9 toggle · o other · n/Esc dismiss · s stop'
 		: 'Enter answers · 1-9 choose · o other · n/Esc dismiss · s stop';
-	const hintRows = layout.showHint || props.notice !== undefined ? wrapRows(props.notice ?? hint, width).slice(0, 2) : [];
+	const hintRows = layout.showHint || props.notice !== undefined ? wrapRows(props.notice ?? (isRelayed(request.id) ? `${hint} · Ctrl+P later` : hint), width).slice(0, 2) : [];
 	const footerRows = state.view === 'other' ? answerRows + 1 : Math.max(1, hintRows.length);
 
 	const optionRows = Array.from({length: optionCount}, (_, i) => {

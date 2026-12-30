@@ -581,7 +581,7 @@ test('a chat nobody wrote in ends when another opens, also one that has a sessio
 	}
 });
 
-test('past the most chats the oldest idle one without a window ends; when each works or is shown, a new one is refused', async () => {
+test('past the most chats the oldest idle one without a window ends; chats that work or are shown are never too many', async () => {
 	const {MAX_CHATS} = await import('../src/host/server.js');
 	const t = await start(parallelFake());
 	try {
@@ -589,7 +589,6 @@ test('past the most chats the oldest idle one without a window ends; when each w
 		for (let i = 0; i < MAX_CHATS; i++) windows.push(await t.open({origin: 'user', fresh: true, attach: false}));
 		for (const s of t.fake.sessions) s.emit({type: 'sent', text: 'hi'});
 		assert.equal(t.host.status().chats, MAX_CHATS);
-		await assert.rejects(t.open({origin: 'user', fresh: true, attach: false}), /end one first/);
 		windows[0]!.close();
 		windows[1]!.close();
 		await tick();
@@ -597,6 +596,8 @@ test('past the most chats the oldest idle one without a window ends; when each w
 		assert.equal(t.host.status().chats, MAX_CHATS);
 		assert.equal(t.fake.sessions[0]!.closed, 1, 'the oldest idle chat without a window ended');
 		assert.equal(t.fake.sessions[1]!.closed, 0);
+		for (let i = 0; i < 3; i++) await t.open({origin: 'user', fresh: true, attach: false});
+		assert.equal(t.host.status().chats, MAX_CHATS + 2, 'one more idle one ended, the shown ones stay');
 	} finally {
 		await t.done();
 	}

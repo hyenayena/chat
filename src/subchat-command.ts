@@ -112,6 +112,7 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 			{name: 'list', usage: 'subchat list', description: "This chat's subchats", agent: 'safe'},
 			{name: 'read', usage: 'subchat read <subchat>', description: 'The last report of a subchat', agent: 'safe', args: [name]},
 			{name: 'send', usage: 'subchat send <subchat> <message> [--files <ids>]', description: 'Write to a subchat', agent: 'confirm', args: [name, {name: 'message', description: 'The message, quoted'}], options: [{name: '--files', value: 'ids', description: 'Files to pass with it: f1,f2'}]},
+			{name: 'accept', usage: 'subchat accept <subchat>', description: 'Its work is good: closes its chat', agent: 'safe', args: [name], notes: ['Its worktree and conversation stay; a message (subchat send) opens it again']},
 			{name: 'stop', usage: 'subchat stop <subchat>', description: 'Stop a subchat; its worktree and session stay', agent: 'safe', args: [name]},
 		],
 		run: async ([sub, ...rest], ctx) => {
@@ -138,6 +139,13 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 					await shelfFiles(files);
 					h.subs.send(to, rest[1]!.trim(), files);
 					return ctx.print(`Sent to ${to.name}. Its report comes to this chat.`);
+				}
+				case 'accept': {
+					const h = here(ctx);
+					if (h.inSubchat && h.assistant) throw commandError('failed', 'Only the chat that has the subchats accepts their work');
+					if (rest[0] === undefined) throw usage('Usage: subchat accept <subchat>');
+					if (!(await h.subs.acceptNamed(h.main, rest[0]))) find(h, rest[0]);
+					return ctx.print(`Subchat ${plain(rest[0]).slice(0, 20)} is accepted and closed.`);
 				}
 				case 'stop': {
 					const h = here(ctx);

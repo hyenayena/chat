@@ -63,7 +63,7 @@ async function yena(o: {late?: () => Promise<void>} = {}) {
 				providers: id => (id === 'fake' && t.installed ? t.now.provider : undefined),
 				settleMs: 5,
 				open,
-				subchats: {store: createSubStore(dir), workplace: async () => undefined},
+				subchats: {store: createSubStore(dir), workplace: async () => undefined, limit: async () => 4},
 			});
 			const left = open.take();
 			if (left) t.host.restore(left.chats);
@@ -321,6 +321,44 @@ for (const whole of [false, true]) {
 		}
 	});
 }
+
+test('work on two levels goes on after a reload of the chat module: who gave it, its agents, its marks and its past stay', async () => {
+	const t = await yena();
+	try {
+		const w = await t.open();
+		w.session.send('go');
+		await wait();
+		const {subs, main} = t.host.subchats(user);
+		const lead = await subs.start(main, {title: 'Lead', task: 'lead', provider: t.now.provider, nested: true, agents: ['explore'], asksUp: true, role: 'leader', context: 'the whole job'});
+		await wait();
+		const coder = await subs.start(lead.chat!, {title: 'Coder', task: 'code', provider: t.now.provider, agents: [], asksUp: true, role: 'coder'});
+		await wait();
+		subs.mark(coder, 'asks');
+		await t.host.close({keep: true});
+		t.back();
+		await t.up();
+		await t.host.bringBack(loaded('chat'));
+		await until(() => t.now.sessions.filter(s => s.sent.length > 0).length === 3, 'all three go on');
+		const again = t.host.subchats(user);
+		assert.deepEqual(again.subs.of(again.main).map(s => s.name), ['s1']);
+		const [one, two] = again.subs.allOf(again.main);
+		assert.deepEqual([one!.name, two!.name, two!.up === one!.id, two!.parent === one!.chat, two!.mark], ['s1', 's1.1', true, true, 'asks']);
+		assert.deepEqual(again.subs.tree(again.main).map(n => [n.name, n.role, n.context]), [['s1', 'leader', 'the whole job'], ['s1.1', 'coder', 'code']]);
+		const opened = t.now.opens.filter(r => r.asksUp);
+		assert.deepEqual(opened.map(r => r.agents), [['explore'], undefined]);
+		// Its report goes to who gave the work, not to the user's chat.
+		const mainNow = t.now.sessions.find(s => s.sessionId === 'session-1')!;
+		const [leadNow, coderNow] = ['session-2', 'session-3'].map(id => t.now.sessions.find(s => s.sessionId === id)!);
+		coderNow!.say('coded');
+		coderNow!.end();
+		await until(() => leadNow!.steered.length > 0, 'its report comes');
+		assert.match(leadNow!.steered[0]!, /coded/);
+		assert.equal(mainNow.steered.length, 0);
+		w.close();
+	} finally {
+		await t.done();
+	}
+});
 
 test('a module that does not load: the chat waits, the window is told why, and it goes on after the next reload', async () => {
 	const t = await yena();

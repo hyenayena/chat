@@ -2,6 +2,8 @@ import type {CommandContext, Logger} from '../../../../src/api.js';
 import {asciiGlyphs, glyph} from '../deps/core.js';
 import type {ChatProvider, ChatSession} from '../contract/provider.js';
 import {chatHost} from '../host/command.js';
+import type {SubStore} from '../host/subchat-store.js';
+import type {OpenChat} from '../host/wire.js';
 import type {ChatHub} from '../hub.js';
 import {errClass} from '../log.js';
 import {originOf} from '../origin.js';
@@ -15,7 +17,13 @@ import {plain} from './passthrough.js';
 import {type MenuSession, pickInApp} from './pick.js';
 import type {ChatCommandDeps} from '../commands.js';
 
+const SHOWN = 30;
+const LISTED = 60;
+
 export type ResumingScope = {
+	subs: SubStore;
+	/** The chats of the user that are open in yena's service. */
+	openChats: () => Promise<OpenChat[]>;
 	deps: ChatCommandDeps;
 	log: Logger;
 	profiles: ProfileStore;
@@ -29,7 +37,7 @@ export type ResumingScope = {
 };
 
 /** Picks an earlier session and opens it. */
-export function resuming({deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile}: ResumingScope) {
+export function resuming({subs, openChats, deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile}: ResumingScope) {
 	const pick = async (ctx: CommandContext, what: {title: string; empty: string; action: string; items: PickerItem[]}): Promise<string | undefined> => {
 		if (!ctx.mount && ctx.dialog) return pickInApp(ctx.dialog, what, text => ctx.print(text));
 		if (!ctx.mount) throw new Error('This command needs an interface that can show views');
@@ -55,33 +63,34 @@ export function resuming({deps, log, profiles, hub, providerById, live, activePr
 
 	/**
 	 * The chat menu: the chats the service holds come first, a question waiting for the user marked ⚠ (in the yena app,
-	 * which shows ! where its terminal has no such glyph), one at work ●; then the earlier chats.
+	 * which shows ! where its terminal has no such glyph), one at work ●; then the earlier chats. Subchats are not in it: they are in the team panel of their chat, and a question
+	 * of one marks that chat.
 	 */
-	const menuItems = (sessions: readonly MenuSession[], now: number, ctx: CommandContext): PickerItem[] => {
+	const menuItems = (sessions: readonly MenuSession[], open: readonly OpenChat[], now: number, ctx: CommandContext): PickerItem[] => {
 		const ascii = ctx.mount !== undefined && asciiGlyphs(process.env);
-		const held = new Map((chatHost()?.list() ?? []).filter(c => c.sessionId !== undefined && c.profile === undefined).map(c => [c.sessionId!, c]));
+		const held = new Map(open.map(c => [c.session, c]));
 		const rank = (id: string): number => {
 			const c = held.get(id);
-			return !c ? 3 : c.pending > 0 ? 0 : c.state === 'running' ? 1 : 2;
+			return !c ? 3 : c.pending > 0 ? 0 : c.working ? 1 : 2;
 		};
 		const known = new Set(sessions.map(x => x.sessionId));
 		const rows = [
 			// A held chat whose transcript is not listed yet (it just started) is in the menu too.
-			...[...held.values()].filter(c => !known.has(c.sessionId!)).map(c => ({providerId: c.providerId, sessionId: c.sessionId!, title: c.title ?? 'New chat', modified: c.lastActive, prompts: undefined as number | undefined})),
+			...[...held.values()].filter(c => !known.has(c.session)).map(c => ({providerId: c.provider, sessionId: c.session, title: c.title || 'New chat', modified: c.at, prompts: undefined as number | undefined})),
 			...sessions.map(x => ({providerId: x.providerId, sessionId: x.sessionId, title: x.title, modified: x.modified, prompts: x.prompts as number | undefined})),
 		];
 		const order = rows.map((r, i) => ({r, i})).sort((a, b) => rank(a.r.sessionId) - rank(b.r.sessionId) || a.i - b.i).map(x => x.r);
 		// Which model's chat it is, when there are chats of several.
 		const labels = new Map(chatProviders().map(p => [p.id, p.label]));
 		const several = new Set(rows.map(r => r.providerId)).size > 1;
-		return order.slice(0, 30).map(x => {
+		return order.slice(0, SHOWN).map(x => {
 			const c = held.get(x.sessionId);
 			const asking = c !== undefined && c.pending > 0;
-			const busy = c !== undefined && !asking && c.state === 'running';
+			const busy = c !== undefined && !asking && c.working;
 			const mark = asking ? `${glyph('warning', {ascii})} ` : busy ? `${glyph('bullet', {ascii})} ` : '';
 			const status = asking ? (c.pending === 1 ? 'waiting for your answer' : `${c.pending} questions wait for you`) : busy ? 'working' : c ? 'open' : undefined;
 			const meta = [several ? (labels.get(x.providerId) ?? x.providerId) : undefined, status, ago(x.modified, now), x.prompts !== undefined ? `${x.prompts} msg` : undefined].filter(Boolean).join(' · ');
-			return {id: x.sessionId, label: `${mark}${x.title}`, meta: c?.subchat !== undefined ? `subchat ${c.subchat} · ${meta}` : meta};
+			return {id: x.sessionId, label: `${mark}${x.title}`, meta};
 		});
 	};
 
@@ -102,7 +111,12 @@ export function resuming({deps, log, profiles, hub, providerById, live, activePr
 		const wantedId = args[0];
 		if (wantedId !== undefined && SESSION_ID_RE.test(wantedId) && (await profiles.has(wantedId))) return resumeProfile(wantedId, ctx);
 		const bound = await profiles.ids();
-		const sessions = (await allSessions(wantedId === undefined ? 60 : undefined)).filter(s => !bound.has(s.sessionId));
+		// quiet: without the records the list has too much and not too little
+		const subchats = wantedId === undefined ? await subs.sessions().catch(() => new Set<string>()) : new Set<string>();
+		const own = async (limit: number | undefined): Promise<MenuSession[]> => (await allSessions(limit)).filter(s => !bound.has(s.sessionId) && !subchats.has(s.sessionId));
+		let sessions = await own(wantedId === undefined ? LISTED : undefined);
+		// Subchats of the last days must not push the user's own chats out of the menu.
+		if (wantedId === undefined && sessions.length < SHOWN && subchats.size > 0) sessions = await own(LISTED + subchats.size);
 		const start = async (sessionId: string): Promise<void> => {
 			const providerId = sessions.find(s => s.sessionId === sessionId)?.providerId ?? chatHost()?.list().find(c => c.sessionId === sessionId)?.providerId;
 			const provider = providerId !== undefined ? providerById(providerId) : await activeProvider();
@@ -121,7 +135,7 @@ export function resuming({deps, log, profiles, hub, providerById, live, activePr
 			title: 'Resume a chat',
 			empty: 'No earlier chats in this project',
 			action: 'resume',
-			items: menuItems(sessions, now, ctx),
+			items: menuItems(sessions, await openChats(), now, ctx),
 		});
 		if (picked) await start(picked);
 	};

@@ -27,7 +27,7 @@ import type {WorkPlace} from '../work.js';
 import {IMAGE_LIMITS, NO_IMAGES_MESSAGE} from '../contract/images.js';
 import type {TurnUsage} from '../contract/usage.js';
 import {noteUsage, usageRefusal} from '../usage-notes.js';
-import {type ClientFrame, type HostOpenRequest, scrubDeep, type Snapshot} from './wire.js';
+import {type ClientFrame, type HostOpenRequest, type OpenChat, scrubDeep, type Snapshot} from './wire.js';
 import {type ChatHostDeps, type Client, type Held, type HeldChatInfo, type HostStatus} from './held.js';
 import {acceptClient, clearSocket} from './clients.js';
 import {CloseListeners} from './close-listeners.js';
@@ -40,6 +40,7 @@ import {readShown} from './pictures.js';
 import {answerRpc} from './rpc.js';
 import {runShell} from './shell-lines.js';
 import {openedInfo, pinFrame, snapshotOf} from './snapshot.js';
+import {TeamFrames} from './team-frames.js';
 import {leftUnseen, noteSeen, noteSent, noteTurn, openTurn, replayFrames} from './turns.js';
 import {workPlaceOf} from './work-place.js';
 
@@ -49,7 +50,7 @@ const SHOWN_MAX = 100;
 
 const PART_LOST = 'The beginning of this work is too long to show here; Ctrl+O shows the whole transcript.';
 
-/** Chats the service holds at once; past it the oldest idle one with no window and no question ends. */
+/** Chats the service holds at once; past it the oldest idle one with no window and no question ends. Chats at work are never too many. */
 export const MAX_CHATS = 8;
 
 // Windows wait this long for chats that are coming back before they open another.
@@ -91,6 +92,7 @@ export class ChatHost {
 	#giveUp: NodeJS.Timeout | undefined;
 	#keepTimer: NodeJS.Timeout | undefined;
 	#closing = false;
+	readonly #team: TeamFrames | undefined;
 
 	constructor(deps: ChatHostDeps) {
 		this.#deps = deps;
@@ -102,11 +104,13 @@ export class ChatHost {
 				...(deps.commandBridge && {bridge: deps.commandBridge}),
 				log: this.#log,
 				provider: deps.providers,
+				changed: main => this.#team?.changed(main as Held),
 				open: (provider, req, sub) => this.#openSubchat(provider, req, sub),
 				end: (chat, reason) => this.#serial(() => this.#drop(chat as Held, reason, true)),
 				working: (provider, except) => [...this.#chats.values()].filter(h => h.provider === provider && h !== except && h.opened.session.state === 'running').length,
 				ready: sub => deps.providers(sub.provider.id) !== undefined && (sub.chat as Held | undefined)?.away === undefined,
 			});
+			this.#team = new TeamFrames(this.#subs, () => this.#chats.values());
 		}
 	}
 
@@ -277,8 +281,14 @@ export class ChatHost {
 				current: h === this.#current,
 				...(h.profile && {profile: h.profile.id}),
 				...(h.subchat && {subchat: h.subchat.name}),
+				...(this.#subs?.busy(h) && {busy: true}),
 			};
 		});
+	}
+
+	/** The chats of the user among them, as the chat menu needs them. */
+	openChats(): OpenChat[] {
+		return this.list().flatMap(c => (c.sessionId === undefined || c.subchat !== undefined || c.profile !== undefined ? [] : [{session: c.sessionId, provider: c.providerId, title: (c.title ?? '').slice(0, 2000), at: c.lastActive, pending: c.pending, working: c.state === 'running' || c.busy === true}]));
 	}
 
 	status(): HostStatus {
@@ -399,6 +409,8 @@ export class ChatHost {
 				...(s.model !== undefined && {model: s.model}),
 				...(s.write && {workspace: {write: s.write}}),
 				...(s.tools && {tools: s.tools}),
+				...(s.agents && {agents: s.agents}),
+				...(s.asksUp && {asksUp: true}),
 				...(s.profile && {profile: s.profile}),
 			});
 			held.id = s.id;
@@ -542,6 +554,7 @@ export class ChatHost {
 		for (const t of [this.#backTimer, this.#giveUp, this.#keepTimer]) clearTimeout(t);
 		this.#coming?.end();
 		this.#subs?.close();
+		this.#team?.close();
 		const server = this.#server;
 		this.#server = undefined;
 		// Resolves once the socket is gone, so a new host (the module's reload) can listen on the same path.
@@ -562,10 +575,12 @@ export class ChatHost {
 				this.#closed.fire(h.id, err => this.#log.warn('work not told that its chat closed', {err}));
 			}
 			await Promise.all(left.map(h => h.away?.ended));
+			await this.#deps.subchats?.store.settled();
 			await closed;
 			return;
 		}
 		for (const h of [...this.#chats.values()]) await this.#drop(h, 'yena stopped');
+		await this.#deps.subchats?.store.settled();
 		// The windows hear that it ended before the connection does: one that only lost it would try to come back.
 		for (const {socket} of this.#clients) {
 			socket.end();
@@ -625,6 +640,10 @@ export class ChatHost {
 		}
 		if (frame.t === 'shell.stop') {
 			client.shells.get(frame.id)?.abort();
+			return;
+		}
+		if (frame.t === 'chats') {
+			client.send({t: 'chats', list: this.openChats()});
 			return;
 		}
 		if (frame.t === 'open') {
@@ -801,15 +820,14 @@ export class ChatHost {
 		if (carry !== undefined) this.#carry = undefined;
 	}
 
-	/** Makes room for one more chat: chats nobody wrote in and nobody shows end; then, past MAX_CHATS, the oldest idle one with no window and no question; none such refuses. */
+	/** Makes room for one more chat: chats nobody wrote in and nobody shows end; then, past MAX_CHATS, the oldest idle one with no window and no question. */
 	async #makeRoom(): Promise<void> {
 		for (const h of [...this.#chats.values()]) {
 			if (h.clients.size === 0 && !this.#working(h) && !h.subchat && this.#empty(h)) await this.#drop(h, 'an empty chat closed', true);
 		}
 		if (this.#chats.size < MAX_CHATS) return;
 		const idle = [...this.#chats.values()].filter(h => h.clients.size === 0 && !this.#working(h)).sort((a, b) => Number(leftUnseen(a)) - Number(leftUnseen(b)) || a.lastActive - b.lastActive)[0];
-		if (!idle) throw new Error(`${MAX_CHATS} chats are open in yena and each is working or shown; end one first`);
-		await this.#drop(idle, 'too many chats were open; the oldest idle one closed');
+		if (idle) await this.#drop(idle, 'too many chats were open; the oldest idle one closed');
 	}
 
 	async #replace(providerId: string, req: HostOpenRequest, client: Client | undefined): Promise<void> {
@@ -985,6 +1003,7 @@ export class ChatHost {
 		const f = held.feeds;
 		if (f?.shell) client.send({t: 'shell', snap: scrubDeep(f.shell.feed.get(), o.scrub)});
 		if (f?.pin) client.send(pinFrame(f.pin.current(), o.scrub));
+		this.#team?.joined(client, held);
 	}
 
 	/** A picture of the shelf as a card in the chat, like one its own model made. */

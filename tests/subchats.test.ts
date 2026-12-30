@@ -4,13 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import type {CommandBridge, CommandContext, CommandRunRequest, CommandRunResult} from '../../../src/api.js';
+import {setChatLimit} from '../src/chat-limit.js';
 import {currentChat} from '../src/current.js';
-import {openViaHost} from '../src/host/client.js';
+import {hostChats, openViaHost} from '../src/host/client.js';
 import {ChatHost} from '../src/host/server.js';
 import {createSubStore} from '../src/host/subchat-store.js';
 import {createRecentChats} from '../src/recent-chats.js';
 import {createProfileStore, type ProfileStore} from '../src/profile-bindings.js';
 import {isFollowUp, isInteractive, readFollowUp, type ChatEvent, type HistoryMessage, type OpenEnv, type OpenRequest, type Origin, type PermissionRequest} from '../src/public.js';
+import type {TeamTree} from '../src/contract/team-tree.js';
+import type {WorkReport} from '../src/work.js';
 import {setShelf, type ShelfFile} from '../src/shelf.js';
 import {onUsage, setUsageGate, type UsageNote} from '../src/usage-notes.js';
 import {makeProvider} from './helpers/fake-provider.js';
@@ -22,7 +25,7 @@ const assistant = {signal: new AbortController().signal, caller: 'yena'};
 
 const ask: PermissionRequest = {kind: 'tool', id: 'p1', seq: 1, toolName: 'Bash', input: {command: 'ls'}, cwd: '/w', highlights: [], defaultToNo: false, always: false, oversize: false};
 
-async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) => Promise<CommandRunResult>; mode?: string; profiles?: ProfileStore; history?: HistoryMessage[]} = {}) {
+async function setup(o: {limit?: number; isolated?: boolean; bridge?: (req: CommandRunRequest) => Promise<CommandRunResult>; mode?: string; profiles?: ProfileStore; history?: HistoryMessage[]} = {}) {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'subchats-'));
 	await chmod(dir, 0o700);
 	const socketPath = path.join(dir, 'chat.sock');
@@ -70,13 +73,14 @@ async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) =
 		settleMs: 5,
 		recent: createRecentChats(dir),
 		...(o.profiles && {profiles: o.profiles}),
-		subchats: {store, workplace: async () => ({project: name => (isolated && name === 'app' ? {writes: (tree: string) => [`/work/app/.yena-worktrees/${tree}`, '/docs/app', ...['objects', 'refs', 'logs', `worktrees/${tree}`].map(d => `/work/app/.git/${d}`)]} : undefined)})},
+		subchats: {store, limit: async () => o.limit, workplace: async () => ({project: name => (isolated && name === 'app' ? {writes: (tree: string) => [`/work/app/.yena-worktrees/${tree}`, '/docs/app', ...['objects', 'refs', 'logs', `worktrees/${tree}`].map(d => `/work/app/.git/${d}`)]} : undefined)})},
 	});
 	await host.listen(socketPath);
 	const notices: string[] = [];
 	const open = (req: OpenRequest = {origin: 'user', fresh: true}) => openViaHost('fake', req, {notice: t => notices.push(t)}, {socketPath});
 	return {host, fake, sessions, opens, envs, lines, notices, open, store, renamed, dir, setIsolated: (v: boolean) => (isolated = v), done: async () => {
 		await host.close();
+		setChatLimit(undefined);
 		await rm(dir, {recursive: true, force: true});
 	}};
 }
@@ -175,7 +179,7 @@ test('what waits for the user has a subchat\'s permission once, and its question
 	}
 });
 
-test('three subchats work at once, the next waits for a place; no more than six live', async () => {
+test('without a limit every subchat works at once', async () => {
 	const t = await setup();
 	try {
 		const main = await t.open();
@@ -183,8 +187,23 @@ test('three subchats work at once, the next waits for a place; no more than six 
 		await wait();
 		const {subs, main: held} = t.host.subchats(user);
 		const all = [];
+		for (let i = 1; i <= 9; i++) all.push(await subs.start(held, {title: `T${i}`, task: 'x', provider: t.fake.provider}));
+		await wait(80);
+		assert.ok(all.every(s => s.status === 'working'), 'more than the service keeps idle, too');
+	} finally {
+		await t.done();
+	}
+});
+
+test('with a limit of the user the next one waits for a place, and one place stays for the main chat', async () => {
+	const t = await setup({limit: 4});
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		const all = [];
 		for (let i = 1; i <= 6; i++) all.push(await subs.start(held, {title: `T${i}`, task: 'x', provider: t.fake.provider}));
-		await assert.rejects(subs.start(held, {title: 'T7', task: 'x', provider: t.fake.provider}), /6 subchats/);
 		await wait();
 		assert.deepEqual(all.map(s => s.status), ['working', 'working', 'working', 'queued', 'queued', 'queued']);
 		t.sessions[2]!.end();
@@ -625,6 +644,149 @@ test('a module shows a picture in the chat of the user', async () => {
 		await wait();
 		const shown = seen.flatMap(e => (e.type === 'ui' && e.event.kind === 'file' ? [e.event.file] : []));
 		assert.deepEqual(shown.map(f => [f.name, f.mediaType]), [['cat.png', 'image/png']]);
+	} finally {
+		await t.done();
+	}
+});
+
+const treeOf = (main: {team?: {current(): TeamTree}}) => main.team!.current();
+
+test('the window sees the whole tree: who does what, for how long, who asks; ended work stays until new work begins', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		assert.deepEqual(treeOf(main).nodes, []);
+		const lead = await subs.start(held, {title: 'Lead', task: 'Lead it.', context: 'Two files, sk-secret', provider: t.fake.provider, model: 'big', nested: true, role: 'lead'});
+		await wait();
+		const child = await subs.start(lead.chat!, {title: 'Code', task: 'Code it.', provider: t.fake.provider, role: 'coder'});
+		await wait();
+		t.sessions[2]!.emit({type: 'ui', event: {kind: 'tool-use', toolUseId: 'a', name: 'Bash', input: {command: 'npm test sk-secret'}}});
+		t.sessions[2]!.emit({type: 'ui', event: {kind: 'tool-use', toolUseId: 'b', name: 'Agent', input: {description: 'look', subagent_type: 'investigate'}}});
+		t.sessions[2]!.emit({type: 'ui', event: {kind: 'context', used: 1200}});
+		t.sessions[1]!.end();
+		await wait(320);
+		let tree = treeOf(main);
+		assert.equal(tree.main, 'session-1');
+		assert.deepEqual(tree.nodes.map(({ms: _ms, ...n}) => n), [
+			{id: lead.id, name: 's1', title: 'Lead', role: 'lead', provider: t.fake.provider.label, model: 'big', status: 'waiting', context: 'Two files, [key]', tokens: 0, agents: 0, session: 'session-2'},
+			{id: child.id, name: 's1.1', parent: lead.id, title: 'Code', role: 'coder', provider: t.fake.provider.label, status: 'working', doing: 'Agent investigate: look', context: 'Code it.', tokens: 1200, agents: 1, session: 'session-3'},
+		].map(n => ({...n, ...(n.name === 's1.1' && tree.nodes[1]!.model !== undefined && {model: tree.nodes[1]!.model})})));
+		assert.ok(tree.nodes[0]!.ms > 200);
+		t.sessions[2]!.ask(ask);
+		await wait(320);
+		assert.equal(treeOf(main).nodes[1]!.status, 'asks');
+		t.sessions[2]!.answerPermission('p1', {kind: 'allow'} as never);
+		t.sessions[2]!.say('Coded');
+		t.sessions[2]!.end();
+		await wait();
+		t.sessions[1]!.say('All done');
+		t.sessions[1]!.end();
+		await wait(320);
+		tree = treeOf(main);
+		assert.deepEqual(tree.nodes.map(n => n.status), ['done', 'done']);
+		const over = tree.nodes[1]!.ms;
+		subs.mark(child, 'failed');
+		await wait(320);
+		assert.deepEqual([treeOf(main).nodes[1]!.status, treeOf(main).nodes[1]!.ms], ['failed', over], 'its clock stands');
+
+		// The window of a chat at work sees the same tree and its own place in it.
+		const inside = await t.open({origin: 'user', fresh: false, resume: 'session-3'});
+		await wait();
+		assert.deepEqual([treeOf(inside).self, treeOf(inside).nodes.length], [child.id, 2]);
+
+		// New work leaves in the tree what nobody accepted yet; what is accepted closes and leaves it.
+		await subs.start(held, {title: 'Next', task: 'x', provider: t.fake.provider});
+		await wait(320);
+		assert.deepEqual(treeOf(main).nodes.map(n => n.title), ['Lead', 'Code', 'Next']);
+		await subs.accept(lead);
+		await wait(320);
+		assert.deepEqual(treeOf(main).nodes.map(n => n.title), ['Next']);
+		assert.deepEqual(t.host.list().map(c => c.subchat), [undefined, 's2']);
+
+		// A remark opens the same chat again; its report comes to the main chat, for its giver has closed.
+		subs.send(child, 'One more test, please');
+		await wait(320);
+		assert.equal(t.opens.at(-1)!.resume, 'session-3');
+		assert.equal(t.sessions.at(-1)!.sent[0]!.text, 'One more test, please');
+		assert.deepEqual(treeOf(main).nodes.map(n => [n.title, n.status]), [['Code', 'working'], ['Next', 'working']]);
+		t.sessions.at(-1)!.ask(ask);
+		await wait();
+		assert.equal(t.host.openChats()[0]!.pending, 1, 'its question is still the main chat\'s');
+		await assert.rejects(subs.accept(child), /still works/);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a chat opened again shows the work it had, on every level', async () => {
+	const t = await setup();
+	try {
+		await t.store.put({session: 'a', provider: 'fake', parent: 'old', name: 's1', title: 'Lead', write: [], at: 1, role: 'lead', ended: 'idle', tokens: 10, ms: 60_000, called: 2});
+		await t.store.put({session: 'b', provider: 'fake', parent: 'a', name: 's1.1', title: 'Code', write: [], at: 2, mark: 'failed'});
+		await t.store.put({session: 'c', provider: 'fake', parent: 'a', name: 's1.2', title: 'Cut off', write: [], at: 3});
+		const main = await t.open({origin: 'user', fresh: false, resume: 'old'});
+		await wait();
+		const {nodes} = treeOf(main);
+		assert.deepEqual(nodes.map(n => [n.name, n.status, n.ms, n.agents, nodes.find(x => x.id === n.parent)?.name]), [['s1', 'done', 60_000, 2, undefined], ['s1.1', 'failed', 0, 0, 's1'], ['s1.2', 'stopped', 0, 0, 's1']]);
+		assert.deepEqual([...(await t.store.sessions())], ['a', 'b', 'c']);
+		const {subs, main: held} = t.host.subchats(user);
+		assert.equal(await subs.acceptNamed(held, 's1.1'), true);
+		await wait(320);
+		assert.deepEqual(treeOf(main).nodes.map(n => n.name), ['s1', 's1.2']);
+		assert.equal(await subs.acceptNamed(held, 's1'), true);
+		await wait(320);
+		assert.deepEqual(treeOf(main).nodes, []);
+		assert.equal((await t.store.get('b'))?.mark, 'accepted');
+	} finally {
+		await t.done();
+	}
+});
+
+test('a turn that ends while its own people work is told only to who asked for it, as open', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		const got: WorkReport[] = [];
+		const lead = await subs.start(held, {title: 'Lead', task: 'x', provider: t.fake.provider, nested: true, open: true, onReport: r => void got.push(r), agents: ['investigate'], asksUp: true});
+		await wait();
+		assert.deepEqual([t.opens[1]!.agents, t.opens[1]!.asksUp], [['investigate'], true]);
+		t.sessions[1]!.ask({kind: 'question', id: 'q1', seq: 1, questions: [{question: 'Which?', header: '', multiSelect: false, options: []}]});
+		assert.deepEqual(t.sessions[1]!.answers, ['q1:deny'], 'it is told to ask who gave it the work');
+		await subs.start(lead.chat!, {title: 'Code', task: 'x', provider: t.fake.provider});
+		await wait();
+		t.sessions[1]!.say('Which colour?');
+		t.sessions[1]!.end();
+		await wait();
+		assert.deepEqual(got.map(r => [r.text, r.open]), [['Which colour?', true]]);
+		assert.equal(lead.status, 'waiting');
+	} finally {
+		await t.done();
+	}
+});
+
+test('a window asks which chats of the user are open: subchats are not among them, their questions and work are', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		await subs.start(held, {title: 'T', task: 'x', provider: t.fake.provider});
+		await wait();
+		t.sessions[0]!.end();
+		await wait();
+		const [chat, ...rest] = await hostChats(path.join(t.dir, 'chat.sock'));
+		assert.deepEqual([chat!.session, chat!.pending, chat!.working, rest], ['session-1', 0, true, []]);
+		t.sessions[1]!.ask(ask);
+		await wait();
+		assert.equal((await hostChats(path.join(t.dir, 'chat.sock')))[0]!.pending, 1);
+		assert.deepEqual(await hostChats(path.join(t.dir, 'none.sock')), []);
 	} finally {
 		await t.done();
 	}

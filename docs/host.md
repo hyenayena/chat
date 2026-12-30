@@ -11,9 +11,9 @@
 ## Several chats at once
 
 - A new chat opens beside the ones there, never in their place; at most `MAX_CHATS` (8).
-- Past that, the oldest idle chat with no window and no waiting question ends. When each works or is shown, the new one is refused.
+- Past that, the oldest idle chat with no window and no waiting question ends. Chats at work or shown are never too many: then more are open for a while.
 - A chat nobody wrote in and nobody shows ends when another opens.
-- How many work at once is the provider's limit (4 for every model here).
+- How many work at once is not limited, unless the user sets it (Chat settings, `Chats at once`; `src/chat-limit.ts`). It counts for each provider.
 
 ## Which chat an open joins
 
@@ -27,7 +27,7 @@
 
 The host notes each chat a window's message went to in `recent-chats.json` (`src/recent-chats.ts`; a chat a window runs without the service is noted by the window). `lastWritten` in `src/last-chat.ts` picks from it: a subchat stands for its main chat; a module chat, a session that is gone and a provider that is not installed are passed over. With nothing noted, the chat open now is joined, else the newest session of all the providers opens. A module chat that is the current one is joined.
 
-The chat menu (`chat resume`) lists the chats of every provider, each with its provider's name when there are several. The held chats come first: ⚠ a question waits for the user, ● at work. In the yena app the app shows `!` and `*` where its terminal has no such glyphs.
+The chat menu (`chat resume`) lists the chats of every provider, each with its provider's name when there are several. The held chats come first: ⚠ a question waits for the user, ● at work. Subchats are not in the menu: they are in the team panel of their chat, and a question of one marks that chat. In the yena app the app shows `!` and `*` where its terminal has no such glyphs.
 
 ## Subchats
 

@@ -7,6 +7,7 @@ import type {ChatSession, McpServerStatus, ProviderCommand, RewindResult, TaskIn
 import type {ShellFeed, ShellSnapshot} from '../contract/shell.js';
 import type {NewRecord, SavedRecord} from '../profile-store.js';
 import type {ShellRun, ShellRunner} from '../contract/shell-context.js';
+import {NO_TEAM, type TeamFeed, type TeamTree} from '../contract/team-tree.js';
 import {errClass} from '../log.js';
 import {type ChatImage, checkImages, IMAGE_LIMITS, imageTypeOf, NO_IMAGES_MESSAGE} from '../contract/images.js';
 import {type ClientFrame, encode, HISTORY_MAX, type HostFrame, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
@@ -64,6 +65,8 @@ export class RemoteChat implements ChatSession {
 	readonly #shellSubs = new Set<() => void>();
 	#pin: string | undefined;
 	readonly #pinSubs = new Set<() => void>();
+	#team: TeamTree = NO_TEAM;
+	readonly #teamSubs = new Set<() => void>();
 	readonly #shells = new Map<string, {resolve: (r: ShellRun) => void; onOutput?: (stream: 'stdout' | 'stderr', text: string) => void; off: () => void}>();
 	// The host's id of this chat and the number of the last event seen: what a window that lost its connection asks back with.
 	#chatId: string | undefined;
@@ -399,6 +402,10 @@ export class RemoteChat implements ChatSession {
 				this.#pin = frame.name;
 				this.#ping(this.#pinSubs);
 				return;
+			case 'team':
+				this.#team = frame.tree;
+				this.#ping(this.#teamSubs);
+				return;
 			case 'shell.out':
 				this.#shells.get(frame.id)?.onOutput?.(frame.stream, frame.text);
 				return;
@@ -455,6 +462,15 @@ export class RemoteChat implements ChatSession {
 		subscribe: (cb: () => void): (() => void) => {
 			this.#pinSubs.add(cb);
 			return () => void this.#pinSubs.delete(cb);
+		},
+	};
+
+	/** The chats at work for this one (the service's `team` frames; one before 0.7.73 sends none). */
+	readonly teamFeed: TeamFeed = {
+		current: () => this.#team,
+		subscribe: cb => {
+			this.#teamSubs.add(cb);
+			return () => void this.#teamSubs.delete(cb);
 		},
 	};
 

@@ -11,7 +11,13 @@ export type WorkReport = {
 	folder?: WorkFolder;
 	/** Roughly what it took so far, counted the same way for every model. */
 	tokens: number;
+	/** Chats it gave work to still work: a word in between, not its last one. Only for who asked for it (`WorkRequest.open`). */
+	open?: boolean;
 };
+
+export const WORK_MARKS = ['asks', 'done', 'failed', 'accepted'] as const;
+/** What a report means to who reads it: chat only knows how the turn ended. `accepted` is set by `WorkItem.accept`. */
+export type WorkMark = (typeof WORK_MARKS)[number];
 
 export type WorkRequest = {
 	title: string;
@@ -23,12 +29,22 @@ export type WorkRequest = {
 	/** A new worktree of this isolated project, or the folder of earlier work. */
 	project?: string;
 	folder?: WorkFolder;
+	/** The branch a new worktree starts from; without it from what the project has now. */
+	from?: string;
 	/** It may give work itself. */
 	nested?: boolean;
 	/** Files of the shelf that go with the task. */
 	files?: readonly string[];
 	/** The role it works as, for the count of tokens. */
 	role?: string;
+	/** What the widget shows of the task; without it the start of the task. */
+	context?: string;
+	/** Agents of the provider's own that it may call, by name; without it none. */
+	agents?: readonly string[];
+	/** Its questions go to who gives the work: it cannot ask the user past them. Permissions stay the user's. */
+	asksUp?: boolean;
+	/** Reports of turns that end while its own work still goes on come too, with `open`. */
+	open?: boolean;
 	/** Each turn's end comes here and not into the chat. */
 	onReport?: (report: WorkReport) => void;
 };
@@ -43,11 +59,20 @@ export type WorkItem = {
 	/** Its sign-in takes messages that no user wrote: reports, work sent back. False: ask the user first. */
 	readonly followUps: boolean;
 	send(text: string, files?: readonly string[]): void;
+	/** Tells the widget what its report means. */
+	mark(mark: Exclude<WorkMark, 'accepted'>): void;
+	/**
+	 * The work is good: its chat closes and leaves the widget. Its session and its worktree stay, and a message (`send`)
+	 * opens it again with all it knew.
+	 */
+	accept(): Promise<void>;
 	stop(): Promise<void>;
 };
 
 /** The chat a command came from, as a place that gives work. */
 export type WorkPlace = {
+	/** The user's own chat the work is for in the end: the same for as long as it is open. */
+	readonly chat: string;
 	/** The id of the work the chat itself does; undefined for the user's own chat. */
 	readonly self: string | undefined;
 	/** The assistant asks, and not the user. */

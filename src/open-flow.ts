@@ -392,6 +392,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					readBranch: () => branchOf(projectDir),
 					projectDir,
 					...(opened.pin && {pin: opened.pin}),
+					...(opened.team && {team: opened.team}),
 					...(req.profile && {profile: req.profile}),
 					...(profileStore && {
 						onProfileRecord: (record: Parameters<NonNullable<ChatViewProps['onProfileRecord']>>[0]) => {

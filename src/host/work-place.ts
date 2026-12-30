@@ -17,6 +17,7 @@ type PlaceHost = {
 
 export function workPlaceOf({from, main, self, assistant, subs}: Giver, host: PlaceHost): WorkPlace {
 	return {
+		chat: main.id,
 		self: self?.id,
 		assistant,
 		asked: !assistant || self !== undefined || from.followUps.userTurn,
@@ -48,7 +49,13 @@ export function workPlaceOf({from, main, self, assistant, subs}: Giver, host: Pl
 					}
 				},
 				send: (text, files) => subs.send(sub, text, files),
-				stop: () => subs.stop(sub),
+				mark: mark => subs.mark(sub, mark),
+				accept: () => subs.accept(sub),
+				stop: async () => {
+					await subs.stop(sub);
+					// Who waited for its reports is gone: if the user writes to it later, the answer goes to their chat.
+					delete sub.onReport;
+				},
 			};
 		},
 		write: self && [...self.write],

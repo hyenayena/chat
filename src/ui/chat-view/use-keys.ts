@@ -13,6 +13,7 @@ import type {HeaderEase} from '../header-ease.js';
 import type {Viewer} from './viewer.js';
 import type {AgentStore} from '../agent-store.js';
 import type {PanelLayout} from '../agent-panel.js';
+import type {TeamKeys} from './team-keys.js';
 import {focusAgent} from '../agents.js';
 import type {SlashHints} from '../slash.js';
 
@@ -54,6 +55,8 @@ export type UseKeysScope = {
 	escape: () => void;
 	ctrlC: () => void;
 	currentPrompt: () => PromptEntry | null;
+	togglePrompt: () => boolean;
+	team: TeamKeys;
 	promptKey: (p: PromptEntry, input: string, key: Key) => void;
 	modeKey: (key: Key) => void;
 	activeMention: () => {start: number; matches: string[]} | undefined;
@@ -68,7 +71,7 @@ export type UseKeysScope = {
 };
 
 /** Every key, in the order of who takes it first. */
-export function useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer}: UseKeysScope) {
+export function useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, togglePrompt, team, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer}: UseKeysScope) {
 	const runVimEffect = (effect: VimEffect) => {
 		switch (effect.kind) {
 			case 'edit':
@@ -107,10 +110,13 @@ export function useKeys({props, controller, scrub, print, rows, focused, columns
 		flushPace();
 		if (host?.isHostKey(input, key)) return;
 		const prompt = currentPrompt();
+		if (key.ctrl && input === 'p' && togglePrompt()) return;
 		if (prompt) return promptKey(prompt, input, key);
 		if (pendingModeRef.current) return modeKey(key);
 		if (key.ctrl && input === 'c') return ctrlC();
 		if (agents.get().open !== undefined) return openAgentKey(input, key);
+		if (team.selected() && team.key(input, key)) return;
+		if (agents.get().selected === panelOf(columns, rows).ids[0] && key.upArrow && team.enter('last')) return;
 		if (agents.get().selected !== undefined && selectAgentKey(input, key)) return;
 		if (viewerRef.current) return viewerKey(input, key);
 		if (key.ctrl && input === 'o' && props.loadTranscript) return openViewer();
@@ -118,6 +124,7 @@ export function useKeys({props, controller, scrub, print, rows, focused, columns
 		const vimNormalNow = props.inputMode?.() === 'vim' && vimRef.current.mode === 'normal';
 		const downward = (key.downArrow && !key.shift && !key.ctrl && !key.meta) || (vimNormalNow && input === 'j' && !key.ctrl && !key.meta);
 		if (downward && edRef.current.text === '' && historyRef.current.index === -1) {
+			if (team.enter('first')) return;
 			const first = panelOf(columns, rows).visibleIds[0];
 			if (first !== undefined) {
 				focusBox({selected: first});

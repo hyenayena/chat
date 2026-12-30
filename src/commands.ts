@@ -3,6 +3,7 @@ import {noopLog, readReload, RELOAD_TOPIC} from './deps/core.js';
 import {type ChatProvider, type ChatSession, isInteractive, type OpenedChat, type Origin} from './contract/provider.js';
 import {createFixCommand} from './fix.js';
 import {isolatedFolders} from './deps/project.js';
+import {hostChats} from './host/client.js';
 import {chatHost, createChatHostCommand} from './host/command.js';
 import {type ChatHub, createChatHub, type HeldChat, sendRefused} from './hub.js';
 import {currentChat} from './current.js';
@@ -26,6 +27,7 @@ import {ASK_USAGE, NEW_USAGE, OWN_SUBCOMMANDS, PROFILE_OPEN_REFUSED, PROFILE_SEN
 import {plain} from './commands/passthrough.js';
 import {resuming} from './commands/resume.js';
 import {sessionCommands} from './commands/session.js';
+import type {OpenChat} from './host/wire.js';
 import {workCommands} from './commands/work.js';
 import {providerCommands} from './commands/provider.js';
 
@@ -37,6 +39,8 @@ export type ChatCommandDeps = {
 	flow?: Omit<FlowDeps, 'onOpened' | 'onMount' | 'onInbox' | 'inputMode' | 'bannerAnimation' | 'phraseMotion'>;
 	// Set in a window while yena's service runs: its chats live there (`host/`).
 	host?: {socketPath: string};
+	/** The chats open in the service; for tests. */
+	openChats?: () => Promise<OpenChat[]>;
 };
 
 export function createChatCommands(deps: ChatCommandDeps): Command[] {
@@ -298,7 +302,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		ctx.print('Sent the message to the open chat.');
 	};
 
-	const {currentSessionId, pick, resumeChat} = resuming({deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile});
+	const {currentSessionId, pick, resumeChat} = resuming({subs, openChats: deps.openChats ?? (async () => chatHost()?.openChats() ?? (deps.host ? await hostChats(deps.host.socketPath) : [])), deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile});
 
 	const refuseBound = async (sessionId: string, what = 'Fork and rewind are'): Promise<void> => {
 		const bound = await profiles.lookup(sessionId);
@@ -396,6 +400,6 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir), ...(deps.events && {events: deps.events})})];
+	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, limit: async () => (await createPrefs({dataDir: deps.dataDir, log}).load()).chatsAtOnce, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir), ...(deps.events && {events: deps.events})})];
 }
 

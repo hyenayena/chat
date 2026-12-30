@@ -2,6 +2,7 @@ import {allocateRows, fixedRowBudget, heldRows, liveRowCap, rowTier, type RowPar
 import {layoutPanel, PANEL, type PanelLayout} from './agent-panel.js';
 import type {AgentsState} from './agents.js';
 import {PLAN, planWidgetRows, type PlanView} from './plan-widget.js';
+import {initialTeam, layoutTeam, type TeamLayout, type TeamView} from './team-panel.js';
 import type {Scrub} from './tool-args.js';
 import {LIVE} from './transcript.js';
 
@@ -9,19 +10,23 @@ export type HeaderLook = {rows: number; columns: number; scrub: Scrub; spinner?:
 
 export type HeaderLayout = {
 	planRows: string[];
+	team: TeamLayout;
 	panel: PanelLayout;
 	planHeight: number;
 	height: number;
 	planMax: number;
+	teamMax: number;
 	panelMax: number;
 };
 
 // The header is a separate React tree: both trees must call this one function to agree on the heights.
-export function headerLayout(plan: PlanView, agents: AgentsState, look: HeaderLook): HeaderLayout {
+export function headerLayout(plan: PlanView, agents: AgentsState, look: HeaderLook, team: TeamView = initialTeam()): HeaderLayout {
 	const {rows, columns, scrub} = look;
 	const planLook = {columns, rows, scrub, now: 0};
 	const planDesired = planWidgetRows(plan, {...planLook, maxRows: PLAN.expandedMax}).length;
 	const panelDesired = layoutPanel(agents, {...look, maxRows: Number.MAX_SAFE_INTEGER}).height;
+	const teamLook = {columns, rows, scrub, now: team.at};
+	const teamDesired = layoutTeam(team, {...teamLook, maxRows: Number.MAX_SAFE_INTEGER}).height;
 	const parts: RowPart[] = [
 		{id: 'status', min: 1, desired: 1, priority: 100, fixed: true},
 		{id: 'input', min: 1, desired: 1, priority: 90, fixed: true},
@@ -33,14 +38,17 @@ export function headerLayout(plan: PlanView, agents: AgentsState, look: HeaderLo
 			priority: 60,
 			...(!plan.expanded && planDesired > 1 && {steps: [1, planDesired]}),
 		},
+		{id: 'team', min: Math.min(1, teamDesired), desired: teamDesired, priority: 55},
 		{id: 'agents', min: panelDesired > 0 ? Math.min(PANEL.tinyHeight, panelDesired) : 0, desired: panelDesired, priority: 50},
 	];
 	const {heights} = allocateRows(parts, rows);
 	const planMax = heights.plan ?? 0;
+	const teamMax = heights.team ?? 0;
 	const panelMax = heights.agents ?? 0;
 	const planRows = planWidgetRows(plan, {...planLook, maxRows: planMax});
+	const teamShown = layoutTeam(team, {...teamLook, maxRows: teamMax});
 	const panel = layoutPanel(agents, {...look, maxRows: panelMax});
-	return {planRows, panel, planHeight: planRows.length, height: planRows.length + panel.height, planMax, panelMax};
+	return {planRows, team: teamShown, panel, planHeight: planRows.length, height: planRows.length + teamShown.height + panel.height, planMax, teamMax, panelMax};
 }
 
 export type LiveNeeds = {

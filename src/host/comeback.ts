@@ -10,6 +10,7 @@ import {isToolName} from '../contract/tool-scope.js';
 import {writeFileAtomicSync} from '../deps/host.js';
 import {errClass} from '../log.js';
 import type {Held} from './held.js';
+import {WORK_MARKS, type WorkMark} from '../work.js';
 import {CHAT_ID, ORIGINS} from './wire.js';
 import {type SubStatus, TASK_MAX} from './subchats.js';
 
@@ -59,6 +60,15 @@ export type SubState = {
 	report?: {status: string; text: string};
 	briefed?: true;
 	asksUp?: true;
+	agents?: string[];
+	open?: true;
+	// The subchat that gave it the work.
+	up?: string;
+	mark?: WorkMark;
+	given?: string;
+	doing?: string;
+	called: number;
+	worked: number;
 };
 
 export type ChatState = {
@@ -88,6 +98,8 @@ export type ChatState = {
 	model?: string;
 	write?: string[];
 	tools?: string[];
+	agents?: string[];
+	asksUp?: true;
 	profile?: ChatProfile;
 	subs: SubState[];
 };
@@ -136,6 +148,14 @@ function readSub(v: unknown): SubState | undefined {
 		...(isRec(report) && typeof report['status'] === 'string' && typeof report['text'] === 'string' && {report: {status: report['status'].slice(0, 40), text: report['text'].slice(0, 16_000)}}),
 		...(v['briefed'] === true && {briefed: true as const}),
 		...(v['asksUp'] === true && {asksUp: true as const}),
+		...(v['agents'] !== undefined && {agents: strings(v['agents'], 64, 100)}),
+		...(v['open'] === true && {open: true as const}),
+		...(isStr(v['up'], 32) && {up: v['up']}),
+		...((WORK_MARKS as readonly unknown[]).includes(v['mark']) && {mark: v['mark'] as WorkMark}),
+		...(isStr(v['given'], 2000) && {given: v['given']}),
+		...(isStr(v['doing'], 2000) && {doing: v['doing']}),
+		called: isNum(v['called']) ? v['called'] : 0,
+		worked: isNum(v['worked']) ? v['worked'] : 0,
 	};
 }
 
@@ -184,6 +204,8 @@ function readChat(v: unknown): ChatState | undefined {
 		...(isStr(v['model'], 200) && {model: v['model']}),
 		...(v['write'] !== undefined && {write: folders(v['write'])}),
 		...(v['tools'] !== undefined && {tools: tools(v['tools'])}),
+		...(v['agents'] !== undefined && {agents: strings(v['agents'], 64, 100)}),
+		...(v['asksUp'] === true && {asksUp: true as const}),
 		...(profile && {profile}),
 	};
 }
@@ -282,12 +304,14 @@ export function awayChat(session: ChatSession, as: Pick<OpenedChat, 'scrub' | 'r
 export const absentProvider = (id: string): ChatProvider => ({id, label: id, modes: ['default'], redact: (t: string) => t}) as unknown as ChatProvider;
 
 /** What opens the same chat again; the mode and the session are read when it is needed. */
-export type Reopen = Pick<OpenRequest, 'model' | 'workspace' | 'tools' | 'profile'>;
+export type Reopen = Pick<OpenRequest, 'model' | 'workspace' | 'tools' | 'agents' | 'asksUp' | 'profile'>;
 
-export const reopenOf = ({model, workspace, tools: scope, profile}: OpenRequest): Reopen => ({
+export const reopenOf = ({model, workspace, tools: scope, agents, asksUp, profile}: OpenRequest): Reopen => ({
 	...(model !== undefined && {model}),
 	...(workspace && {workspace}),
 	...(scope && {tools: scope}),
+	...(agents && {agents}),
+	...(asksUp && {asksUp}),
 	...(profile && {profile}),
 });
 
@@ -336,6 +360,8 @@ export function stateOf(held: Held, o: {current: boolean; unseen: boolean; busy:
 		...(reopen.model !== undefined && {model: reopen.model}),
 		...(reopen.workspace && {write: [...reopen.workspace.write]}),
 		...(reopen.tools && {tools: [...reopen.tools]}),
+		...(reopen.agents && {agents: [...reopen.agents]}),
+		...(reopen.asksUp && {asksUp: true as const}),
 		...(reopen.profile && {profile: reopen.profile}),
 	};
 }

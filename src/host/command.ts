@@ -50,13 +50,13 @@ async function openHostChat(origin: Origin): Promise<void> {
 	await host.openNew(id, origin);
 }
 
-export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>; events?: EventBus}): Command {
+export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; limit?: () => Promise<number | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>; events?: EventBus}): Command {
 	const start = async (ctx: CommandContext): Promise<void> => {
 		// Only the service starts the host: a window (it can mount views) keeps its chats as before.
 		if (running || ctx.mount || ctx.headless) return;
 		const {dataDir, events} = deps;
 		const open = dataDir === undefined ? undefined : createOpenChats(dataDir, deps.log.child('host'));
-		const host = new ChatHost({...(open && {open}), providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), ...(events && {changed: () => ioChanged(events)}), log: deps.log.child('host')});
+		const host = new ChatHost({...(open && {open}), providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir), ...(deps.limit && {limit: deps.limit})}}), ...(events && {changed: () => ioChanged(events)}), log: deps.log.child('host')});
 		const left = open?.take();
 		if (left) host.restore(left.chats);
 		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));

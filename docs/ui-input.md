@@ -12,10 +12,11 @@ Keys, slash and shell lines, pictures, editing, vim and mouse. Back to the [READ
 | Ctrl+C | Interrupts at once, or leaves the chat when idle |
 | Shift+Tab | Cycles the permission mode: default, accept-edits, sandbox (Claude only: sandboxed commands run without asking), plan, auto |
 | Tab | Completes when a `@` or `/` list is open; otherwise opens or closes the console |
-| ↑/↓ | The messages sent before; the draft comes back after the newest. The yena app keeps the last 200 between its runs. On an empty input ↓ selects a row of the agent panel |
+| ↑/↓ | The messages sent before; the draft comes back after the newest. The yena app keeps the last 200 between its runs. On an empty input ↓ selects a row of the [team panel](ui-display.md#team-panel), then of the agent panel |
 | Shift+↑/↓ | Scroll |
 | Ctrl+O | The whole transcript, see [ui-display.md](ui-display.md#the-ctrlo-viewer) |
 | Ctrl+V | A picture from the clipboard |
+| Ctrl+P | Shows a subchat's question that waits, or puts the shown one aside |
 | Ctrl+R | Searches the sent messages |
 | Ctrl+G | Opens the draft in the external editor |
 | `:q`, `:q!` as the whole message | Exits yena (through `host.quit()`; without a host it leaves the chat). Never sent |

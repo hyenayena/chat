@@ -12,11 +12,12 @@ A chat can give a task to a chat of its own and stay free. Back to the [README](
 | `subchat send <subchat> <message> [--files <ids>]` | confirm | Writes to one: into its running turn, else as its next turn |
 | `subchat list`, `subchat read <subchat>` | safe | The subchats; the last report |
 | `subchat stop <subchat>` | safe | Stops one; its worktree and session stay |
+| `subchat accept <subchat>` | safe | Its work is good: its chat and those of its own subchats close and leave the panel; `subchat send` opens it again |
 
-- Three work at once per provider, so that one of its four places stays for the main chat. More wait; at most six work or wait.
+- As many work at once as are started, unless the user sets a limit in the Chat settings; then more wait for a place.
 - The assistant starts and writes to subchats only in a turn the user began. A subchat has none of its own, except one that leads work of the `team` module.
 - From a [module chat](module-api.md#work-from-a-module-chat) only the user starts them. `chat continue` opens neither such a chat (its module does) nor its subchats.
-- To look into one, or write to it yourself: `chat resume` lists it as `subchat s1`. `chat continue` goes to the main chat.
+- To look into one, or write to it yourself: select it in the [team panel](ui-display.md#team-panel) and press Enter. `chat resume` does not list subchats. `chat continue` goes to the main chat.
 - `waiting`: its own turn has ended while its subchats still work; its report comes after theirs.
 - When the main chat ends, its subchats stop. After a restart of the service they are listed again, and a message wakes them.
 
@@ -45,11 +46,13 @@ Each turn tells what it took (`usage` of `turn-end`). The chat host passes that 
 
 ## Work for other modules
 
-`workFrom(ctx)` (`src/work.ts`, in `src/public.ts`) gives a module the chat a command came from as a place to give work: `start` opens a subchat with a provider, tools, a project or the folder of earlier work, and `onReport` takes the end of each of its turns, which then does not go into the chat. With `nested` that subchat may give work itself: `s1.1` works for `s1`, and its report goes to `s1`. Names, limits and questions are those of the user's chat on every level: six live, three at work per provider. `followUps` says whether its sign-in takes messages the user did not write; if not, the module asks the user first. `files` and `role` go with the work; `show` puts a picture into the user's chat.
+`workFrom(ctx)` (`src/work.ts`, in `src/public.ts`) gives a module the chat a command came from as a place to give work: `start` opens a subchat with a provider, tools, a project or the folder of earlier work, and `onReport` takes the end of each of its turns, which then does not go into the chat. With `nested` that subchat may give work itself: `s1.1` works for `s1`, and its report goes to `s1`. Names and questions are those of the user's chat on every level. `open` reports turns that end while its own subchats still work, `asksUp` closes the question to the user (the model asks whoever gave it the work), `agents` names the agents of the provider it may call (none without it), `from` is the branch a new worktree starts from. `mark` tells the panel what a report means, and `accept` closes the chat with those below it; `send` opens it again. `followUps` says whether its sign-in takes messages the user did not write; if not, the module asks the user first. `files` and `role` go with the work; `show` puts a picture into the user's chat.
 
 ## Questions
 
-A permission or a question of a subchat shows in the windows of its main chat, with the subchat's name. "No, and stop" on it stops the subchat, not the main chat. It shows in the subchat's own window too; the first answer counts.
+A subchat that ended stays idle, without a process of its own when room is needed, until its work is accepted. Its session and its worktree are never deleted by that.
+
+A permission or a question of a subchat shows in the windows of its main chat, with the subchat's name. "No, and stop" on it stops the subchat, not the main chat. It shows in the subchat's own window too; the first answer counts. While the user writes a message it waits, with a note under the input; Ctrl+P shows it, and Ctrl+P puts it aside.
 
 ## Message types
 
