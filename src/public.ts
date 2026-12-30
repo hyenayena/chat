@@ -11,6 +11,7 @@ export * from './contract/usage.js';
 export * from './contract/tools.js';
 export * from './contract/shell.js';
 export * from './contract/shell-context.js';
+export * from './contract/device-context.js';
 export * from './contract/time-context.js';
 export * from './contract/follow-up.js';
 export {isRelayed} from './contract/relay.js';

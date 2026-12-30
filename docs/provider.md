@@ -17,6 +17,7 @@ Pure files: no `node:fs`, no React or Ink, no theme tables. `src/public.ts` re-e
 | `tools.ts` | The canonical tool vocabulary (agent tools, the console MCP tool names) |
 | `shell.ts` | `ShellCall`, `ShellSnapshot`, `ShellFeed` |
 | `shell-context.ts` | The `!` runs: `ShellRun`, `ShellRunner`, `SHELL_LIMITS`, `formatShellContext`, `isShellContext` (`architecture/chat/contract.md`). `send` takes the formatted text as `context` |
+| `device-context.ts` | Where a message came from outside yena's windows (the pin; spoken or typed), sent as `context`: `formatDeviceContext`. `isShellContext` knows it too |
 | `time-context.ts` | The `Current time:` line that `send` takes as `time`: `formatTimeContext`, `timeContextKey` and the strict `isTimeContext` |
 | `images.ts` | The limits of pictures in a message |
 | `module-session.ts`, `profile.ts` | Module sessions and chat profiles, see [module-api.md](module-api.md) |
