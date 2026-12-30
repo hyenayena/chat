@@ -122,6 +122,10 @@ export interface ChatController {
 	readonly detachesOnClose?: boolean;
 	// True while a window that was away is handed what it missed, all at once: the view shows it at once, not paced.
 	readonly catchingUp?: boolean;
+	// When the event being told happened, on this computer's clock: only while one that is late is told (chat 0.7.69).
+	readonly eventAt?: number;
+	/** The view listens now: events a hosted chat held back since it opened (`OpenEnv.view`) come, in one go. */
+	listening?(): void;
 	readonly queued?: readonly string[];
 	setQueued?(lines: readonly string[]): void;
 	setMode(mode: ChatMode): void;

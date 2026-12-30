@@ -803,3 +803,179 @@ test('what waits in every chat is offered to the outputs, redacted, and answered
 		await t.done();
 	}
 });
+
+const ui = (event: Extract<ChatEvent, {type: 'ui'}>['event']): ChatEvent => ({type: 'ui', event});
+const joinReq = {origin: 'user' as const, fresh: true, attach: true};
+
+/** A window that shows the chat (the yena app's): it listens once `listen` is called, as its view does once drawn. */
+async function viewWindow(t: Awaited<ReturnType<typeof start>>, req: Parameters<typeof openViaHost>[1] = joinReq) {
+	const notices: string[] = [];
+	const opened = await openViaHost('fake', req, {notice: n => notices.push(n), view: true}, {socketPath: t.socketPath});
+	const chat = opened.session as RemoteChat;
+	const got: ChatEvent[] = [];
+	const told: {late: boolean; at: number | undefined}[] = [];
+	return {
+		opened,
+		chat,
+		got,
+		told,
+		notices,
+		listen() {
+			chat.subscribe(e => {
+				got.push(e);
+				told.push({late: chat.catchingUp, at: chat.eventAt});
+			});
+			chat.listening();
+		},
+		text: () => got.flatMap(e => (e.type === 'ui' && e.event.kind === 'text-delta' ? [e.event.text] : [])).join(''),
+		sent: () => got.flatMap(e => (e.type === 'sent' ? [e.text] : [])),
+	};
+}
+
+const begin = (s: Fake['sessions'][number], text: string): void => {
+	s.state = 'running';
+	s.emit({type: 'state', state: 'running'});
+	s.emit({type: 'sent', text});
+};
+const finish = (s: Fake['sessions'][number]): void => {
+	s.state = 'idle';
+	s.emit({type: 'state', state: 'idle'});
+	s.emit({type: 'turn-end', outcome: 'ok'});
+};
+
+test('a console closed in the middle of a turn and opened again shows the turn from its start, once, with the time it began', async () => {
+	const saved = [
+		{role: 'user' as const, text: 'first'},
+		{role: 'assistant' as const, text: 'old answer'},
+		{role: 'user' as const, text: 'go'},
+		{role: 'assistant' as const, text: 'part one, saved already'},
+	];
+	const t = await start({...makeProvider({history: async () => saved})});
+	try {
+		const w = await viewWindow(t);
+		w.listen();
+		const s = t.fake.sessions[0]!;
+		begin(s, 'first');
+		finish(s);
+		await tick();
+		const began = Date.now();
+		begin(s, 'go');
+		s.emit(ui({kind: 'text-delta', text: 'part one'}));
+		w.opened.close();
+		await tick(60);
+		s.emit(ui({kind: 'tool-use', toolUseId: 't1', name: 'Bash', input: {command: 'ls'}}));
+		s.emit(ui({kind: 'text-delta', text: ', part'}));
+		s.emit(ui({kind: 'text-delta', text: ' two'}));
+
+		const back = await viewWindow(t);
+		assert.equal(t.fake.opens.length, 1, 'the chat at work, not a new one');
+		// It reads the history before its view is there; the chat goes on meanwhile.
+		const history = await back.chat.history(40);
+		assert.deepEqual(history.map(m => m.text), ['first', 'old answer'], 'the saved history ends where the turn begins');
+		s.emit(ui({kind: 'text-delta', text: ', part three'}));
+		await tick();
+		back.listen();
+		assert.deepEqual(back.sent(), ['go']);
+		assert.equal(back.text(), 'part one, part two, part three', 'nothing lost, nothing twice');
+		assert.ok(back.got.some(e => e.type === 'ui' && e.event.kind === 'tool-use'));
+		assert.ok(back.told[0]!.late && Math.abs(back.told[0]!.at! - began) < 40, 'told as it was then');
+		s.emit(ui({kind: 'text-delta', text: '!'}));
+		await tick();
+		assert.deepEqual(back.told.at(-1), {late: false, at: undefined}, 'what comes now is live');
+		finish(s);
+		await tick();
+		back.opened.close();
+		await tick();
+		await t.open();
+		assert.equal(t.fake.opens.length, 2, 'an answer that was seen: a new chat opens, as before');
+	} finally {
+		await t.done();
+	}
+});
+
+test('work that ended while the console was closed is shown when it opens, then a new chat opens as before', async () => {
+	const t = await start();
+	try {
+		const w = await viewWindow(t);
+		w.listen();
+		const s = t.fake.sessions[0]!;
+		begin(s, 'go');
+		await tick();
+		w.opened.close();
+		await tick();
+		s.emit(ui({kind: 'text', messageId: 'm', text: 'the answer'}));
+		finish(s);
+
+		const back = await viewWindow(t);
+		back.listen();
+		await tick();
+		assert.equal(t.fake.opens.length, 1);
+		assert.deepEqual(back.sent(), ['go']);
+		assert.ok(back.got.some(e => e.type === 'turn-end'));
+		assert.ok(back.told.every(x => x.late), 'nothing of it is news');
+		assert.equal(back.chat.state, 'idle');
+		back.opened.close();
+		await tick();
+		await viewWindow(t);
+		assert.equal(t.fake.opens.length, 2);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a turn longer than the log is shown with its message and a note; a question asked meanwhile comes too', async () => {
+	const {LOG_LIMITS} = await import('../src/host/event-log.js');
+	const limits = LOG_LIMITS as {events: number};
+	const kept = limits.events;
+	const t = await start();
+	try {
+		limits.events = 3;
+		const w = await viewWindow(t);
+		w.listen();
+		const s = t.fake.sessions[0]!;
+		begin(s, 'go');
+		await tick();
+		w.opened.close();
+		for (const id of ['a', 'b', 'c', 'd']) s.emit(ui({kind: 'text', messageId: id, text: id}));
+		(s as unknown as {pendingPermissions: PermissionRequest[]}).pendingPermissions = [tool];
+		s.emit({type: 'permission-requested', request: tool, pending: 1});
+		const back = await viewWindow(t);
+		back.listen();
+		await tick();
+		assert.deepEqual(back.sent(), ['go']);
+		assert.equal(back.got[0]?.type, 'state');
+		assert.equal(back.got.filter(e => e.type === 'permission-requested').length, 1);
+		assert.ok(back.notices.some(n => n.includes('too long to show')));
+	} finally {
+		limits.events = kept;
+		await t.done();
+	}
+});
+
+test('events that come late (the computer slept, the link went on) are told with their own time, not as live ones', async () => {
+	const {RemoteChat: Remote} = await import('../src/host/remote-chat.js');
+	const snap = {state: 'idle' as const, needsNewSession: false, mode: 'default' as const, plan: [], tasks: [], pendingPermissions: [], queued: [], commands: []};
+	const socket = {write: () => true, destroy: () => undefined, destroyed: false, writable: true, on: () => undefined};
+	// The service's clock is an hour ahead.
+	const hour = 3_600_000;
+	const chat = new Remote(socket as never, snap, noopLog, () => {}, undefined, {chat: 'a'.repeat(16), seq: 0, now: Date.now() + hour});
+	const told: [boolean, number | undefined][] = [];
+	chat.subscribe(() => told.push([chat.catchingUp, chat.eventAt]));
+	chat.onFrame({t: 'event', event: ui({kind: 'text-delta', text: 'a'}), seq: 1, at: Date.now() + hour - 60_000});
+	chat.onFrame({t: 'event', event: ui({kind: 'text-delta', text: 'b'}), seq: 2, at: Date.now() + hour});
+	assert.equal(told[0]![0], true);
+	assert.ok(Math.abs(told[0]![1]! - (Date.now() - 60_000)) < 200);
+	assert.deepEqual(told[1], [false, undefined]);
+});
+
+test('the saved history is cut where the shown events begin, also with the same words sent before and none saved yet', async () => {
+	const {historyBefore} = await import('../src/host/turns.js');
+	const h = (...texts: string[]) => texts.map(x => (x.startsWith('>') ? {role: 'user' as const, text: x.slice(1)} : {role: 'assistant' as const, text: x}));
+	const sent = (...texts: string[]) => texts.map((text, i) => ({seq: i + 1, text, frame: {t: 'hello' as const, v: 1}}));
+	const cut = (m: ReturnType<typeof h>, s: ReturnType<typeof sent>, from: number) => historyBefore(m, s, from, x => x).length;
+	assert.equal(cut(h('>x', 'a', '>go', 'b', '>go', 'c'), sent('x', 'go', 'go'), 2), 4);
+	assert.equal(cut(h('>x', 'a', '>go', 'b'), sent('x', 'go', 'go'), 2), 4, 'the new one is not saved yet: the old one stays');
+	assert.equal(cut(h('>go', 'b'), sent('go', 'and\nthis'), 0), 0, 'the second one is not saved yet');
+	assert.equal(cut(h('>x', 'a'), sent('x'), 1), 2);
+	assert.equal(cut(h('>earlier', 'a', '>go', 'b'), sent('go'), 0), 2, 'a chat opened again: nothing sent here before');
+});

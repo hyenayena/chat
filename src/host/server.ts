@@ -38,11 +38,14 @@ import {readShown} from './pictures.js';
 import {answerRpc} from './rpc.js';
 import {runShell} from './shell-lines.js';
 import {openedInfo, pinFrame, snapshotOf} from './snapshot.js';
+import {leftUnseen, noteSeen, noteSent, noteTurn, openTurn, replayFrames} from './turns.js';
 import {workPlaceOf} from './work-place.js';
 
 const MAX_CLIENTS = 16;
 
 const SHOWN_MAX = 100;
+
+const PART_LOST = 'The beginning of this work is too long to show here; Ctrl+O shows the whole transcript.';
 
 /** Chats the service holds at once; past it the oldest idle one with no window and no question ends. */
 export const MAX_CHATS = 8;
@@ -338,9 +341,11 @@ export class ChatHost {
 		client.shells.clear();
 		if (this.#console.window === client) this.#console.window = undefined;
 		this.#clients.delete(client);
-		client.held?.clients.delete(client);
+		const held = client.held;
 		client.held = undefined;
 		this.#deps.changed?.();
+		if (!held?.clients.delete(client)) return;
+		if (held.clients.size === 0 && this.#working(held)) held.leftWorking = true;
 	}
 
 	/** An answer given in the main chat to a question of its subchat. */
@@ -422,6 +427,9 @@ export class ChatHost {
 				case 'reset':
 					s.reset();
 					return;
+				case 'seen':
+					noteSeen(held, frame.seq);
+					return;
 				case 'queue':
 					s.setQueued?.(frame.lines);
 					return;
@@ -454,7 +462,7 @@ export class ChatHost {
 					return;
 				}
 				case 'rpc':
-					void answerRpc(held, frame.op, frame.arg, this.#deps).then(
+					void answerRpc(held, frame.op, frame.arg, this.#deps, client.from).then(
 						value => client.send({t: 'rpc', id: frame.id, ok: true, ...(value !== undefined && {value: scrubDeep(value, scrub)})}),
 						err => client.send({t: 'rpc', id: frame.id, ok: false, error: scrub(err instanceof Error ? err.message : 'failed').slice(0, 2000)}),
 					);
@@ -483,7 +491,9 @@ export class ChatHost {
 		const asking = byRecent.find(h => this.#pending(h) > 0);
 		if (asking) return asking;
 		const busy = byRecent.find(h => this.#working(h));
-		if (busy || req.fresh) return busy;
+		// Then one that finished what its window left it with: the answer is shown, not a new empty chat.
+		const left = busy ?? byRecent.find(leftUnseen);
+		if (left || req.fresh) return left;
 		// An empty new chat gives way to the last session, which the provider opens.
 		return byRecent.find(h => !this.#empty(h) && h.opened.session.sessionId !== undefined);
 	}
@@ -509,6 +519,7 @@ export class ChatHost {
 		// Empty: the current chat's provider, else the one in the Chat settings.
 		const providerId = requested !== '' ? requested : (this.#current?.provider.id ?? (await this.#deps.defaultProvider?.()) ?? '');
 		if (client.commands) this.#console.window = client;
+		client.view = req.view === true;
 		const found = this.#find(req, req.chat !== undefined ? requested : providerId);
 		if (found) {
 			this.#join(client, found, true, req.since);
@@ -528,7 +539,7 @@ export class ChatHost {
 			if (h.clients.size === 0 && !this.#working(h) && !h.subchat && this.#empty(h)) await this.#drop(h, 'an empty chat closed', true);
 		}
 		if (this.#chats.size < MAX_CHATS) return;
-		const idle = [...this.#chats.values()].filter(h => h.clients.size === 0 && !this.#working(h)).sort((a, b) => a.lastActive - b.lastActive)[0];
+		const idle = [...this.#chats.values()].filter(h => h.clients.size === 0 && !this.#working(h)).sort((a, b) => Number(leftUnseen(a)) - Number(leftUnseen(b)) || a.lastActive - b.lastActive)[0];
 		if (!idle) throw new Error(`${MAX_CHATS} chats are open in yena and each is working or shown; end one first`);
 		await this.#drop(idle, 'too many chats were open; the oldest idle one closed');
 	}
@@ -541,7 +552,7 @@ export class ChatHost {
 			if (req.origin !== 'user') throw new Error('A module chat opens only from the user\'s console');
 			if (!this.#deps.profiles) throw new Error('Module chats do not open here');
 		}
-		const {chat: _chat, since: _since, ...open} = req;
+		const {chat: _chat, since: _since, view: _view, ...open} = req;
 		const store = this.#deps.subchats?.store;
 		// "Continue" goes back to the chat the user talked in, not to a subchat that spoke last.
 		if (store && !req.fresh && req.resume === undefined && !req.profile) {
@@ -612,6 +623,7 @@ export class ChatHost {
 			clients,
 			unsubscribe: () => undefined,
 			log: {seq: 0, items: [], bytes: 0},
+			sent: [],
 			followUps: new FollowUpQueue({
 				opened,
 				notice: text => {
@@ -650,17 +662,24 @@ export class ChatHost {
 		client.held?.clients.delete(client);
 		client.held = held;
 		held.clients.add(client);
+		held.leftWorking = false;
 		this.#touch(held);
 		this.#deps.changed?.();
 		const o = held.opened;
-		const log = held.log;
-		const info = openedInfo(held, reattached, since);
+		// A new window is shown the turn at work (or the one that ended unseen) from its start, not from the middle.
+		const turn = client.view && since === undefined ? openTurn(held) : undefined;
+		const info = openedInfo(held, reattached, since, turn);
 		const replay = info.back;
-		client.send({t: 'opened', info: scrubDeep(info, o.scrub), snap: this.#snapshot(held)});
+		if (client.view && since === undefined) client.from = info.seq!;
+		const snap = this.#snapshot(held);
+		client.send({t: 'opened', info: scrubDeep(info, o.scrub), snap: turn ? {...snap, plan: turn.plan, tasks: turn.tasks, pendingPermissions: []} : snap});
 		if (replay === 'replay') {
-			for (const item of log.items) if (item.seq > since!) client.send(item.frame);
-			client.send({t: 'snap', snap: this.#snapshot(held)});
+			const {frames, lost} = replayFrames(held, info.seq!, turn);
+			for (const f of frames) client.send(f);
+			client.send({t: 'snap', snap});
+			if (lost) client.send({t: 'notice', text: PART_LOST});
 		}
+		if (client.view !== true) noteSeen(held, held.log.seq);
 		if (replay !== 'replay') for (const item of held.followUps.waiting) client.send({t: 'notice', text: o.scrub(heldNotice(item)).slice(0, 2000)});
 		const f = held.feeds;
 		if (f?.shell) client.send({t: 'shell', snap: scrubDeep(f.shell.feed.get(), o.scrub)});
@@ -703,7 +722,9 @@ export class ChatHost {
 	/** Numbers an event of the chat and sends it to its windows. */
 	#tell(held: Held, e: ChatEvent): void {
 		const event = scrubDeep(e.type === 'sent' ? ({type: 'sent', text: e.text} as const) : e, held.opened.scrub);
+		noteTurn(held, e, Date.now(), () => snapshotOf(held.opened.session, held.opened.scrub));
 		const frame = logEvent(held.log, event);
+		if (event.type === 'sent') noteSent(held, event.text, frame);
 		if (e.type === 'sent' || e.type === 'permission-requested') held.lastActive = Date.now();
 		for (const c of held.clients) c.send(frame);
 		if (e.type === 'permission-requested' || e.type === 'permission-resolved') this.#deps.changed?.();

@@ -22,7 +22,7 @@
 | Command | What it does |
 |---|---|
 | A resume of a session held here | Joins it, never a second copy. A fork is new |
-| `chat` at the start of the app (fresh, attach) | Joins a chat with a question waiting first, then one at work, else opens a new one |
+| `chat` at the start of the app (fresh, attach) | Joins a chat with a question waiting first, then one at work, then one that finished what its window left it with and nobody has seen, else opens a new one |
 | `chat continue` | Resumes the chat the user wrote in last, of any provider (below), so it joins it when it is held here |
 
 The host notes each chat a window's message went to in `recent-chats.json` (`src/recent-chats.ts`; a chat a window runs without the service is noted by the window). `lastWritten` in `src/last-chat.ts` picks from it: a subchat stands for its main chat; a module chat, a session that is gone and a provider that is not installed are passed over. With nothing noted, the chat open now is joined, else the newest session of all the providers opens. A module chat that is the current one is joined.
@@ -38,6 +38,19 @@ A chat's subchats live here too, see [subchats.md](subchats.md). They count as c
 Questions and permissions wait without a time limit while no window shows the chat. The next window that joins asks them (the snapshot carries them).
 
 The `io` module calls the user meanwhile on every output they have. It gets the list from `waiting()` in `src/host/server.ts` over the host's event bus; the contract is `src/contract/waiting.ts`. A subchat's question is left out while the one who gave it the work answers it (`Sub.asksUp`); its permissions never are.
+
+## A window that opens in the middle of a turn
+
+A window that shows the chat says so in its open (`view`, set by `OpenEnv.view`; `src/host/turns.ts`).
+
+- It gets the turn at work from its start, as events, then a snapshot (`back: 'replay'`): the text so far, the tools, the questions. So does a turn that ended with nobody there to see it; the window tells what it has shown (`seen`).
+- `history` for that window ends where those events begin, so nothing shows twice.
+- Its view reads the history first. What the chat does meanwhile waits in `RemoteChat` until the view listens (`ChatController.listening`).
+- A turn longer than the log comes with its messages and a notice that its beginning is not shown.
+
+## Times
+
+Each event carries when it happened (`at`), and the answer to an open carries the service's clock (`now`). While an event is told late (a replay, or more than 5 s on the way), `ChatController.eventAt` is its time on this computer's clock and `catchingUp` is true: the view counts the turn's time from when it began, shows the text at once and raises no notification.
 
 ## A window that lost its connection
 

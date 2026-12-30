@@ -9,6 +9,7 @@ import type {FollowUpQueue} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
 import type {RecentChats, WriteMark} from '../recent-chats.js';
 import type {Sub} from './subchats.js';
+import type {SentItem, Turn} from './turns.js';
 import type {HostFrame} from './wire.js';
 
 export type Client = {
@@ -19,6 +20,9 @@ export type Client = {
 	shells: Map<string, AbortController>;
 	// The window's console commands, when it offered them.
 	commands: CommandInfo[] | undefined;
+	// It shows the chat and tells what it has shown (`seen`); the number of the last event before those it gets.
+	view?: boolean;
+	from?: number;
 	send(frame: HostFrame): void;
 };
 
@@ -39,6 +43,10 @@ export type Held = {
 	unfeed?: () => void;
 	// The chat's events, numbered: a window that comes back gets what it missed (`since`), as far as they are kept.
 	log: EventLog;
+	sent: SentItem[];
+	turn?: Turn;
+	// The last window left while the chat was at work, and none has shown it since.
+	leftWorking?: boolean;
 	// What yena itself puts into the chat: its subchats' reports, its watches' events.
 	followUps: FollowUpQueue;
 	// It holds a conversation: one opened again or forked, or something was sent in it. Its session id does not tell: Grok

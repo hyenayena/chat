@@ -382,7 +382,7 @@ export function ChatView(props: ChatViewProps) {
 	const reconcileNow = useCallback((): void => {
 		if (reconcileTimer.current !== undefined) clearTimeout(reconcileTimer.current);
 		reconcileTimer.current = undefined;
-		const now = Date.now();
+		const now = controller.eventAt ?? Date.now();
 		const {state, recheckAt} = reconcileAgents(agents.get(), controller.tasks ?? [], now);
 		if (state !== agents.get()) agents.set(state);
 		if (recheckAt !== undefined && !closedRef.current) {
@@ -469,6 +469,7 @@ export function ChatView(props: ChatViewProps) {
 
 	useLayoutEffect(() => {
 		const unsubscribe = controller.subscribe(feed);
+		controller.listening?.();
 		return () => {
 			unsubscribe();
 			frameTurnRef.current?.drop();

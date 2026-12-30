@@ -3,6 +3,7 @@ import {readGitBranch} from '../git-head.js';
 import {mentionFiles} from '../files.js';
 import type {ChatHostDeps, Held} from './held.js';
 import {readShown} from './pictures.js';
+import {historyBefore} from './turns.js';
 import {HISTORY_MAX, HISTORY_TEXT, type RpcOp} from './wire.js';
 
 // A frame is at most 4 MiB: the transcript and the file list stay well under it.
@@ -27,7 +28,7 @@ function capDetail(lines: readonly unknown[]): unknown[] {
 }
 
 /** What a window asks of its chat and waits for. */
-export async function answerRpc(held: Held, op: RpcOp, arg: string | undefined, {profiles, projectFolders}: Pick<ChatHostDeps, 'profiles' | 'projectFolders'>): Promise<unknown> {
+export async function answerRpc(held: Held, op: RpcOp, arg: string | undefined, {profiles, projectFolders}: Pick<ChatHostDeps, 'profiles' | 'projectFolders'>, from?: number): Promise<unknown> {
 	const s = held.opened.session;
 	const need = (): string => {
 		if (arg === undefined) throw new Error('missing argument');
@@ -54,7 +55,10 @@ export async function answerRpc(held: Held, op: RpcOp, arg: string | undefined, 
 			if (id === undefined) return [];
 			const n = arg === undefined ? 40 : Number(arg);
 			if (!Number.isSafeInteger(n) || n < 1 || n > HISTORY_MAX) throw new Error(`history takes 1 to ${HISTORY_MAX} messages`);
-			const messages = await held.provider.history(id, {limit: n});
+			// What came after the window joined, or in the turn it is shown, it has from the events.
+			const after = from === undefined ? 0 : held.sent.filter(m => m.seq > from).length;
+			const saved = await held.provider.history(id, {limit: n + after * 4});
+			const messages = from === undefined ? saved : historyBefore(saved, held.sent, from, held.opened.scrub);
 			return messages.slice(-n).map(m => ({role: m.role, text: m.text.length > HISTORY_TEXT ? `${m.text.slice(0, HISTORY_TEXT)}…` : m.text}));
 		}
 		// What a window elsewhere (the yena app) cannot read itself: the transcript, the project's branch and files.

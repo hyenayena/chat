@@ -100,6 +100,8 @@ export type OpenEnv = {
 	notice: (text: string) => void;
 	wait: (check: () => Promise<{free: boolean; title?: string}>) => Promise<boolean>;
 	commandBridge?: CommandBridge;
+	/** A view shows the chat: a hosted one brings the turn at work from its start, and holds its events until `listening`. */
+	view?: true;
 };
 
 export type OpenedChat = {

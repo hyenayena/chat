@@ -42,7 +42,7 @@ export function trustedSocket(socketPath: string, uid = process.getuid?.() ?? -1
  * Opens (or joins) the chat in yena's service. HostUnavailable means the service did not answer the hello: the
  * caller opens the chat in this window as before. After the hello every failure is the chat's own and is thrown.
  */
-export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: HostOpenOptions): Promise<OpenedChat> {
+export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice' | 'view'>, opts: HostOpenOptions): Promise<OpenedChat> {
 	const untrusted = trustedSocket(opts.socketPath, opts.uid);
 	if (untrusted) return Promise.reject(new HostUnavailable(untrusted));
 	return openOverStream(net.createConnection(opts.socketPath), providerId, req, env, {...opts, connecting: true});
@@ -61,7 +61,7 @@ export type StreamOpenOptions = Omit<HostOpenOptions, 'socketPath' | 'uid'> & {
 };
 
 /** Opens (or joins) the chat in yena's service over a stream to its chat host: the hello, the open, then the chat. */
-export function openOverStream(socket: HostStream, providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: StreamOpenOptions = {}): Promise<OpenedChat> {
+export function openOverStream(socket: HostStream, providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice' | 'view'>, opts: StreamOpenOptions = {}): Promise<OpenedChat> {
 	const log = opts.log ?? noopLog;
 	return new Promise((resolve, reject) => {
 		const decode = createLineDecoder();
@@ -110,7 +110,7 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 					if (list) socket.write(encode({t: 'bridge', list: list.slice(0, 1000)}));
 					timer = setTimeout(() => fail(new Error('yena did not open the chat in time')), opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
 					timer.unref();
-					socket.write(encode({t: 'open', provider: providerId, req}));
+					socket.write(encode({t: 'open', provider: providerId, req: {...req, ...(env.view && {view: true})}}));
 					continue;
 				}
 				if (f.t === 'notice') env.notice(f.text);
@@ -119,11 +119,11 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 				else if (f.t === 'opened') {
 					phase = 'done';
 					clearTimeout(timer);
-					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge, f.info);
+					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge, f.info, env.view === true);
 					const reconnect = opts.reconnect;
 					if (reconnect) {
 						const c = chat;
-						c.setRejoin(since => void rejoin(c, reconnect, providerId, req, since, log));
+						c.setRejoin(since => void rejoin(c, reconnect, providerId, {...req, ...(env.view && {view: true})}, since, log));
 					}
 					opts.onChat?.(chat);
 					resolve(openedOf(chat, f.info));
@@ -159,7 +159,7 @@ async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, pr
 			continue;
 		}
 		try {
-			await joinOver(socket, chat, providerId, {origin: req.origin, fresh: false, chat: id, since}, log);
+			await joinOver(socket, chat, providerId, {origin: req.origin, fresh: false, chat: id, since, ...(req.view && {view: true})}, log);
 			return;
 		} catch (err) {
 			socket.destroy();

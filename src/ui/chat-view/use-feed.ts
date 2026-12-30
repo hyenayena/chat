@@ -76,7 +76,9 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 	const feed = useCallback(
 		(event: ChatEvent) => {
 			if (closedRef.current) return;
-			const reduced = reduceAgents(agents.get(), event, Date.now());
+			// What this window missed is told late: its times are those of the work, not of the return.
+			const at = controller.eventAt ?? Date.now();
+			const reduced = reduceAgents(agents.get(), event, at);
 			const tracker = tRef.current.profile;
 			agents.set(tracker ? hideBoxes(reduced, box => isProfileBox(tracker, box)) : reduced);
 			if (event.type === 'turn-end' || event.type === 'sent' || event.type === 'state' || (event.type === 'ui' && event.event.kind === 'task')) {
@@ -116,7 +118,7 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 					}
 					if (out.kind === 'plan-note' && out.notes.some(n => n.kind === 'done')) {
 						const last = out.notes.filter(n => n.kind === 'done').at(-1);
-						if (last?.kind === 'done') planStore.set({...planStore.get(), flash: {text: last.text, until: Date.now() + PLAN.flashMs}});
+						if (last?.kind === 'done') planStore.set({...planStore.get(), flash: {text: last.text, until: at + PLAN.flashMs}});
 					}
 					const text = formatOut(out, scrub, reveal, lastWidthRef.current || undefined, props.profile);
 					if (out.kind === 'mode' || out.kind === 'account' || out.kind === 'route') printNotice(text);
@@ -154,7 +156,7 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 			}
 			const step = reduceTranscript(tRef.current, event);
 			if (tRef.current.phase === 'idle' && step.state.phase !== 'idle') {
-				sinceRef.current = Date.now();
+				sinceRef.current = at;
 				frameTurnRef.current ??= startFrameTurn();
 			}
 			if (event.type === 'turn-end') {
@@ -188,7 +190,7 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 				}
 			}
 		},
-		[print, printNotice, scrub, reveal, setT, render, setQueue, agents, refreshBranch, reconcileNow, armLimitReset, clock, dropSending, fileArrived],
+		[controller, print, printNotice, scrub, reveal, setT, render, setQueue, agents, refreshBranch, reconcileNow, armLimitReset, clock, dropSending, fileArrived],
 	);
 
 	const flushQueue = useCallback(() => {
