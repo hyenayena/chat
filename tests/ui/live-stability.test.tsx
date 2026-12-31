@@ -49,6 +49,7 @@ const SIZES = [
 for (const size of SIZES) {
 	test(`the live area keeps its height and the input its place through a whole turn at ${size.columns}x${size.rows}`, async () => {
 		const {controller: c, h, snap} = mount(size);
+		await h.until(() => h.lastFrame() !== '');
 		await h.settle(40);
 		h.press(MARKER);
 		const idle = await snap();
@@ -167,6 +168,7 @@ test('a shell run reserves its rows at once and its output changes no height', a
 for (const size of [{columns: 40, rows: 24}, {columns: 200, rows: 40}]) {
 	test(`rows stay inside columns - 1 with a long notice and a key hint at ${size.columns} columns`, async () => {
 		const {controller: c, h, snap} = mount(size);
+		await h.until(() => h.lastFrame() !== '');
 		await h.settle(40);
 		h.press(MARKER);
 		const idle = await snap();

@@ -64,6 +64,14 @@ export function mountHarness(element: ReactElement, size = {columns: 80, rows: 2
 			const end = Date.now() + timeoutMs;
 			while (!done() && Date.now() < end) await wait(10);
 		},
+		/** Asks something and waits `ms` from when it is drawn: its keys count from then, and the first frame can be slow. */
+		async asked(ask: () => void, ms: number) {
+			await this.until(() => this.lastFrame() !== '');
+			const before = this.lastFrame();
+			ask();
+			await this.until(() => this.lastFrame() !== before);
+			await wait(ms);
+		},
 		lastFrame: () => [...chunks].reverse().find(c => c.replace(CONTROL_ONLY, '') !== '') ?? '',
 		resize(columns: number, rows: number) {
 			Object.assign(stdout, {columns, rows});

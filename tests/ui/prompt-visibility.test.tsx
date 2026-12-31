@@ -20,9 +20,7 @@ const open = async (req: Parameters<ReturnType<typeof fakeController>['request']
 		{columns, rows},
 	);
 	cleanup.push(() => h.unmount());
-	await h.settle();
-	controller.request(req);
-	await h.settle(ARM + 60);
+	await h.asked(() => controller.request(req), ARM + 60);
 	return {controller, h};
 };
 
@@ -42,7 +40,7 @@ for (const rows of [24, 17, 12, 10, 8, 7, 6, 5, 4]) {
 		assert.match(frame, /resolves to: \/app\/package\.json/);
 		assert.match(frame, /\/app\/lnk/);
 		h.press('y');
-		await h.settle();
+		await h.until(() => controller.calls.answers.length > 0);
 		assert.deepEqual(controller.calls.answers.map(a => a.decision), [{kind: 'allow'}]);
 	});
 

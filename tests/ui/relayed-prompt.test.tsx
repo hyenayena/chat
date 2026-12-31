@@ -27,9 +27,10 @@ const relayed = () => relayRequest('a'.repeat(16), 's1', 'Fix the parser', toolR
 test('a subchat\'s question names it, also while the main chat is idle; "stop" stops neither the main turn nor its own questions', async () => {
 	const {controller, h} = await mount();
 	const first = relayed();
-	controller.request(first);
-	controller.request(toolReq({id: 'own'}));
-	await h.settle(ARM + 60);
+	await h.asked(() => {
+		controller.request(first);
+		controller.request(toolReq({id: 'own'}));
+	}, ARM + 60);
 	assert.match(h.lastFrame(), /Subchat s1: Fix the parser/);
 	h.press('s');
 	await h.settle(ARM + 60);
@@ -40,10 +41,11 @@ test('a subchat\'s question names it, also while the main chat is idle; "stop" s
 test('"stop" on the main chat\'s own question leaves the subchat\'s waiting', async () => {
 	const {controller, h} = await mount();
 	const theirs = relayed();
-	controller.request(toolReq({id: 'own'}));
-	controller.request(toolReq({id: 'own2'}));
-	controller.request(theirs);
-	await h.settle(ARM + 60);
+	await h.asked(() => {
+		controller.request(toolReq({id: 'own'}));
+		controller.request(toolReq({id: 'own2'}));
+		controller.request(theirs);
+	}, ARM + 60);
 	h.press('s');
 	await h.settle(ARM + 60);
 	assert.deepEqual(controller.calls.answers.map(a => a.id), ['own', 'own2']);
