@@ -1,6 +1,6 @@
 {
 	"name": "chat",
-	"version": "0.7.71",
+	"version": "0.7.72",
 	"category": "io",
 	"description": "Provider-neutral chat: the chat contract and the chat UI",
 	"runtime": "node",
@@ -8,7 +8,7 @@
 	"host": "^0.11.7",
 	"skills": ["skills/subchat/SKILL.md"],
 	"install": "bin/install",
-	"export": {"deny": ["reload-resume.json", "subchats.json", "recent-chats.json"]},
+	"export": {"deny": ["reload-resume.json", "subchats.json", "recent-chats.json", "open-chats.json"]},
 	"dependencies": {
 		"core": {
 			"source": "core",

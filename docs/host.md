@@ -65,4 +65,27 @@ For example, the app's link started a new session after the computer slept. The 
 | It was away longer than the log reaches | A notice (`back: 'gap'`): Ctrl+O shows the whole transcript |
 | The chat ended | The chat ends in the window with that reason |
 
-`RemoteChat` tries again (0.5 s up to every 30 s) until it is back, the chat is gone or the view left.
+`RemoteChat` tries again (0.5 s up to every 30 s) until it is back, the chat is gone or the view left. A window on the service's own machine gives up after a minute.
+
+## After a reload of modules
+
+`mod reload`, an install, an update or a new start of the whole service takes sessions down with their module. The chats stay (`src/host/comeback.ts`):
+
+| What was loaded again | What happens |
+|---|---|
+| The module of the chat's model | The windows stay where they are; the session opens again under them |
+| The chat module, or all of yena | The chats wait in `open-chats.json`; the next host opens them under the same ids, and the windows join as after a lost connection |
+
+1. A chat without its session is `away`: what the window writes waits, and a stop holds for the turn that would go on.
+2. The host of modules says that the reload is done (`yena.modules-reloaded`), and each session opens again (`bringBack`).
+3. The assistant gets a note: what was loaded again, what did not load, and which questions were open and are gone.
+
+Then the chat goes on by what it was doing:
+
+- **A turn was running:** it goes on at once, with the note. A subchat too.
+- **It was idle:** the note goes with the user's next message.
+- **It was cut off five times in a row, each within 30 s of coming back:** it waits for the user.
+- **Its module did not load:** it waits for the next reload, half an hour at most. The window shows the reason.
+- **Its module was removed:** it ends.
+
+After a new start of the service only chats left less than half an hour ago come back: those at work, shown in a window, last used, or with an answer nobody has seen.

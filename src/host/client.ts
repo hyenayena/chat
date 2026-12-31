@@ -13,6 +13,8 @@ import {type HostStream, RemoteChat} from './remote-chat.js';
 // Between attempts to join the chat again: quick at first, then every half minute until it works or the chat ends.
 const REJOIN_MS = [500, 1000, 2000, 5000, 10_000, 30_000];
 const REJOIN_ANSWER_MS = 15_000;
+// A window on the service's own machine: a reload or a new start of the service takes less; past it the service is stopped.
+const LOCAL_REJOIN_MS = 60_000;
 const OPEN_TIMEOUT_MS = 10 * 60_000;
 const HELLO_TIMEOUT_MS = 1500;
 
@@ -20,7 +22,7 @@ export class HostUnavailable extends Error {
 	override name = 'HostUnavailable';
 }
 
-export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge; uid?: number};
+export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge; uid?: number; rejoinMs?: number};
 
 /**
  * The window runs the console commands the host asks for and shows what it sends: it talks only to a socket of its own
@@ -45,7 +47,18 @@ export function trustedSocket(socketPath: string, uid = process.getuid?.() ?? -1
 export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice' | 'view'>, opts: HostOpenOptions): Promise<OpenedChat> {
 	const untrusted = trustedSocket(opts.socketPath, opts.uid);
 	if (untrusted) return Promise.reject(new HostUnavailable(untrusted));
-	return openOverStream(net.createConnection(opts.socketPath), providerId, req, env, {...opts, connecting: true});
+	const reconnect = (): Promise<HostStream> =>
+		new Promise((resolve, reject) => {
+			const why = trustedSocket(opts.socketPath, opts.uid);
+			if (why) return reject(new HostUnavailable(why));
+			const socket = net.createConnection(opts.socketPath);
+			socket.once('error', reject);
+			socket.once('connect', () => {
+				socket.off('error', reject);
+				resolve(socket);
+			});
+		});
+	return openOverStream(net.createConnection(opts.socketPath), providerId, req, env, {...opts, connecting: true, reconnect, rejoinMs: opts.rejoinMs ?? LOCAL_REJOIN_MS});
 }
 
 export type StreamOpenOptions = Omit<HostOpenOptions, 'socketPath' | 'uid'> & {
@@ -123,7 +136,7 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 					const reconnect = opts.reconnect;
 					if (reconnect) {
 						const c = chat;
-						c.setRejoin(since => void rejoin(c, reconnect, providerId, {...req, ...(env.view && {view: true})}, since, log));
+						c.setRejoin(since => void rejoin(c, reconnect, providerId, {...req, ...(env.view && {view: true})}, since, log, opts));
 					}
 					opts.onChat?.(chat);
 					resolve(openedOf(chat, f.info));
@@ -144,13 +157,15 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 class ChatGone extends Error {}
 
 /** Joins a chat again over a new stream until it works, the chat is gone (it ended meanwhile) or the view left it. */
-async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, providerId: string, req: HostOpenRequest, since: number, log: Logger): Promise<void> {
+async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, providerId: string, req: HostOpenRequest, since: number, log: Logger, {rejoinMs = Infinity}: Pick<HostOpenOptions, 'rejoinMs'>): Promise<void> {
+	const until = Date.now() + rejoinMs;
 	const id = chat.hostChatId;
 	if (id === undefined) return chat.lose('Lost the connection to yena.');
 	const closed = (): boolean => chat.state === 'closed';
 	for (let attempt = 0; !closed(); attempt++) {
 		if (attempt > 0) await new Promise(r => setTimeout(r, REJOIN_MS[Math.min(attempt - 1, REJOIN_MS.length - 1)]).unref?.());
 		if (closed()) return;
+		if (Date.now() > until) return chat.lose('Lost the connection to yena.');
 		let socket: HostStream;
 		try {
 			socket = await reconnect();

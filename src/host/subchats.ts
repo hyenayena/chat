@@ -12,6 +12,7 @@ import {usageRefusal} from '../usage-notes.js';
 import type {WorkFolder, WorkReport} from '../work.js';
 import type {FollowUpQueue} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
+import {absentProvider, type SubState} from './comeback.js';
 
 /** Subchats of one chat of the user that work or wait for their turn, those of its subchats too. */
 export const LIVE_MAX = 6;
@@ -77,6 +78,8 @@ export type SubDeps = {
 	end(chat: SubHeld, reason: string): Promise<void>;
 	/** Chats of the provider at work now, the given one left out. */
 	working(provider: ChatProvider, except: SubHeld): number;
+	/** False while the module of its provider is being loaded again: it waits. */
+	ready?(sub: Sub): boolean;
 	store: SubStore;
 	workplace: () => Promise<Workplace | undefined>;
 	provider?: (id: string) => ChatProvider | undefined;
@@ -84,6 +87,9 @@ export type SubDeps = {
 	log: Logger;
 	retryMs?: number;
 };
+
+/** The module of the provider was loaded again while it opened a chat: it is asked again. */
+export class ReloadedError extends Error {}
 
 export type StartRequest = {
 	title: string;
@@ -177,6 +183,55 @@ export class Subchats {
 			return [{id: newId(), tokens: 0, context: 0, name: r.name, title: r.title, parent, provider, ...(r.tools && {tools: r.tools}), ...(r.model && {model: r.model}), write: r.write, status: 'idle', session: r.session, inbox: [], made: [], briefed: true, ...(r.project && {project: r.project}), ...(r.worktree && {worktree: r.worktree})}];
 		});
 		if (back.length > 0) this.#subs.set(parent, [...back, ...had]);
+	}
+
+	/** The subchats of a chat, as the next host needs them. */
+	states(parent: SubHeld): SubState[] {
+		return this.of(parent).map(s => ({
+			id: s.id,
+			name: s.name,
+			title: s.title,
+			provider: s.provider.id,
+			status: s.status,
+			write: [...s.write],
+			inbox: s.inbox.map(m => ({text: m.text, ...(m.files && {files: [...m.files]})})),
+			tokens: s.tokens,
+			context: s.context,
+			...(s.model !== undefined && {model: s.model}),
+			...(s.tools && {tools: [...s.tools]}),
+			...(s.nested && {nested: true as const}),
+			...(s.mode && {mode: s.mode}),
+			...(s.project !== undefined && {project: s.project}),
+			...(s.worktree !== undefined && {worktree: s.worktree}),
+			...(s.branch !== undefined && {branch: s.branch}),
+			...(s.place && {place: [...s.place]}),
+			...(s.chat && {chat: s.chat.id}),
+			...(s.session !== undefined && {session: s.session}),
+			...(s.role !== undefined && {role: s.role}),
+			...(s.report && {report: s.report}),
+			...(s.briefed && {briefed: true as const}),
+			...(s.asksUp && {asksUp: true as const}),
+		}));
+	}
+
+	/** Puts back the subchats an earlier host had. Who took their reports is gone with it: they go to the chat. */
+	restore(parent: SubHeld, states: readonly SubState[], chatOf: (id: string) => SubHeld | undefined): void {
+		const subs = states.map(({provider, chat: id, status, ...s}): Sub => {
+			const chat = id === undefined ? undefined : chatOf(id);
+			const lost = status === 'starting' || ((status === 'working' || status === 'waiting') && !chat);
+			const sub: Sub = {...s, parent, provider: this.#d.provider?.(provider) ?? absentProvider(provider), status: lost ? 'queued' : status, made: [], ...(chat && {chat})};
+			if (chat) chat.subchat = sub;
+			return sub;
+		});
+		if (subs.length > 0) this.#subs.set(parent, subs);
+	}
+
+	/** The subchat's turn was cut off by a reload and its chat is back: `text` sends it on; none: it is given up. */
+	goOn(sub: Sub, text: string | undefined): void {
+		if (text === undefined) return this.#finish(sub, 'failed', 'Its turn was cut off by reloads of its module again and again.', 'failed');
+		sub.inbox.unshift({text});
+		sub.status = 'queued';
+		this.kick();
 	}
 
 	/** Takes a task; it starts at once or when a place is free. */
@@ -368,13 +423,19 @@ export class Subchats {
 		setImmediate(() => {
 			this.#again = false;
 			for (const sub of [...this.#subs.values()].flat()) {
-				if (sub.status !== 'queued' || !this.#place(sub)) continue;
+				if (sub.status !== 'queued' || !this.#ready(sub) || !this.#place(sub)) continue;
 				sub.status = 'starting';
 				void this.#run(sub);
 			}
 			this.#pumping = false;
 			if (this.#again) this.kick();
 		});
+	}
+
+	#ready(sub: Sub): boolean {
+		if (this.#d.ready?.(sub) === false) return false;
+		sub.provider = this.#d.provider?.(sub.provider.id) ?? sub.provider;
+		return true;
 	}
 
 	#place(sub: Sub): boolean {
@@ -414,6 +475,12 @@ export class Subchats {
 			sub.status = 'working';
 		} catch (err) {
 			if (gone()) return;
+			// Its module went away under it: it goes on when that is back.
+			if (err instanceof ReloadedError || this.#d.ready?.(sub) === false) {
+				sub.status = 'queued';
+				this.kick();
+				return;
+			}
 			const message = err instanceof Error ? err.message : String(err);
 			// The provider answers in as many chats as it may: the next turn that ends makes a place.
 			if (sub.chat && /chats are working right now/.test(message)) {

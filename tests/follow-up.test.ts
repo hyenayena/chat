@@ -94,7 +94,8 @@ function queue(over: {admit?: (o: Origin) => void; steer?: boolean} = {}) {
 		session.emit({type: 'sent', text: t});
 	};
 	const notices: string[] = [];
-	const q = new FollowUpQueue({opened: {session, admitSend: over.admit ?? key} as unknown as OpenedChat, notice: t => notices.push(t), log: noopLog, settleMs: 5});
+	const opened = {session, admitSend: over.admit ?? key} as unknown as OpenedChat;
+	const q = new FollowUpQueue({opened: () => opened, notice: t => notices.push(t), log: noopLog, settleMs: 5});
 	session.subscribe((e: ChatEvent) => void q.onEvent(e));
 	const end = (outcome: 'ok' | 'interrupted' = 'ok') => {
 		session.state = 'idle';

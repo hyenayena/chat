@@ -4,6 +4,7 @@ import type {ChatProvider, HostFeeds, OpenedChat, Origin} from '../contract/prov
 import type {ChatProfile} from '../contract/profile.js';
 import type {ProfileStore} from '../profile-store.js';
 import type {Workplace} from '../deps/workplace.js';
+import type {Away, OpenChats, Reopen} from './comeback.js';
 import type {EventLog} from './event-log.js';
 import type {FollowUpQueue} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
@@ -58,6 +59,14 @@ export type Held = {
 	subchat?: Sub;
 	// Notes the chat as one the user wrote in (not a module chat: its module opens it).
 	mark?: WriteMark;
+	// How it is opened again after its module was loaded again, and what is known of it while its session is away.
+	reopen: Reopen;
+	away?: Away;
+	// When it last came back, and how many times in a row its turn was cut off again right after.
+	backAt?: number;
+	quick?: number;
+	// It came back with no window here: the first that joins is told.
+	untold?: boolean;
 	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
 	lastActive: number;
 };
@@ -96,6 +105,8 @@ export type ChatHostDeps = {
 	/** Where the chats the user wrote in are noted, for "chat continue". */
 	recent?: RecentChats;
 	settleMs?: number;
+	/** Where the open chats are kept for the host after this one; without it they end with this one. */
+	open?: OpenChats;
 	/** Told when what waits for the user, or which windows show it, may have changed. */
 	changed?: () => void;
 };

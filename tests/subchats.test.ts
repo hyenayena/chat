@@ -13,57 +13,14 @@ import {createProfileStore, type ProfileStore} from '../src/profile-bindings.js'
 import {isFollowUp, isInteractive, readFollowUp, type ChatEvent, type HistoryMessage, type OpenEnv, type OpenRequest, type Origin, type PermissionRequest} from '../src/public.js';
 import {setShelf, type ShelfFile} from '../src/shelf.js';
 import {onUsage, setUsageGate, type UsageNote} from '../src/usage-notes.js';
-import {makeProvider, makeSession, type FakeSession} from './helpers/fake-provider.js';
+import {makeProvider} from './helpers/fake-provider.js';
+import {type Live, liveSession} from './helpers/live-session.js';
 
 const wait = (ms = 40) => new Promise<void>(r => setTimeout(r, ms));
 const user: Pick<CommandContext, 'signal' | 'caller' | 'origin'> = {};
 const assistant = {signal: new AbortController().signal, caller: 'yena'};
 
 const ask: PermissionRequest = {kind: 'tool', id: 'p1', seq: 1, toolName: 'Bash', input: {command: 'ls'}, cwd: '/w', highlights: [], defaultToNo: false, always: false, oversize: false};
-
-type Live = FakeSession & {steered: string[]; interrupts: number; answers: string[]; ask(r: PermissionRequest): void; say(text: string): void; end(outcome?: 'ok' | 'error' | 'interrupted'): void};
-
-function liveSession(id: string, over: object = {}): Live {
-	const s = makeSession({sessionId: undefined as unknown as string, ...over}) as Live & {sessionId: string | undefined; pendingPermissions: PermissionRequest[]};
-	const send = s.send.bind(s);
-	Object.assign(s, {steered: [], interrupts: 0, answers: []});
-	s.send = (text, o) => {
-		send(text, o);
-		s.state = 'running';
-		s.emit({type: 'state', state: 'running'});
-		s.emit({type: 'sent', text});
-		if (s.sessionId === undefined) {
-			s.sessionId = id;
-			s.emit({type: 'ui', event: {kind: 'session', sessionId: id}});
-		}
-	};
-	s.steer = text => {
-		s.steered.push(text);
-		s.emit({type: 'sent', text});
-	};
-	s.say = text => s.emit({type: 'ui', event: {kind: 'text', messageId: 'm', text}});
-	s.end = (outcome: 'ok' | 'error' | 'interrupted' = 'ok') => {
-		s.state = 'idle';
-		s.emit({type: 'turn-end', outcome});
-		s.emit({type: 'state', state: 'idle'});
-	};
-	s.ask = r => {
-		s.pendingPermissions = [...s.pendingPermissions, r];
-		s.emit({type: 'permission-requested', request: r, pending: s.pendingPermissions.length});
-	};
-	s.answerPermission = (pid, d) => {
-		if (!s.pendingPermissions.some(r => r.id === pid)) return false;
-		s.answers.push(`${pid}:${d.kind}`);
-		s.pendingPermissions = s.pendingPermissions.filter(r => r.id !== pid);
-		s.emit({type: 'permission-resolved', id: pid, pending: s.pendingPermissions.length});
-		return true;
-	};
-	s.interrupt = async () => {
-		s.interrupts++;
-		if (s.state === 'running') s.end('interrupted');
-	};
-	return s;
-}
 
 async function setup(o: {isolated?: boolean; bridge?: (req: CommandRunRequest) => Promise<CommandRunResult>; mode?: string; profiles?: ProfileStore; history?: HistoryMessage[]} = {}) {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'subchats-'));
