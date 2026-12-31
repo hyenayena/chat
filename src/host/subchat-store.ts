@@ -1,7 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {isToolName} from '../contract/tool-scope.js';
-import {WORK_MARKS, type WorkMark} from '../work.js';
+import {WORK_MARKS, type WorkMark, type WorkTimes} from '../work.js';
 import {writeFileAtomic} from '../deps/host.js';
 
 /** What stays of a subchat after its chat closed: whose it was, and what it may write when it is opened again. */
@@ -28,6 +28,8 @@ export type SubRecord = {
 	tokens?: number;
 	ms?: number;
 	called?: number;
+	agentTokens?: number;
+	times?: WorkTimes;
 	at: number;
 };
 
@@ -36,6 +38,10 @@ const MAX = 1000;
 const ID = /^[A-Za-z0-9._-]{1,200}$/;
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+export const isTimes = (v: unknown): v is WorkTimes => {
+	const t = v as Partial<WorkTimes> | null | undefined;
+	return typeof t === 'object' && t !== null && [t.work, t.people, t.answer, t.queue].every(isCount);
+};
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v !== '' && v.length <= max;
 
 function parse(v: unknown): SubRecord | undefined {
@@ -65,6 +71,8 @@ function parse(v: unknown): SubRecord | undefined {
 		...(isCount(r.tokens) && {tokens: r.tokens}),
 		...(isCount(r.ms) && {ms: r.ms}),
 		...(isCount(r.called) && {called: r.called}),
+		...(isCount(r.agentTokens) && {agentTokens: r.agentTokens}),
+		...(isTimes(r.times) && {times: {work: r.times.work, people: r.times.people, answer: r.times.answer, queue: r.times.queue}}),
 	};
 }
 

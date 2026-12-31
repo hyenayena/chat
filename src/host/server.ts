@@ -1020,8 +1020,12 @@ export class ChatHost {
 	#count(held: Held, usage: TurnUsage): void {
 		const sub = held.subchat?.chat === held ? held.subchat : undefined;
 		const session = (sub ? (this.#subs!.mainOf(held) as Held) : held).opened.session.sessionId;
-		const model = usage.model ?? held.opened.session.model;
-		noteUsage({...usage, ...(model !== undefined && {model}), provider: held.provider.id, purpose: sub ? 'subchat' : 'chat', ...(sub?.role !== undefined && {role: sub.role}), ...(session !== undefined && {session})});
+		const {agents = [], ...own} = usage;
+		const model = own.model ?? held.opened.session.model;
+		const whose = {provider: held.provider.id, purpose: sub ? 'subchat' : 'chat', ...(sub && {work: sub.name}), ...(sub?.role !== undefined && {role: sub.role}), ...(session !== undefined && {session})};
+		if (own.calls > 0 || agents.length === 0) noteUsage({...own, ...(model !== undefined && {model}), ...whose});
+		// Each on its own model, which is often a smaller one than the chat's.
+		for (const {type, runs, failed, stopped, tools, ms, ...took} of agents) noteUsage({...took, ...whose, agent: {type, runs, failed, stopped, tools, ms}});
 	}
 
 	#onEvent(held: Held, e: ChatEvent): void {

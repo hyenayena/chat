@@ -88,3 +88,15 @@ test('a click finds its row; clocks go on between the trees; what is gone is not
 	assert.equal(next.selected, undefined);
 	assert.deepEqual([...next.folds.keys()], ['lead']);
 });
+
+test('what the agents took stands beside them when there is room; who waits long says how long', () => {
+	const nodes = [node('code', {role: 'coder', agents: 2, tokens: 30_000, agentTokens: 12_000}), node('asks', {role: 'coder', status: 'asks', doing: 'npm test', waits: 720_000}), node('new', {role: 'coder', status: 'asks', doing: 'ls', waits: 60_000})];
+	const wide = rowsOf(viewOf(nodes)).join('\n');
+	assert.match(wide, /✦ 2 12k\s+1m\s+30k/);
+	assert.match(wide, /asks for 12m: npm test/);
+	assert.match(wide, /asks: ls/);
+	assert.match(rowsOf(viewOf(nodes), {now: 300_000}).join('\n'), /asks for 6m: ls/);
+	assert.doesNotMatch(rowsOf(viewOf(nodes), {columns: 85}).join('\n'), /12k/);
+	for (const r of rowsOf(viewOf(nodes))) assert.ok(stringCells(r) <= 109);
+	assert.equal(rowsOf(viewOf(nodes)).length, rowsOf(viewOf(nodes), {now: 300_000}).length);
+});

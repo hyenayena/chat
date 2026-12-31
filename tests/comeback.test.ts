@@ -334,6 +334,8 @@ test('work on two levels goes on after a reload of the chat module: who gave it,
 		const coder = await subs.start(lead.chat!, {title: 'Coder', task: 'code', provider: t.now.provider, agents: [], asksUp: true, role: 'coder'});
 		await wait();
 		subs.mark(coder, 'asks');
+		Object.assign(coder, {tokens: 900, agentTokens: 400});
+		const before = subs.took(coder);
 		await t.host.close({keep: true});
 		t.back();
 		await t.up();
@@ -343,6 +345,9 @@ test('work on two levels goes on after a reload of the chat module: who gave it,
 		assert.deepEqual(again.subs.of(again.main).map(s => s.name), ['s1']);
 		const [one, two] = again.subs.allOf(again.main);
 		assert.deepEqual([one!.name, two!.name, two!.up === one!.id, two!.parent === one!.chat, two!.mark], ['s1', 's1.1', true, true, 'asks']);
+		const after = again.subs.took(two!);
+		assert.deepEqual([after.tokens, after.agentTokens], [900, 400]);
+		assert.ok(before.ms.work > 0 && after.ms.work >= before.ms.work, 'its times go on');
 		assert.deepEqual(again.subs.tree(again.main).map(n => [n.name, n.role, n.context]), [['s1', 'leader', 'the whole job'], ['s1.1', 'coder', 'code']]);
 		const opened = t.now.opens.filter(r => r.asksUp);
 		assert.deepEqual(opened.map(r => r.agents), [['explore'], undefined]);

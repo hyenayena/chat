@@ -1,10 +1,10 @@
-import type {TurnUsage} from './contract/usage.js';
+import type {AgentRuns, TurnUsage} from './contract/usage.js';
 
 /**
  * What the models take, as it is told by whoever starts them, the same for every provider. The `usage` module keeps it;
  * without that module it is only passed on to nobody.
  */
-export type UsageNote = TurnUsage & {
+export type UsageNote = Omit<TurnUsage, 'agents'> & {
 	provider: string;
 	/** What it was for: `chat`, `subchat`, or an extra call yena makes itself (`EXTRA_CALLS`). */
 	purpose: string;
@@ -12,6 +12,10 @@ export type UsageNote = TurnUsage & {
 	role?: string;
 	/** The session of the user's chat it belongs to. */
 	session?: string;
+	/** The work it was for, as the console names it (s1.2). */
+	work?: string;
+	/** It is what the provider's own agents of one type took, and how their runs went. */
+	agent?: AgentRuns & {type: string};
 };
 
 /** Calls of a model that no message asked for; each can be switched off. */

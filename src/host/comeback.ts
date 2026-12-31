@@ -10,9 +10,10 @@ import {isToolName} from '../contract/tool-scope.js';
 import {writeFileAtomicSync} from '../deps/host.js';
 import {errClass} from '../log.js';
 import type {Held} from './held.js';
-import {WORK_MARKS, type WorkMark} from '../work.js';
+import {WORK_MARKS, type WorkMark, type WorkTimes} from '../work.js';
 import {CHAT_ID, ORIGINS} from './wire.js';
-import {type SubStatus, TASK_MAX} from './subchats.js';
+import {isTimes} from './subchat-store.js';
+import {noTimes, type SubStatus, TASK_MAX} from './subchats.js';
 
 /**
  * Chats come back after their module, or all of yena, was loaded again: what is open is kept here (in memory while the
@@ -69,6 +70,8 @@ export type SubState = {
 	doing?: string;
 	called: number;
 	worked: number;
+	agentTokens: number;
+	times: WorkTimes;
 };
 
 export type ChatState = {
@@ -156,6 +159,8 @@ function readSub(v: unknown): SubState | undefined {
 		...(isStr(v['doing'], 2000) && {doing: v['doing']}),
 		called: isNum(v['called']) ? v['called'] : 0,
 		worked: isNum(v['worked']) ? v['worked'] : 0,
+		agentTokens: isNum(v['agentTokens']) ? v['agentTokens'] : 0,
+		times: isTimes(v['times']) ? v['times'] : noTimes(),
 	};
 }
 

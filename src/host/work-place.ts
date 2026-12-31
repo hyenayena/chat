@@ -36,6 +36,9 @@ export function workPlaceOf({from, main, self, assistant, subs}: Giver, host: Pl
 				get tokens() {
 					return sub.tokens;
 				},
+				get took() {
+					return subs.took(sub);
+				},
 				get folder() {
 					return folderOf(sub).folder;
 				},

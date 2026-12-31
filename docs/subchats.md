@@ -42,7 +42,11 @@ A subchat can be given only some tools (`OpenRequest.tools`, `src/contract/tool-
 
 ## What it costs
 
-Each turn tells what it took (`usage` of `turn-end`). The chat host passes that on with the provider, the model, the purpose, the role and the user's chat (`onUsage` in `src/usage-notes.ts`), and asks `usageRefusal` before it starts a subchat, a turn for a report, or an extra call. The `usage` module keeps the numbers and the user's limits; without it nothing is refused. The user's own messages never ask.
+Each turn tells what it took (`usage` of `turn-end`). The chat host passes that on with the provider, the model, the purpose, the role, the work (`s1.2`) and the user's chat (`onUsage` in `src/usage-notes.ts`), and asks `usageRefusal` before it starts a subchat, a turn for a report, or an extra call. The `usage` module keeps the numbers and the user's limits; without it nothing is refused. The user's own messages never ask.
+
+What a provider's own agents took is apart from the turn's own numbers (`usage.agents`), by their type and their model, with how their runs went, and becomes a note of its own (`agent`). Only claude has such agents.
+
+`WorkItem.took` says what one piece of work took so far: its tokens (`agentTokens`: the part its agents took) and where its time went, in ms: `work`, `people` (it waits for the chats it gave work to), `answer` (a question or a permission) and `queue`. The tokens of work are what its context grew by, counted the same way for every provider, plus what its agents read and wrote anew.
 
 ## Work for other modules
 

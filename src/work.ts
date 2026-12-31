@@ -4,6 +4,11 @@ import type {CallerContext} from './follow-ups.js';
 /** The folder work is done in: a git worktree of an isolated project. */
 export type WorkFolder = {project: string; dir: string; branch?: string; write: readonly string[]};
 
+/** Where the time of work went, in ms: at work, for the chats it gave work to, for an answer or a permission, for its turn. */
+export type WorkTimes = {work: number; people: number; answer: number; queue: number};
+/** What work took so far. `agentTokens`: the part of `tokens` that its provider's own agents took. */
+export type WorkTook = {tokens: number; agentTokens: number; ms: WorkTimes};
+
 export type WorkReport = {
 	/** `done`, `failed`, `stopped`, `timed out`, `usage limit`…: how the turn ended, not whether the work is good. */
 	status: string;
@@ -55,6 +60,7 @@ export type WorkItem = {
 	readonly id: string;
 	readonly name: string;
 	readonly tokens: number;
+	readonly took: WorkTook;
 	readonly folder: WorkFolder | undefined;
 	/** Its sign-in takes messages that no user wrote: reports, work sent back. False: ask the user first. */
 	readonly followUps: boolean;

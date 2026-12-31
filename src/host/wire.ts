@@ -334,6 +334,7 @@ export function readTeamTree(v: unknown): TeamTree {
 			const s = optStr(n[key], key, TEAM_LINE);
 			if (s !== undefined) out[key] = s;
 		}
+		for (const key of ['agentTokens', 'waits'] as const) if (n[key] !== undefined) out[key] = amount(n[key], key);
 		return out;
 	}, TEAM_NODES);
 	return {...(self !== undefined && {self}), ...(main !== undefined && {main}), ...(isRec(lead) && {lead: {provider: str(lead['provider'], 'provider', 200), ...(leadModel !== undefined && {model: leadModel})}}), nodes};

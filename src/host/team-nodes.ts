@@ -49,6 +49,8 @@ export function nodeOf(sub: Sub, now: number): TeamNode {
 		ms: Math.max(0, sub.worked + (sub.since === undefined ? 0 : now - sub.since)),
 		tokens: sub.tokens,
 		agents: sub.called,
+		...(sub.agentTokens > 0 && {agentTokens: sub.agentTokens}),
+		...((sub.phase === 'answer' || sub.phase === 'queue') && {waits: Math.max(0, now - sub.phaseAt)}),
 		...(sub.session !== undefined && {session: sub.session}),
 	};
 }
@@ -72,6 +74,7 @@ export function pastNodes(records: readonly SubRecord[], main: string, back: rea
 					ms: r.ms ?? 0,
 					tokens: r.tokens ?? 0,
 					agents: r.called ?? 0,
+					...(r.agentTokens !== undefined && r.agentTokens > 0 && {agentTokens: r.agentTokens}),
 					session: r.session,
 				}],
 	);

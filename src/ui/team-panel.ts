@@ -22,7 +22,7 @@ export type TeamRow = {key?: string; text: string};
 export type TeamLayout = {height: number; rows: string[]; keys: readonly string[]; hit(x: number, y: number): string | undefined};
 
 export const TEAM_ROOT = 'root';
-export const TEAM = {minColumns: 40, modelColumns: 60, wideColumns: 78, nameCells: 18, modelCells: 15, contextRows: 2, keysRows: 24} as const;
+export const TEAM = {minColumns: 40, modelColumns: 60, wideColumns: 78, agentColumns: 96, waitMs: 5 * 60_000, nameCells: 18, modelCells: 15, contextRows: 2, keysRows: 24} as const;
 const REST = 'rest:';
 
 export const initialTeam = (): TeamView => ({tree: NO_TEAM, at: 0, talking: false, folds: new Map()});
@@ -193,6 +193,8 @@ export function layoutTeam(view: TeamView, look: TeamLook): TeamLayout {
 	const {nodes} = tree;
 	const since = Math.max(0, look.now - view.at);
 	const time = (n: TeamNode): number => n.ms + (isWorking(n) ? since : 0);
+	// Said only once it is long: whoever asks must not be forgotten.
+	const waited = (n: TeamNode): string => (n.waits !== undefined && n.waits + since >= TEAM.waitMs ? ` ${shortTime(n.waits + since)}` : '');
 	const working = nodes.filter(n => n.status === 'working' || n.status === 'waiting').length;
 	const asking = nodes.filter(n => n.status === 'asks').length;
 	const longest = Math.max(...nodes.map(time));
@@ -207,8 +209,10 @@ export function layoutTeam(view: TeamView, look: TeamLook): TeamLayout {
 
 	const showModel = width >= TEAM.modelColumns;
 	const wide = width >= TEAM.wideColumns;
-	const right = (agents: number, ms: number | undefined, spent: number): Cell[] => [
-		...(wide ? [{text: ` ${padEnd(agents > 0 ? `${glyph('toolAgent', {ascii})} ${agents}` : '', 5)}`, tone: 'accent' as const}] : []),
+	// Room for what the agents took as well, when any took something.
+	const agentCells = width >= TEAM.agentColumns && nodes.some(n => n.agentTokens) ? 11 : 5;
+	const right = (agents: number, ms: number | undefined, spent: number, byAgents = 0): Cell[] => [
+		...(wide ? [{text: ` ${padEnd(agents > 0 ? `${glyph('toolAgent', {ascii})} ${agents}${agentCells > 5 && byAgents > 0 ? ` ${shortCount(byAgents)}` : ''}` : '', agentCells)}`, tone: 'accent' as const}] : []),
 		{text: padStart(ms === undefined ? '' : shortTime(ms), 7), tone: 'muted'},
 		...(wide ? [{text: padStart(spent > 0 ? shortCount(spent) : '', 7), tone: 'frame' as const}] : []),
 	];
@@ -244,8 +248,8 @@ export function layoutTeam(view: TeamView, look: TeamLook): TeamLayout {
 		const title = look.scrub(node.title).replace(/\s+/g, ' ');
 		const named = node.role !== undefined;
 		const about =
-			node.status === 'asks' ? `asks: ${doing || title}`
-			: node.status === 'queued' ? `${named ? `${title} · ` : ''}waits for its turn`
+			node.status === 'asks' ? `asks${waited(node) && ` for${waited(node)}`}: ${doing || title}`
+			: node.status === 'queued' ? `${named ? `${title} · ` : ''}waits for its turn${waited(node)}`
 			: node.status === 'waiting' ? `${named ? `${title} · ` : ''}waits for its people`
 			: named ? [title, doing].filter(Boolean).join(' · ') : doing || (quiet ? WORDS[node.status] : 'starting');
 		return line(
@@ -253,7 +257,7 @@ export function layoutTeam(view: TeamView, look: TeamLook): TeamLayout {
 			{text: `${capital(look.scrub(node.role ?? node.title))}${node.id === tree.self ? ' (here)' : ''}${i.hidden > 0 ? ` ${arrow(false)}${i.hidden}` : ''}`, bold: true, ...(view.selected === i.key ? {tone: 'focus' as const} : quiet && {tone: 'muted' as const})},
 			whoName(node.provider, node.model),
 			{text: about, ...(node.status === 'asks' ? {tone: 'warn' as const} : quiet && {tone: 'muted' as const})},
-			right(node.agents, node.status === 'queued' ? undefined : time(node), node.tokens),
+			right(node.agents, node.status === 'queued' ? undefined : time(node), node.tokens, node.agentTokens),
 		);
 	};
 

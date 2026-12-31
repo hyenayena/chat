@@ -597,7 +597,12 @@ test('what a turn took is told with its purpose, role and the chat of the user',
 		await wait();
 		t.sessions[1]!.emit({type: 'turn-end', outcome: 'ok', usage});
 		assert.deepEqual(notes.map(({provider, purpose, role, session, model, input}) => ({provider, purpose, role, session, model, input}))[0], {provider: 'fake', purpose: 'chat', role: undefined, session: 'session-1', model: 'big', input: 10});
-		assert.deepEqual([notes[1]!.purpose, notes[1]!.role, notes[1]!.session], ['subchat', 'coder', 'session-1']);
+		assert.deepEqual([notes[1]!.purpose, notes[1]!.role, notes[1]!.session, notes[1]!.work], ['subchat', 'coder', 'session-1', 's1']);
+		// Its agents apart, on their own model.
+		const runs = {runs: 2, failed: 1, stopped: 0, tools: 9, ms: 5000};
+		t.sessions[1]!.emit({type: 'turn-end', outcome: 'ok', usage: {...usage, agents: [{...usage, input: 70, type: 'Explore', model: 'small', ...runs}]}});
+		assert.deepEqual(notes.slice(2).map(n => [n.model, n.input, n.work, n.agent]), [[t.sessions[1]!.model, 10, 's1', undefined], ['small', 70, 's1', {type: 'Explore', ...runs}]]);
+		assert.ok(!('agents' in notes[2]!));
 	} finally {
 		off();
 		await t.done();
@@ -644,6 +649,49 @@ test('a module shows a picture in the chat of the user', async () => {
 		await wait();
 		const shown = seen.flatMap(e => (e.type === 'ui' && e.event.kind === 'file' ? [e.event.file] : []));
 		assert.deepEqual(shown.map(f => [f.name, f.mediaType]), [['cat.png', 'image/png']]);
+	} finally {
+		await t.done();
+	}
+});
+
+test('work tells what its agents took and where its time went: at work, for its people, for an answer', async () => {
+	const t = await setup();
+	try {
+		const main = await t.open();
+		main.session.send('go');
+		await wait();
+		const {subs, main: held} = t.host.subchats(user);
+		const sub = await subs.start(held, {title: 'x', task: 'x', provider: t.fake.provider, nested: true});
+		await wait();
+		const s = t.sessions[1]!;
+		const agents = {calls: 1, input: 100, cacheWrite: 200, cacheRead: 9000, output: 50};
+		Object.assign(s, {usage: {main: agents, agents}});
+		s.say('reading');
+		s.say('reading on');
+		assert.deepEqual([subs.took(sub).tokens, subs.took(sub).agentTokens], [350, 350], 'each token once, without what came from the cache');
+		s.ask(ask);
+		// The window is told at most every 250 ms.
+		await wait(330);
+		assert.ok(treeOf(main).nodes[0]!.waits! >= 150);
+		assert.equal(treeOf(main).nodes[0]!.agentTokens, 350);
+		s.answerPermission('p1', {kind: 'allow'} as never);
+		const waited = subs.took(sub).ms;
+		assert.ok(waited.answer >= 100 && waited.work >= 20 && waited.people === 0, JSON.stringify(waited));
+		await wait(60);
+		const later = subs.took(sub).ms;
+		assert.equal(later.answer, waited.answer);
+		assert.ok(later.work >= waited.work + 50);
+		const child = await subs.start(sub.chat!, {title: 'y', task: 'y', provider: t.fake.provider});
+		await wait();
+		s.say('waiting');
+		s.end();
+		await wait(100);
+		assert.ok(subs.took(sub).ms.people >= 80);
+		await subs.stop(child);
+		await subs.stop(sub);
+		const end = subs.took(sub);
+		await wait(50);
+		assert.deepEqual(subs.took(sub), end, 'nothing runs on after the end');
 	} finally {
 		await t.done();
 	}

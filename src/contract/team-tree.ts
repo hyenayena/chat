@@ -22,9 +22,14 @@ export type TeamNode = {
 	context?: string;
 	/** How long it works, or worked. Not a time of day: a window may run on another computer. */
 	ms: number;
+	/** With those of its agents. */
 	tokens: number;
 	/** Agents of its own that it called. */
 	agents: number;
+	/** What those agents took of `tokens`. */
+	agentTokens?: number;
+	/** How long it waits now for an answer, or for its turn. */
+	waits?: number;
 	session?: string;
 };
 

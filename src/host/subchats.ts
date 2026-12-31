@@ -13,7 +13,8 @@ import {errClass} from '../log.js';
 import {toolOneLiner} from '../ui/tool-args.js';
 import {shelfFiles, theShelf, withFiles, type ShelfFile} from '../shelf.js';
 import {usageRefusal} from '../usage-notes.js';
-import type {WorkFolder, WorkMark, WorkReport} from '../work.js';
+import {newTokens} from '../contract/usage.js';
+import type {WorkFolder, WorkMark, WorkReport, WorkTimes, WorkTook} from '../work.js';
 import type {FollowUpQueue} from './follow-up-queue.js';
 import {absentProvider, type SubState} from './comeback.js';
 import type {SubRecord, SubStore} from './subchat-store.js';
@@ -61,10 +62,19 @@ export type Sub = {
 	called: number;
 	worked: number;
 	since?: number;
+	// Where its time went, what it does or waits for now, and since when.
+	times: WorkTimes;
+	phase?: keyof WorkTimes;
+	phaseAt: number;
+	// A permission or a question of it waits for the user.
+	asking?: boolean;
 	// Takes its reports; without it they go to the chat that started it.
 	onReport?: (report: WorkReport) => void;
 	// What its answers took, about (`#count`).
 	tokens: number;
+	// The part of it that its provider's agents took, and how much of that its open chat has told.
+	agentTokens: number;
+	agentSeen: number;
 	context: number;
 	mode?: ChatMode;
 	project?: string;
@@ -154,6 +164,25 @@ const newId = (): string => randomBytes(8).toString('hex');
 const LIVE: readonly SubStatus[] = ['queued', 'starting', 'working', 'waiting'];
 const isLive = (s: Sub): boolean => LIVE.includes(s.status);
 
+export const noTimes = (): WorkTimes => ({work: 0, people: 0, answer: 0, queue: 0});
+
+function phaseOf(s: Sub): keyof WorkTimes | undefined {
+	if (s.asking && isLive(s)) return 'answer';
+	switch (s.status) {
+		case 'queued':
+			return 'queue';
+		case 'starting':
+		case 'working':
+			return 'work';
+		case 'waiting':
+			return s.mark === 'asks' ? 'answer' : 'people';
+		case 'idle':
+			return s.mark === 'asks' ? 'answer' : undefined;
+		default:
+			return undefined;
+	}
+}
+
 export const folderOf = (sub: Sub): {folder?: WorkFolder} =>
 	sub.worktree !== undefined && sub.project !== undefined ? {folder: {project: sub.project, dir: sub.worktree, write: sub.place ?? sub.write, ...(sub.branch !== undefined && {branch: sub.branch})}} : {};
 
@@ -215,6 +244,7 @@ export class Subchats {
 	/** What the report of a subchat means, for the widget. */
 	mark(sub: Sub, mark: WorkMark): void {
 		sub.mark = mark;
+		this.#phase(sub);
 		this.#remember(sub);
 		this.#d.changed?.(sub.main);
 	}
@@ -260,8 +290,27 @@ export class Subchats {
 		if (!subs.includes(sub)) this.#shown.set(sub.main, [...subs, sub]);
 	}
 
+	/** What it took up to now. */
+	took(sub: Sub): WorkTook {
+		const ms = {...sub.times};
+		if (sub.phase) ms[sub.phase] += Math.max(0, this.#now() - sub.phaseAt);
+		return {tokens: sub.tokens, agentTokens: sub.agentTokens, ms};
+	}
+
+	/** Puts the time since the last change where it belongs. */
+	#phase(sub: Sub): void {
+		const next = phaseOf(sub);
+		if (next === sub.phase) return;
+		sub.times = this.took(sub).ms;
+		sub.phaseAt = this.#now();
+		if (next) sub.phase = next;
+		else delete sub.phase;
+	}
+
 	/** Its clock goes while it works or waits for its own subchats. */
 	#clock(sub: Sub): void {
+		if (!isLive(sub)) delete sub.asking;
+		this.#phase(sub);
 		if (isLive(sub)) sub.since ??= this.#now();
 		else if (sub.since !== undefined) {
 			sub.worked += this.#now() - sub.since;
@@ -283,7 +332,7 @@ export class Subchats {
 		const back = records.flatMap((r): Sub[] => {
 			const provider = r.provider === parent.provider.id ? parent.provider : this.#d.provider?.(r.provider);
 			if (r.name === undefined || !provider || had.some(s => s.name === r.name || s.session === r.session)) return [];
-			return [{id: newId(), main: this.mainOf(parent), ...(parent.subchat && {up: parent.subchat.id}), called: r.called ?? 0, worked: r.ms ?? 0, ...(r.role && {role: r.role}), ...(r.given && {given: r.given}), ...(r.mark && {mark: r.mark}), ...(r.agents && {agents: r.agents}), tokens: r.tokens ?? 0, context: 0, name: r.name, title: r.title, parent, provider, ...(r.tools && {tools: r.tools}), ...(r.model && {model: r.model}), write: r.write, status: 'idle', session: r.session, inbox: [], made: [], briefed: true, ...(r.project && {project: r.project}), ...(r.worktree && {worktree: r.worktree})}];
+			return [{id: newId(), main: this.mainOf(parent), ...(parent.subchat && {up: parent.subchat.id}), called: r.called ?? 0, worked: r.ms ?? 0, ...(r.role && {role: r.role}), ...(r.given && {given: r.given}), ...(r.mark && {mark: r.mark}), ...(r.agents && {agents: r.agents}), tokens: r.tokens ?? 0, agentTokens: r.agentTokens ?? 0, agentSeen: 0, times: r.times ?? noTimes(), phaseAt: 0, context: 0, name: r.name, title: r.title, parent, provider, ...(r.tools && {tools: r.tools}), ...(r.model && {model: r.model}), write: r.write, status: 'idle', session: r.session, inbox: [], made: [], briefed: true, ...(r.project && {project: r.project}), ...(r.worktree && {worktree: r.worktree})}];
 		});
 		if (back.length > 0) this.#subs.set(parent, [...back, ...had]);
 		const main = this.mainOf(parent);
@@ -331,6 +380,8 @@ export class Subchats {
 			...(s.doing !== undefined && {doing: s.doing}),
 			called: s.called,
 			worked: s.worked + (s.since === undefined ? 0 : this.#now() - s.since),
+			agentTokens: s.agentTokens,
+			times: this.took(s).ms,
 		}));
 	}
 
@@ -342,8 +393,9 @@ export class Subchats {
 		const subs = states.map(({provider, chat: _chat, status, up = parent.subchat?.id, ...s}): Sub => {
 			const chat = chats.get(s.id);
 			const lost = status === 'starting' || ((status === 'working' || status === 'waiting') && !chat);
-			const sub: Sub = {...s, main, ...(up !== undefined && {up}), parent: (up !== undefined && chats.get(up)) || parent, provider: this.#d.provider?.(provider) ?? absentProvider(provider), status: lost ? 'queued' : status, made: [], ...(chat && {chat})};
+			const sub: Sub = {...s, main, ...(up !== undefined && {up}), parent: (up !== undefined && chats.get(up)) || parent, provider: this.#d.provider?.(provider) ?? absentProvider(provider), status: lost ? 'queued' : status, agentSeen: 0, phaseAt: this.#now(), made: [], ...(chat && {chat})};
 			if (isLive(sub)) sub.since = this.#now();
+			this.#phase(sub);
 			if (chat) chat.subchat = sub;
 			return sub;
 		});
@@ -391,6 +443,10 @@ export class Subchats {
 			parent,
 			provider: req.provider,
 			tokens: 0,
+			agentTokens: 0,
+			agentSeen: 0,
+			times: noTimes(),
+			phaseAt: 0,
 			context: 0,
 			main,
 			called: 0,
@@ -416,6 +472,7 @@ export class Subchats {
 		};
 		if (!parent.subchat) this.#subs.set(parent, [...all, sub]);
 		this.#show(sub);
+		this.#phase(sub);
 		this.#d.changed?.(main);
 		this.#d.log.info('subchat asked for', {provider: req.provider.id, worktree: req.project !== undefined, live: live.length + 1});
 		this.kick();
@@ -430,11 +487,13 @@ export class Subchats {
 		const session = sub.chat?.opened.session;
 		if (files.length === 0 && sub.status === 'working' && session?.state === 'running' && session.steer && session.pendingPermissions.length === 0) {
 			session.steer(text);
+			this.#phase(sub);
 			this.#d.changed?.(sub.main);
 			return;
 		}
 		sub.inbox.push({text, ...(files.length > 0 && {files})});
 		if (sub.status !== 'working' && sub.status !== 'starting') sub.status = 'queued';
+		this.#phase(sub);
 		this.kick();
 	}
 
@@ -491,13 +550,30 @@ export class Subchats {
 		if (e.type === 'turn-end' || (e.type === 'state' && e.state !== 'running')) this.kick();
 	}
 
+	/** Its provider counts its agents as they go; the count begins anew with each chat it opens. */
+	#agentsOf(sub: Sub, chat: SubHeld): void {
+		const agents = chat.opened.session.usage?.agents;
+		const now = agents ? newTokens(agents) : 0;
+		if (now === sub.agentSeen) return;
+		const more = now > sub.agentSeen ? now - sub.agentSeen : now;
+		sub.agentSeen = now;
+		sub.agentTokens += more;
+		sub.tokens += more;
+		this.#d.changed?.(sub.main);
+	}
+
 	#track(sub: Sub, chat: SubHeld, e: ChatEvent): void {
+		this.#agentsOf(sub, chat);
 		// Its provider should have closed the tool; nobody would see the question, so the model is told where to ask.
 		if (e.type === 'permission-requested' && e.request.kind === 'question' && sub.asksUp) {
 			chat.opened.session.answerPermission(e.request.id, {kind: 'deny', reason: ASKS_UP});
 			return;
 		}
-		if (e.type === 'permission-requested' || e.type === 'permission-resolved') return this.#d.changed?.(sub.main);
+		if (e.type === 'permission-requested' || e.type === 'permission-resolved') {
+			sub.asking = e.pending > 0;
+			this.#phase(sub);
+			return this.#d.changed?.(sub.main);
+		}
 		if (e.type === 'ui' && e.event.kind === 'tool-use') {
 			if (SPAWN_TOOLS.has(e.event.name)) sub.called++;
 			sub.doing = oneLine(toolOneLiner(e.event.name, e.event.input, chat.opened.scrub));
@@ -581,7 +657,7 @@ export class Subchats {
 		const parent = this.#every().find(s => s.id === sub.up)?.session ?? sub.parent.opened.session.sessionId;
 		if (sub.session === undefined || this.#closed) return;
 		void this.#d.store
-			.put({session: sub.session, provider: sub.provider.id, title: sub.title, write: sub.write, at: Date.now(), name: sub.name, ...(parent && {parent}), ...(sub.project && {project: sub.project}), ...(sub.worktree && {worktree: sub.worktree}), ...(sub.tools && {tools: [...sub.tools]}), ...(sub.model && {model: sub.model}), ...(sub.agents && {agents: [...sub.agents]}), ...(sub.role && {role: sub.role}), ...(sub.given && {given: sub.given}), ...(sub.mark && {mark: sub.mark}), ...((sub.status === 'idle' || sub.status === 'failed') && {ended: sub.status}), tokens: sub.tokens, ms: sub.worked, called: sub.called})
+			.put({session: sub.session, provider: sub.provider.id, title: sub.title, write: sub.write, at: Date.now(), name: sub.name, ...(parent && {parent}), ...(sub.project && {project: sub.project}), ...(sub.worktree && {worktree: sub.worktree}), ...(sub.tools && {tools: [...sub.tools]}), ...(sub.model && {model: sub.model}), ...(sub.agents && {agents: [...sub.agents]}), ...(sub.role && {role: sub.role}), ...(sub.given && {given: sub.given}), ...(sub.mark && {mark: sub.mark}), ...((sub.status === 'idle' || sub.status === 'failed') && {ended: sub.status}), tokens: sub.tokens, ms: sub.worked, called: sub.called, agentTokens: sub.agentTokens, times: this.took(sub).ms})
 			.catch(err => this.#d.log.warn('subchat not recorded', {err: errClass(err)}));
 	}
 
@@ -633,6 +709,7 @@ export class Subchats {
 				);
 				if (gone()) return void (await this.#d.end(chat, 'the subchat was stopped'));
 				sub.chat = chat;
+				sub.agentSeen = 0;
 				// Some providers have the session at once and never tell of it again.
 				this.#named(sub, chat.opened.session.sessionId);
 				chat.opened.session.setTitle?.(sub.title);

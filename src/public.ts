@@ -23,7 +23,7 @@ export {isToolName, meetScopes, MODEL_TOOLS, scopeBridge, scopeCovers, usesConso
 export {setShelf, type Shelf, type ShelfFile} from './shelf.js';
 export {EXTRA_CALLS, noteUsage, onUsage, setUsageGate, usageRefusal, type ExtraCall, type UsageNote} from './usage-notes.js';
 export {chatLimit, setChatLimit} from './chat-limit.js';
-export {workFrom, type WorkFolder, type WorkItem, type WorkMark, type WorkPlace, type WorkReport, type WorkRequest} from './work.js';
+export {workFrom, type WorkFolder, type WorkItem, type WorkMark, type WorkPlace, type WorkReport, type WorkRequest, type WorkTimes, type WorkTook} from './work.js';
 export {bindToChat, followUps, type FollowUpChannel, type FollowUpRequest, type FollowUpTarget} from './follow-ups.js';
 export {sendWithTime} from './send-time.js';
 export * from './contract/scrub.js';
