@@ -21,7 +21,7 @@ import {makeScrub} from './contract/scrub.js';
 import type {PhraseMotion} from './ui/phrase-motion.js';
 
 export const NEEDS_MOUNT_MESSAGE = '"chat" needs an interface that can show views';
-export const UI_MISSING_MESSAGE = 'The chat interface dependencies (ink, react) are not installed in the yena host. Run "./yena install".';
+export const UI_MISSING_MESSAGE = 'The chat interface dependencies (ink, react) are not installed in yenapi. Run ./yenapi build and ./yenapi rebuild on the server.';
 const HISTORY_MESSAGES = 40;
 
 export type ChatUi = ChatUiHelpers & {
