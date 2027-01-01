@@ -8,8 +8,9 @@ A chat can give a task to a chat of its own and stay free. Back to the [README](
 
 | Command | Assistant | What it does |
 |---|---|---|
-| `subchat start <title> <task> [--project <name>] [--provider <id>] [--files <ids>]` | confirm | Starts a subchat |
+| `subchat start <title> <task> [--project <name>] [--provider <id>] [--read <names>] [--know <names>] [--files <ids>]` | confirm | Starts a subchat |
 | `subchat send <subchat> <message> [--files <ids>]` | confirm | Writes to one: into its running turn, else as its next turn |
+| `subchat open <subchat> [--read <names>] [--know <names>]` | confirm | Opens more to one that has ended its turn; it has it from its next message |
 | `subchat list`, `subchat read <subchat>` | safe | The subchats; the last report |
 | `subchat stop <subchat>` | safe | Stops one; its worktree and session stay |
 | `subchat accept <subchat>` | safe | Its work is good: its chat and those of its own subchats close and leave the panel; `subchat send` opens it again |
@@ -26,11 +27,26 @@ A chat can give a task to a chat of its own and stay free. Back to the [README](
 | Started | Writes |
 |---|---|
 | Without `--project` | No project files |
-| With `--project <name>` (isolated) | A new git worktree (`project worktree add`), the project's docs, and of `.git` only `objects`, `refs`, `logs` and its own `worktrees/<name>`: no hooks, no config |
+| With `--project <name>` (isolated) | A new git worktree (`project worktree add`), the project's docs if they were opened to it (`--know`), and of `.git` only `objects`, `refs`, `logs` and its own `worktrees/<name>`: no hooks, no config |
 
 - The rights only shrink: what is not writable for the main chat is not for a subchat (`narrowReader`), and `project finish` closes both.
 - They are kept with the session in `<YENA_DATA>/chat/subchats.json`, so a subchat opened again in the service, or a fork of it, has the same. A window without the service does not read them: there it is a chat like any other.
 - As for any chat: a Bash line runs in the sandbox only when the provider's sandbox is on; else the user is asked about it.
+
+## What a subchat sees
+
+Its own project, and nothing else of the projects and the hub until it is opened by name:
+
+| Option | Opens | Example |
+|---|---|---|
+| `--read` | A project or a folder in one; `.` is all of them | `shop,lib/docs` |
+| `--know` | A folder of the hub: knowledge, the docs of its own project too; `.` is all of it | `projects/app,guides` |
+
+- Always open: yena's checkout, the files chats pass to one another, and of the hub the instructions, skills, agents, commands and output styles (`HUB_SHARED` of `md`).
+- A subchat that leads opens no more than it sees itself.
+- It is told what it sees, and to ask in its report for what is missing instead of looking for a way around.
+- claude judges each path when it is used. gemini and grok get a list of what is closed when the chat opens, so a project made later is not closed to a chat that is already open. The names of closed folders may be seen.
+- Kept with the session like the rights to write (`read`). Work from before chat 0.7.75 has none and sees all, as it did.
 
 ## Tools
 
@@ -50,7 +66,7 @@ What a provider's own agents took is apart from the turn's own numbers (`usage.a
 
 ## Work for other modules
 
-`workFrom(ctx)` (`src/work.ts`, in `src/public.ts`) gives a module the chat a command came from as a place to give work: `start` opens a subchat with a provider, tools, a project or the folder of earlier work, and `onReport` takes the end of each of its turns, which then does not go into the chat. With `nested` that subchat may give work itself: `s1.1` works for `s1`, and its report goes to `s1`. Names and questions are those of the user's chat on every level. `open` reports turns that end while its own subchats still work, `asksUp` closes the question to the user (the model asks whoever gave it the work), `agents` names the agents of the provider it may call (none without it), `from` is the branch a new worktree starts from. `mark` tells the panel what a report means, and `accept` closes the chat with those below it; `send` opens it again. `followUps` says whether its sign-in takes messages the user did not write; if not, the module asks the user first. `files` and `role` go with the work; `show` puts a picture into the user's chat.
+`workFrom(ctx)` (`src/work.ts`, in `src/public.ts`) gives a module the chat a command came from as a place to give work: `start` opens a subchat with a provider, tools, a project or the folder of earlier work, and `onReport` takes the end of each of its turns, which then does not go into the chat. `read` and `know` open folders by name as above, `grant` opens more later, and `places()` lists what can be opened. With `nested` that subchat may give work itself: `s1.1` works for `s1`, and its report goes to `s1`. Names and questions are those of the user's chat on every level. `open` reports turns that end while its own subchats still work, `asksUp` closes the question to the user (the model asks whoever gave it the work), `agents` names the agents of the provider it may call (none without it), `from` is the branch a new worktree starts from. `mark` tells the panel what a report means, and `accept` closes the chat with those below it; `send` opens it again. `followUps` says whether its sign-in takes messages the user did not write; if not, the module asks the user first. `files` and `role` go with the work; `show` puts a picture into the user's chat.
 
 ## Questions
 

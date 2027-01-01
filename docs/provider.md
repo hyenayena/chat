@@ -71,5 +71,6 @@ Next to the contract:
 - `OpenedChat.admitSend(origin)` throws when a message from that origin may not go into this chat.
 - `report` and `event` (`isFollowUp`) are outcomes of work the user started from this same chat. A provider decides about them in `admitSend` apart from `module`; `admit` and `open` refuse them without an API key like any non-interactive origin. The limits on them are chat's ([subchats.md](subchats.md)).
 - `workspaces: true` says the provider keeps `OpenRequest.workspace`: wrap the project module's reader with `narrowReader(reader, req.workspace)`. Subchats open only with such a provider.
+- `closesReads: true` says it keeps `Workspace.read` too: of the projects and the hub only these folders are open to the chat's tools and commands, besides its checkout and the hub's `HUB_SHARED` (`reachOf` of `rules`). Without it no subchat opens either.
 - `ChatSession` extends `ChatController`. Every extra member is optional: `commands`, `tasks`, `stopTask`, `mcpStatus`, `reconnectMcp`, `rewindFiles`, `setTitle`, `setKeep`, `usage`, `end`.
 - `takesImages` says that a session takes pictures. Without it the view says so and sends nothing.

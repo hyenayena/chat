@@ -1,4 +1,5 @@
 import type {ToolScope} from './contract/tool-scope.js';
+import type {Grants, Places} from './contract/workspace.js';
 import type {CallerContext} from './follow-ups.js';
 
 /** The folder work is done in: a git worktree of an isolated project. */
@@ -52,7 +53,11 @@ export type WorkRequest = {
 	open?: boolean;
 	/** Each turn's end comes here and not into the chat. */
 	onReport?: (report: WorkReport) => void;
-};
+	/**
+	 * What it sees besides its own project, by name: projects or folders in them (`app`, `app/docs`), and folders of knowledge
+	 * in the hub (`projects/app`). Everything else of these is closed to it.
+	 */
+} & Grants;
 
 /** One chat at work for another. */
 export type WorkItem = {
@@ -65,6 +70,8 @@ export type WorkItem = {
 	/** Its sign-in takes messages that no user wrote: reports, work sent back. False: ask the user first. */
 	readonly followUps: boolean;
 	send(text: string, files?: readonly string[]): void;
+	/** Opens more to it, when it does not work; its next message finds it open. Gives back the folders that were closed before. */
+	grant(more: Grants): Promise<string[]>;
 	/** Tells the widget what its report means. */
 	mark(mark: Exclude<WorkMark, 'accepted'>): void;
 	/**
@@ -90,6 +97,8 @@ export type WorkPlace = {
 	/** The session of the user's own chat, once it has one. */
 	readonly session: string | undefined;
 	start(req: WorkRequest): Promise<WorkItem>;
+	/** What can be opened to work given from here (`WorkRequest.read`, `know`), by name. */
+	places(): Promise<Places>;
 	/** Where its workspace lets a subchat write; undefined for the user's own chat, which the rules alone limit. */
 	readonly write: readonly string[] | undefined;
 	/** Shows a picture in the user's chat. */

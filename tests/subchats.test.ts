@@ -23,6 +23,16 @@ const wait = (ms = 40) => new Promise<void>(r => setTimeout(r, ms));
 const user: Pick<CommandContext, 'signal' | 'caller' | 'origin'> = {};
 const assistant = {signal: new AbortController().signal, caller: 'yena'};
 
+// The projects are below /work, the hub is /docs.
+const knowledge = {
+	folders: ({read = [], know = []}: {read?: readonly string[]; know?: readonly string[]}) => [...read.map(n => `/work/${n}`), ...know.map(n => `/docs/${n}`)].map(f => {
+		if (f.includes('nowhere')) throw new Error('There is no folder "nowhere"');
+		return f;
+	}),
+	isKnowledge: (p: string) => p.startsWith('/docs/'),
+	places: () => ({read: ['app', 'shop'], know: ['app', 'guides']}),
+};
+
 const ask: PermissionRequest = {kind: 'tool', id: 'p1', seq: 1, toolName: 'Bash', input: {command: 'ls'}, cwd: '/w', highlights: [], defaultToNo: false, always: false, oversize: false};
 
 async function setup(o: {limit?: number; isolated?: boolean; bridge?: (req: CommandRunRequest) => Promise<CommandRunResult>; mode?: string; profiles?: ProfileStore; history?: HistoryMessage[]} = {}) {
@@ -73,7 +83,7 @@ async function setup(o: {limit?: number; isolated?: boolean; bridge?: (req: Comm
 		settleMs: 5,
 		recent: createRecentChats(dir),
 		...(o.profiles && {profiles: o.profiles}),
-		subchats: {store, limit: async () => o.limit, workplace: async () => ({project: name => (isolated && name === 'app' ? {writes: (tree: string) => [`/work/app/.yena-worktrees/${tree}`, '/docs/app', ...['objects', 'refs', 'logs', `worktrees/${tree}`].map(d => `/work/app/.git/${d}`)]} : undefined)})},
+		subchats: {store, limit: async () => o.limit, workplace: async () => ({...knowledge, project: name => (isolated && name === 'app' ? {dir: '/work/app', writes: (tree: string) => [`/work/app/.yena-worktrees/${tree}`, '/docs/app', ...['objects', 'refs', 'logs', `worktrees/${tree}`].map(d => `/work/app/.git/${d}`)]} : undefined)})},
 	});
 	await host.listen(socketPath);
 	const notices: string[] = [];
@@ -96,7 +106,7 @@ test('a subchat works beside the main chat; its last words come back as a report
 		const sub = await subs.start(held, {title: 'Fix  the parser', task: 'Fix it.', provider: t.fake.provider});
 		await wait();
 		assert.equal(sub.name, 's1');
-		assert.deepEqual(t.opens[1], {origin: 'assistant', fresh: true, workspace: {write: []}, mode: 'default', attach: false, keep: false}, 'no project: nothing writable');
+		assert.deepEqual(t.opens[1], {origin: 'assistant', fresh: true, workspace: {write: [], read: []}, mode: 'default', attach: false, keep: false}, 'no project: nothing writable');
 		assert.match(t.sessions[1]!.sent[0]!.text, /^Fix it\.\n\n\(This is a subchat, s1/);
 		assert.equal(currentChat()?.session, t.sessions[0], 'the main chat stays the current one');
 		assert.deepEqual(t.renamed, ['session-2=Fix the parser']);
@@ -447,7 +457,7 @@ test('the user gives a task from a module chat to a subchat; the report comes ba
 		assert.equal(await table.start({title: 'Fix the parser', task: 'Do it.'}), 's1');
 		await wait();
 		assert.equal(t.opens[1]!.profile, undefined, 'the work is an ordinary subchat');
-		assert.deepEqual(t.opens[1]!.workspace, {write: []});
+		assert.deepEqual(t.opens[1]!.workspace, {write: [], read: []});
 		t.sessions[1]!.say('Done, one test fails.');
 		t.sessions[1]!.end();
 		await wait(80);
@@ -835,6 +845,93 @@ test('a window asks which chats of the user are open: subchats are not among the
 		await wait();
 		assert.equal((await hostChats(path.join(t.dir, 'chat.sock')))[0]!.pending, 1);
 		assert.deepEqual(await hostChats(path.join(t.dir, 'none.sock')), []);
+	} finally {
+		await t.done();
+	}
+});
+
+test('a subchat sees its own project and what was opened to it by name, and writes the docs only when they are', async () => {
+	const t = await setup();
+	try {
+		await t.open();
+		const {subs, main} = t.host.subchats(user);
+		const give = async (more: object) => {
+			const sub = await subs.start(main, {title: 'T', task: 'x', provider: t.fake.provider, ...more});
+			await wait();
+			return {sub, workspace: t.opens.at(-1)!.workspace!, told: t.sessions.at(-1)!.sent[0]!.text};
+		};
+		const closed = await give({project: 'app'});
+		assert.ok(closed.workspace.read!.includes('/work/app'));
+		assert.ok(!closed.workspace.read!.some(r => r.startsWith('/docs')));
+		assert.ok(!closed.workspace.write.includes('/docs/app'));
+		assert.match(closed.told, /you see only \/work\/app[^;]*; the rest is closed/);
+		assert.doesNotMatch(closed.told, /docs too/);
+
+		const opened = await give({project: 'app', read: ['shop/src'], know: ['app']});
+		for (const r of ['/work/shop/src', '/docs/app']) assert.ok(opened.workspace.read!.includes(r), r);
+		assert.ok(opened.workspace.write.includes('/docs/app'));
+		assert.match(opened.told, /docs too/);
+		await assert.rejects(give({read: ['nowhere']}), /no folder "nowhere"/);
+		assert.deepEqual((await t.store.get(opened.sub.session!))?.read, opened.workspace.read, 'kept with the session');
+	} finally {
+		await t.done();
+	}
+});
+
+test('who leads opens no more than they see', async () => {
+	const t = await setup();
+	try {
+		await t.open();
+		const {subs, main} = t.host.subchats(user);
+		const lead = await subs.start(main, {title: 'Lead', task: 'x', provider: t.fake.provider, nested: true, read: ['app'], know: ['guides']});
+		await wait();
+		const part = {title: 'Part', task: 'y', provider: t.fake.provider};
+		await assert.rejects(subs.start(lead.chat!, {...part, know: ['app']}), /\/docs\/app is closed to you too/);
+		await assert.rejects(subs.start(lead.chat!, {...part, read: ['app-two']}), /closed to you too/);
+		await subs.start(lead.chat!, {...part, read: ['app/src'], know: ['guides/style']});
+		await wait();
+		assert.deepEqual(t.opens.at(-1)!.workspace!.read, ['/work/app/src', '/docs/guides/style']);
+	} finally {
+		await t.done();
+	}
+});
+
+test('more is opened between two turns: the chat closes and its next message finds it open', async () => {
+	const t = await setup();
+	try {
+		await t.open();
+		const {subs, main} = t.host.subchats(user);
+		const sub = await subs.start(main, {title: 'T', task: 'x', provider: t.fake.provider, project: 'app'});
+		await wait();
+		t.sessions[1]!.emit({type: 'ui', event: {kind: 'session', sessionId: 'session-2'}});
+		await assert.rejects(subs.open(main, sub, {know: ['app']}), /still works/);
+		t.sessions[1]!.say('I need the docs');
+		t.sessions[1]!.end();
+		await wait();
+		assert.deepEqual(await subs.open(main, sub, {know: ['app']}), ['/docs/app']);
+		assert.deepEqual(await subs.open(main, sub, {know: ['app']}), [], 'open already');
+		subs.send(sub, 'now');
+		await wait();
+		const again = t.opens.at(-1)!;
+		assert.equal(again.resume, 'session-2');
+		assert.ok(again.workspace!.read!.includes('/docs/app'));
+		assert.ok(again.workspace!.write.includes('/docs/app'));
+		assert.equal(sub.chat !== undefined && t.opens.length, 3);
+	} finally {
+		await t.done();
+	}
+});
+
+test('work from before sees what it saw; a provider that cannot close reads gets no work', async () => {
+	const t = await setup();
+	try {
+		await t.store.put({session: 'new-sub', provider: 'fake', parent: 'old-main', name: 's4', title: 'New', write: [], read: ['/work/app'], at: 1});
+		await t.open({origin: 'user', fresh: false, resume: 'new-sub'});
+		assert.deepEqual(t.opens[0]!.workspace, {write: [], read: ['/work/app']});
+		await t.open({origin: 'user', fresh: true});
+		const {subs, main} = t.host.subchats(user);
+		const {closesReads: _, ...old} = t.fake.provider;
+		await assert.rejects(subs.start(main, {title: 'T', task: 'x', provider: old}), /cannot keep a subchat to the folders/);
 	} finally {
 		await t.done();
 	}

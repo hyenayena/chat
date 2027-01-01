@@ -86,7 +86,8 @@ export type OpenRequest = {
 	mode?: ChatMode;
 	keep?: boolean;
 	profile?: ChatProfile;
-	// Set by yena's service for a subchat (chat 0.7.58): it may write only here. A window cannot send it.
+	// Set by yena's service for a subchat (chat 0.7.58): it may write only here, and
+	// with `read` (chat 0.7.75) it sees only those projects and that knowledge. A window cannot send it.
 	workspace?: Workspace;
 	// Set by yena's service too: the only tools this chat has. A window cannot send it.
 	tools?: ToolScope;
@@ -167,6 +168,8 @@ export interface ChatProvider {
 	readonly abilities?: Abilities;
 	/** It keeps `OpenRequest.workspace` (chat 0.7.58); subchats open only with a provider that does. */
 	readonly workspaces?: true;
+	/** It keeps `Workspace.read` too (chat 0.7.75): what was not opened to the chat is closed to its tools and its commands. */
+	readonly closesReads?: true;
 	readonly id: string;
 	readonly label: string;
 	readonly modes: readonly ChatMode[];

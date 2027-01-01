@@ -52,6 +52,7 @@ export function workPlaceOf({from, main, self, assistant, subs}: Giver, host: Pl
 					}
 				},
 				send: (text, files) => subs.send(sub, text, files),
+				grant: more => subs.open(from, sub, more),
 				mark: mark => subs.mark(sub, mark),
 				accept: () => subs.accept(sub),
 				stop: async () => {
@@ -61,6 +62,7 @@ export function workPlaceOf({from, main, self, assistant, subs}: Giver, host: Pl
 				},
 			};
 		},
+		places: () => subs.places(),
 		write: self && [...self.write],
 		show: host.show,
 		report: item => {

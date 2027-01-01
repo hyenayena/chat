@@ -12,6 +12,9 @@ End your turn or go on with other work: its report comes here by itself, as a me
 - The subchat does not see this chat. Put all it needs into the task: the goal, the files, what counts as done.
 - `--project <name>`: the task changes an isolated project. The subchat gets a git worktree on a new branch and writes only
   there. Without it, it writes no project files. The branch is named in the report; merge it only when the user asks.
+- It sees its own project only. Other projects and all knowledge (folders of the hub, the docs of its own project too) are closed.
+  Open what the task needs, no more: `--read shop,lib/docs` (projects or folders in them), `--know projects/app,guides`. Does its
+  report ask for more, and is it right to: `subchat open <s1> --know <folder>`, then `subchat send`.
 - `--provider <id>`: another chat provider than this chat's.
 - `--files f1,f2`: files that go with the task, by id (`files put <path>` gives one). Pictures it makes come back as ids in the
   report: `files show <id>`.

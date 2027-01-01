@@ -18,7 +18,7 @@ export * from './contract/time-context.js';
 export * from './contract/follow-up.js';
 export * from './contract/carry.js';
 export {isRelayed} from './contract/relay.js';
-export {narrowAccess, narrowReader, type Workspace} from './contract/workspace.js';
+export {narrowAccess, narrowReader, type Grants, type Places, type Workspace} from './contract/workspace.js';
 export {isToolName, meetScopes, MODEL_TOOLS, scopeBridge, scopeCovers, usesConsole, withoutTools, type ModelTool, type ToolScope} from './contract/tool-scope.js';
 export {setShelf, type Shelf, type ShelfFile} from './shelf.js';
 export {EXTRA_CALLS, noteUsage, onUsage, setUsageGate, usageRefusal, type ExtraCall, type UsageNote} from './usage-notes.js';

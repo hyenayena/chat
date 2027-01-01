@@ -407,7 +407,7 @@ export class ChatHost {
 				origin: s.origin,
 				fresh: false,
 				...(s.model !== undefined && {model: s.model}),
-				...(s.write && {workspace: {write: s.write}}),
+				...(s.write && {workspace: {write: s.write, ...(s.read && {read: s.read})}}),
 				...(s.tools && {tools: s.tools}),
 				...(s.agents && {agents: s.agents}),
 				...(s.asksUp && {asksUp: true}),
@@ -856,7 +856,7 @@ export class ChatHost {
 		// A subchat's session opened again, or a fork of it, keeps the rights the subchat had.
 		const record = open.resume !== undefined ? await store?.get(open.resume) : undefined;
 		const table = await this.#tableFor(provider, req.profile, open.resume);
-		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write}, ...(record.tools && {tools: record.tools})}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
+		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write, ...(record.read && {read: record.read})}, ...(record.tools && {tools: record.tools})}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
 		if (record && req.fork) this.#keepRights(held, record);
 		this.#touch(held);
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh, chats: this.#chats.size});
@@ -881,10 +881,10 @@ export class ChatHost {
 		}).then(() => held!);
 	}
 
-	#keepRights(held: Held, {title, write, tools}: SubRecord): void {
+	#keepRights(held: Held, {title, write, read, tools}: SubRecord): void {
 		held.opened.session.subscribe(e => {
 			if (e.type !== 'ui' || e.event.kind !== 'session') return;
-			this.#deps.subchats?.store.put({session: e.event.sessionId, provider: held.provider.id, title, write, ...(tools && {tools}), at: Date.now()}).catch(err => this.#log.warn('subchat rights not kept', {err}));
+			this.#deps.subchats?.store.put({session: e.event.sessionId, provider: held.provider.id, title, write, ...(read && {read}), ...(tools && {tools}), at: Date.now()}).catch(err => this.#log.warn('subchat rights not kept', {err}));
 		});
 	}
 

@@ -43,6 +43,7 @@ export type SubState = {
 	provider: string;
 	status: SubStatus;
 	write: string[];
+	read?: string[];
 	inbox: {text: string; files?: string[]}[];
 	tokens: number;
 	context: number;
@@ -100,6 +101,7 @@ export type ChatState = {
 	title?: string;
 	model?: string;
 	write?: string[];
+	read?: string[];
 	tools?: string[];
 	agents?: string[];
 	asksUp?: true;
@@ -134,6 +136,7 @@ function readSub(v: unknown): SubState | undefined {
 		provider: v['provider'],
 		status,
 		write: folders(v['write']),
+		...(v['read'] !== undefined && {read: folders(v['read'])}),
 		inbox: (Array.isArray(v['inbox']) ? v['inbox'] : []).flatMap(m => (isRec(m) && isStr(m['text'], TASK_MAX * 2) ? [{text: m['text'], ...(m['files'] !== undefined && {files: strings(m['files'], 200, 50)})}] : [])).slice(0, 100),
 		tokens: isNum(v['tokens']) ? v['tokens'] : 0,
 		context: isNum(v['context']) ? v['context'] : 0,
@@ -208,6 +211,7 @@ function readChat(v: unknown): ChatState | undefined {
 		...(isStr(v['title'], 1000) && {title: v['title']}),
 		...(isStr(v['model'], 200) && {model: v['model']}),
 		...(v['write'] !== undefined && {write: folders(v['write'])}),
+		...(v['read'] !== undefined && {read: folders(v['read'])}),
 		...(v['tools'] !== undefined && {tools: tools(v['tools'])}),
 		...(v['agents'] !== undefined && {agents: strings(v['agents'], 64, 100)}),
 		...(v['asksUp'] === true && {asksUp: true as const}),
@@ -363,7 +367,7 @@ export function stateOf(held: Held, o: {current: boolean; unseen: boolean; busy:
 		...(session !== undefined && {session}),
 		...(s.title !== undefined && {title: scrub(s.title).slice(0, 1000)}),
 		...(reopen.model !== undefined && {model: reopen.model}),
-		...(reopen.workspace && {write: [...reopen.workspace.write]}),
+		...(reopen.workspace && {write: [...reopen.workspace.write], ...(reopen.workspace.read && {read: [...reopen.workspace.read]})}),
 		...(reopen.tools && {tools: [...reopen.tools]}),
 		...(reopen.agents && {agents: [...reopen.agents]}),
 		...(reopen.asksUp && {asksUp: true as const}),
