@@ -7,6 +7,7 @@ import type {ChatSession, McpServerStatus, ProviderCommand, RewindResult, TaskIn
 import type {ShellFeed, ShellSnapshot} from '../contract/shell.js';
 import type {NewRecord, SavedRecord} from '../profile-store.js';
 import type {ShellRun, ShellRunner} from '../contract/shell-context.js';
+import {NO_TEAM, type TeamFeed, type TeamTree} from '../contract/team-tree.js';
 import {errClass} from '../log.js';
 import {type ChatImage, checkImages, IMAGE_LIMITS, imageTypeOf, NO_IMAGES_MESSAGE} from '../contract/images.js';
 import {type ClientFrame, encode, HISTORY_MAX, type HostFrame, type OpenedInfo, type RpcOp, type Snapshot} from './wire.js';
@@ -15,6 +16,11 @@ export const RPC_TIMEOUT_MS = 15_000;
 
 // Frames a view writes while its connection is being made again (answers, a message): more are dropped.
 export const AWAY_FRAMES = 64;
+
+// An event this much older than now was held up on the way (the computer slept, the link was cut): it is news no more.
+const LATE_MS = 5000;
+
+type Told = {event: ChatEvent; seq: number | undefined; at: number | undefined};
 
 /** Nothing was sent yet: the window may open the chat itself instead. */
 export const isSavedRecord = (v: unknown): v is SavedRecord => {
@@ -59,21 +65,34 @@ export class RemoteChat implements ChatSession {
 	readonly #shellSubs = new Set<() => void>();
 	#pin: string | undefined;
 	readonly #pinSubs = new Set<() => void>();
+	#team: TeamTree = NO_TEAM;
+	readonly #teamSubs = new Set<() => void>();
 	readonly #shells = new Map<string, {resolve: (r: ShellRun) => void; onOutput?: (stream: 'stdout' | 'stderr', text: string) => void; off: () => void}>();
 	// The host's id of this chat and the number of the last event seen: what a window that lost its connection asks back with.
 	#chatId: string | undefined;
 	#seq = 0;
 	// The events of a replay, held until its snapshot so the view gets them in one go.
-	#replay: {event: ChatEvent; seq: number | undefined}[] | undefined;
+	#replay: Told[] | undefined;
 	#catchingUp = false;
+	#eventAt: number | undefined;
+	// This computer's clock less the service's.
+	#ahead: number | undefined;
+	// A view that is still being made (it reads the history first) does not listen yet: frames wait for it here.
+	#held: HostFrame[] | undefined;
+	#shows: boolean;
 	// While the connection is gone: frames the view writes wait here and go out once the chat is joined again.
 	#away: ClientFrame[] | undefined;
 	#rejoin: ((since: number) => void) | undefined;
 
-	constructor(socket: HostStream, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge, info?: Pick<OpenedInfo, 'chat' | 'seq'>) {
+	constructor(socket: HostStream, snap: Snapshot, log: Logger, onLost: (reason: string) => void, bridge?: CommandBridge, info?: Pick<OpenedInfo, 'chat' | 'seq' | 'back' | 'now'>, view = false) {
 		this.#socket = socket;
 		this.#chatId = info?.chat;
 		this.#seq = info?.seq ?? 0;
+		this.#clock(info?.now);
+		this.#shows = view;
+		if (view) this.#held = [];
+		// The turn at work comes from its start, then the chat as it is now.
+		if (info?.back === 'replay') this.#replay = [];
 		this.#bridge = bridge;
 		this.#snap = snap;
 		this.#state = snap.state;
@@ -132,6 +151,27 @@ export class RemoteChat implements ChatSession {
 
 	get catchingUp(): boolean {
 		return this.#catchingUp;
+	}
+
+	get eventAt(): number | undefined {
+		return this.#eventAt;
+	}
+
+	#clock(now: number | undefined): void {
+		this.#ahead = now === undefined ? undefined : Date.now() - now;
+	}
+
+	/** The view listens: what waited for it comes now, at once. */
+	listening(): void {
+		const held = this.#held;
+		if (!held) return;
+		this.#held = undefined;
+		// A chat joined at work without its turn's events (an older service) says at least that it works.
+		if (!this.#replay && this.#state === 'running') this.#emit({type: 'state', state: 'running'});
+		for (const f of held) {
+			if (this.#closed) return;
+			this.onFrame(f);
+		}
 	}
 
 	subscribe(cb: (e: ChatEvent) => void): () => void {
@@ -293,6 +333,10 @@ export class RemoteChat implements ChatSession {
 	}
 
 	onFrame(frame: HostFrame): void {
+		if (this.#held && (frame.t === 'event' || frame.t === 'snap' || frame.t === 'notice' || frame.t === 'bye')) {
+			this.#held.push(frame);
+			return;
+		}
 		switch (frame.t) {
 			case 'event':
 				// A replay after a reconnect may repeat what was seen: each event counts once.
@@ -300,26 +344,27 @@ export class RemoteChat implements ChatSession {
 					// Counted once shown: a window that goes away again mid-replay asks for these again.
 					const last = this.#replay.at(-1)?.seq ?? this.#seq;
 					if (frame.seq !== undefined && frame.seq <= last) return;
-					this.#replay.push({event: frame.event, seq: frame.seq});
+					this.#replay.push({event: frame.event, seq: frame.seq, at: frame.at});
 					return;
 				}
 				if (frame.seq !== undefined) {
 					if (frame.seq <= this.#seq) return;
 					this.#seq = frame.seq;
 				}
-				this.#onEvent(frame.event);
+				this.#tell({event: frame.event, seq: frame.seq, at: frame.at}, false);
 				return;
 			case 'snap': {
 				const replay = this.#replay;
 				this.#replay = undefined;
+				for (const r of replay ?? []) {
+					if (this.#closed) return;
+					if (r.seq !== undefined) this.#seq = r.seq;
+					this.#tell(r, true);
+				}
+				if (this.#closed) return;
 				this.#catchingUp = replay !== undefined;
 				try {
-					for (const r of replay ?? []) {
-						if (this.#closed) return;
-						if (r.seq !== undefined) this.#seq = r.seq;
-						this.#onEvent(r.event);
-					}
-					if (!this.#closed) this.#reconcile(frame.snap);
+					this.#reconcile(frame.snap);
 				} finally {
 					this.#catchingUp = false;
 				}
@@ -357,6 +402,10 @@ export class RemoteChat implements ChatSession {
 				this.#pin = frame.name;
 				this.#ping(this.#pinSubs);
 				return;
+			case 'team':
+				this.#team = frame.tree;
+				this.#ping(this.#teamSubs);
+				return;
 			case 'shell.out':
 				this.#shells.get(frame.id)?.onOutput?.(frame.stream, frame.text);
 				return;
@@ -371,6 +420,21 @@ export class RemoteChat implements ChatSession {
 			default:
 				return;
 		}
+	}
+
+	/** One event for the view, with the time it happened when that is not now. */
+	#tell({event, seq, at}: Told, missed: boolean): void {
+		const when = at === undefined || this.#ahead === undefined ? undefined : Math.min(Date.now(), at + this.#ahead);
+		const late = missed || (when !== undefined && Date.now() - when > LATE_MS);
+		this.#catchingUp = late;
+		this.#eventAt = late ? when : undefined;
+		try {
+			this.#onEvent(event);
+		} finally {
+			this.#catchingUp = false;
+			this.#eventAt = undefined;
+		}
+		if (this.#shows && seq !== undefined && (event.type === 'turn-end' || (event.type === 'state' && event.state === 'idle'))) this.#write({t: 'seen', seq});
 	}
 
 	#ping(subs: Set<() => void>): void {
@@ -398,6 +462,15 @@ export class RemoteChat implements ChatSession {
 		subscribe: (cb: () => void): (() => void) => {
 			this.#pinSubs.add(cb);
 			return () => void this.#pinSubs.delete(cb);
+		},
+	};
+
+	/** The chats at work for this one (the service's `team` frames; one before 0.7.73 sends none). */
+	readonly teamFeed: TeamFeed = {
+		current: () => this.#team,
+		subscribe: cb => {
+			this.#teamSubs.add(cb);
+			return () => void this.#teamSubs.delete(cb);
 		},
 	};
 
@@ -486,6 +559,8 @@ export class RemoteChat implements ChatSession {
 		if (this.#away) return;
 		this.#away = [];
 		this.#replay = undefined;
+		// Not shown yet, so asked for again.
+		if (this.#held) this.#held = [];
 		for (const rpc of this.#rpcs.values()) {
 			clearTimeout(rpc.timer);
 			rpc.reject(new Error('Lost the connection to yena'));
@@ -508,6 +583,7 @@ export class RemoteChat implements ChatSession {
 		}
 		this.#socket = socket;
 		if (info.chat !== undefined) this.#chatId = info.chat;
+		this.#clock(info.now);
 		const queued = this.#away ?? [];
 		this.#away = undefined;
 		if (info.back === 'gap') {
@@ -580,7 +656,7 @@ export class RemoteChat implements ChatSession {
 					status: ev.status,
 					description: ev.description ?? known?.description ?? 'task',
 					background: ev.background ?? known?.background ?? false,
-					startedAt: known?.startedAt ?? Date.now(),
+					startedAt: known?.startedAt ?? this.#eventAt ?? Date.now(),
 					...((ev.summary ?? known?.summary) !== undefined && {summary: ev.summary ?? known?.summary}),
 					...((ev.taskType ?? known?.taskType) !== undefined && {taskType: ev.taskType ?? known?.taskType}),
 					...((ev.toolUseId ?? known?.toolUseId) !== undefined && {toolUseId: ev.toolUseId ?? known?.toolUseId}),

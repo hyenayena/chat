@@ -1,5 +1,6 @@
 import type {ChatSession, OpenedChat, Origin} from '../contract/provider.js';
 import type {Held} from './held.js';
+import type {Turn} from './turns.js';
 import {type HostFrame, type OpenedInfo, ORIGINS, scrubDeep, type Snapshot} from './wire.js';
 
 export function snapshotOf(s: ChatSession, scrub: (t: string) => string): Snapshot {
@@ -34,13 +35,13 @@ const admitted = (opened: OpenedChat): Origin[] =>
 
 export const pinFrame = (name: string | undefined, scrub: (t: string) => string): HostFrame => ({t: 'pin', ...(name !== undefined && {name: scrub(name).slice(0, 200)})});
 
-/** What a window learns of the chat it opened or joined; `since` is the last event it has. */
-export function openedInfo(held: Held, reattached: boolean, since: number | undefined): OpenedInfo {
+/** What a window learns of the chat it opened or joined; `since` is the last event it has, `turn` what a new one is shown from the events. */
+export function openedInfo(held: Held, reattached: boolean, since: number | undefined, turn?: Turn): OpenedInfo {
 	const o = held.opened;
 	const log = held.log;
 	const first = log.items[0]?.seq ?? log.seq + 1;
 	// A window that comes back gets the events it missed, then the snapshot; one that missed more than is kept is told.
-	const replay = since !== undefined && since <= log.seq ? (since + 1 >= first ? 'replay' : 'gap') : undefined;
+	const replay = turn ? 'replay' : since !== undefined && since <= log.seq ? (since + 1 >= first ? 'replay' : 'gap') : undefined;
 	// A window that joins a chat with messages shows them: the session it is in now (a fresh chat has one after its first answer).
 	const resume = reattached ? (o.session.sessionId ?? o.resume) : o.resume;
 	return {
@@ -53,7 +54,8 @@ export function openedInfo(held: Held, reattached: boolean, since: number | unde
 		admits: admitted(o),
 		...(held.feeds && (held.feeds.shell || held.feeds.pin) && {feeds: {...(held.feeds.shell && {shell: {hasTmp: held.feeds.shell.hasTmp}}), ...(held.feeds.pin && {pin: true as const})}}),
 		chat: held.id,
-		seq: replay === 'replay' ? since! : log.seq,
+		seq: replay === 'replay' ? (turn?.since ?? since!) : log.seq,
+		now: Date.now(),
 		...(replay && {back: replay}),
 	};
 }

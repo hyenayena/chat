@@ -243,6 +243,19 @@ While a subagent view is open, or a permission prompt, search or mode switch is 
 
 **Caps:** 32 agents (the oldest finished is dropped), depth 4, 300 entries and 512 KiB per agent (tool inputs count; an input over 64 KiB is cut on arrival; the oldest entries are dropped and the view says so). A message carries at most 64 items.
 
+## Team panel
+
+`src/ui/team-panel.ts` (rows), `TeamPanel.tsx`, `chat-view/team-keys.ts`; the data is `TeamTree` (`src/contract/team-tree.ts`), sent by the host in `team` frames (`src/host/team-frames.ts`).
+
+Who works for this chat, on every level: the role, the provider and the model, what it does now, how many agents it called, the time and the tokens. It shows by itself above the conversation, in at most half of the rows, and goes when all work is accepted.
+
+- **What does not work is folded** into one row for each leader (`▸ 2 branches do not work: 1 done, 1 queued`). Who asks is always in sight, also in a folded branch. In a low window who asks comes first, then who works.
+- **Agents:** `✦ 2 12k`, how many it called and, from 96 columns, what they took; the tokens at the end of the row include that.
+- **Who waits long** for an answer or for its turn says how long, from 5 minutes on: `asks for 12m: …`.
+- **When nobody works**, and in the window of a subchat, the tree is one row.
+- **Keys:** ↓ on an empty input selects a row, which shows what the work was given. ↑↓ move, ← → fold and unfold, Enter opens the chat (in a subchat's window the first row goes back to the main chat), `x` accepts work that ended, Esc goes back to the input. A click selects, a second one opens.
+- After a restart the work not yet accepted is there again.
+
 ## Plan widget
 
 `src/ui/plan-widget.ts`, `PlanWidget.tsx` and `store.ts`, over core's `checklistRows`. The state comes from claude's `PlanTracker` (`src/chat/plan.ts`) with chat's `planChanges`.

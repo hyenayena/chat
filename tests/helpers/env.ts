@@ -4,6 +4,7 @@ import path from 'node:path';
 import {afterEach} from 'node:test';
 import type {Command} from '../../../../src/api.js';
 import {createChatCommands} from '../../src/commands.js';
+import type {OpenChat} from '../../src/host/wire.js';
 import {registerChatProvider} from '../../src/public.js';
 import {makeCtx} from './fake-ctx.js';
 import {makeFakeLog} from './fake-log.js';
@@ -25,9 +26,10 @@ export function setup(opts: FakeOptions = {}, install = true) {
 	if (install) cleanup.push(registerChatProvider(fake.provider)!);
 	const fu = makeUi();
 	const log = makeFakeLog();
-	const commands = createChatCommands({dataDir, log, flow: {loadUi: async () => fu.ui}, devFailure: async () => undefined});
+	const openChats: OpenChat[] = [];
+	const commands = createChatCommands({dataDir, log, openChats: async () => openChats, flow: {loadUi: async () => fu.ui}, devFailure: async () => undefined});
 	const chat = commands.find(c => c.name === 'chat')!;
-	return {dataDir, fake, fu, log, commands, chat};
+	return {dataDir, openChats, fake, fu, log, commands, chat};
 }
 
 export const run = (chat: Command, args: string[], ctx: ReturnType<typeof makeCtx>) => Promise.resolve(chat.run(args, ctx));

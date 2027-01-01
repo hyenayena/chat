@@ -5,8 +5,10 @@ import type {ChatEvent, ChatState, ContextInfo, RouteInfo} from '../contract/eve
 import type {CommandConfirmRequest, CommandInfo, CommandInfoSub, CommandRunResult, CommandRunStatus} from '../../../../src/api.js';
 import type {OpenRequest, Origin, ProviderCommand, TaskInfo} from '../contract/provider.js';
 import type {ShellSnapshot} from '../contract/shell.js';
+import {TEAM_LINE, TEAM_NODES, TEAM_STATUS, type TeamNode, type TeamStatus, type TeamTree} from '../contract/team-tree.js';
 import {checkProfile} from '../contract/profile.js';
 import type {NewRecord} from '../profile-store.js';
+import {CARRY_MAX, isCarry} from '../contract/carry.js';
 import {SHELL_LIMITS, type ShellOutcome, type ShellRun} from '../contract/shell-context.js';
 import {
 	ContractError,
@@ -66,6 +68,8 @@ export type OpenedInfo = {
 	chat?: string;
 	seq?: number;
 	back?: 'replay' | 'gap';
+	// The service's clock when it answered: the times of its events (`at`) are told by it (chat 0.7.69).
+	now?: number;
 };
 
 export const CHAT_ID = /^[0-9a-f]{16}$/;
@@ -78,10 +82,13 @@ export const HISTORY_TEXT = 16 * 1024;
 
 // A module profile (chat 0.7.45) is plain data, checked as chat checks a module's (`checkProfile`).
 // `chat`, `since`: a window that lost its connection joins its chat again and gets the events after `since` (chat 0.7.52).
-export type HostOpenRequest = OpenRequest & {chat?: string; since?: number};
+// `view`: a window that shows the chat; it gets the turn at work from its start and tells what it has shown (chat 0.7.69).
+export type HostOpenRequest = OpenRequest & {chat?: string; since?: number; view?: boolean};
 
 export type ClientFrame =
 	| {t: 'hello'; v: number}
+	// Which chats of the user are open and what they do, asked before one is opened (chat 0.7.73).
+	| {t: 'chats'}
 	| {t: 'open'; provider: string; req: HostOpenRequest}
 	| {t: 'send'; text: string; command?: boolean; context?: string; time?: string; images?: ChatImage[]}
 	| {t: 'steer'; text: string; images?: ChatImage[]}
@@ -92,6 +99,8 @@ export type ClientFrame =
 	| {t: 'queue'; lines: string[]}
 	| {t: 'title'; title: string}
 	| {t: 'end'}
+	// The window has shown the end of a turn: the number of that event (chat 0.7.69).
+	| {t: 'seen'; seq: number}
 	| {t: 'rpc'; id: string; op: RpcOp; arg?: string}
 	// A provider's own call on its chat in the service (live settings): `ChatProvider.hostCall`.
 	| {t: 'call'; id: string; op: string; arg?: unknown}
@@ -105,11 +114,14 @@ export type ClientFrame =
 	// What the window's view showed of a module chat's agents, kept with its session in the service (chat 0.7.45).
 	| {t: 'record'; record: NewRecord};
 
+/** An open chat of the user as the chat menu needs it. */
+export type OpenChat = {session: string; provider: string; title: string; at: number; pending: number; working: boolean};
+
 export type HostFrame =
 	| {t: 'hello'; v: number}
 	| {t: 'opened'; info: OpenedInfo; snap: Snapshot}
 	| {t: 'refused'; message: string}
-	| {t: 'event'; event: ChatEvent; seq?: number}
+	| {t: 'event'; event: ChatEvent; seq?: number; at?: number}
 	| {t: 'snap'; snap: Snapshot}
 	| {t: 'notice'; text: string}
 	| {t: 'rpc'; id: string; ok: boolean; value?: unknown; error?: string}
@@ -119,6 +131,9 @@ export type HostFrame =
 	| {t: 'answer'; id: string; cid: string; ok: boolean}
 	| {t: 'shell'; snap: ShellSnapshot}
 	| {t: 'pin'; name?: string}
+	// The chats at work for the window's chat (chat 0.7.73).
+	| {t: 'team'; tree: TeamTree}
+	| {t: 'chats'; list: OpenChat[]}
 	| {t: 'shell.out'; id: string; stream: 'stdout' | 'stderr'; text: string}
 	| {t: 'shell.done'; id: string; run: ShellRun};
 
@@ -195,6 +210,7 @@ function readInfo(v: unknown): OpenedInfo {
 		...(v['chat'] !== undefined && {chat: chatId(v['chat'])}),
 		...(v['seq'] !== undefined && {seq: count(v['seq'], 'seq')}),
 		...((v['back'] === 'replay' || v['back'] === 'gap') && {back: v['back']}),
+		...(v['now'] !== undefined && {now: count(v['now'], 'now')}),
 		admits: list(v['admits'] ?? [], 'admits', x => {
 			if (!ORIGINS.includes(x as Origin)) throw new ContractError('admits');
 			return x as Origin;
@@ -243,7 +259,7 @@ export function readHostFrame(v: unknown): HostFrame | undefined {
 			return {t: 'refused', message: str(v['message'], 'message', 2000)};
 		case 'event': {
 			const event = readChatEvent(v['event']);
-			return event ? {t: 'event', event, ...(v['seq'] !== undefined && {seq: count(v['seq'], 'seq')})} : undefined;
+			return event ? {t: 'event', event, ...(v['seq'] !== undefined && {seq: count(v['seq'], 'seq')}), ...(v['at'] !== undefined && {at: count(v['at'], 'at')})} : undefined;
 		}
 		case 'snap':
 			return {t: 'snap', snap: readSnapshot(v['snap'])};
@@ -270,6 +286,16 @@ export function readHostFrame(v: unknown): HostFrame | undefined {
 			const name = optStr(v['name'], 'name', 200);
 			return {t: 'pin', ...(name !== undefined && {name})};
 		}
+		case 'chats':
+			return {
+				t: 'chats',
+				list: list(v['list'], 'list', (c): OpenChat => {
+					if (!isRec(c)) throw new ContractError('chat');
+					return {session: str(c['session'], 'session', 200), provider: str(c['provider'], 'provider', 200), title: str(c['title'], 'title', 2000), at: amount(c['at'], 'at'), pending: amount(c['pending'], 'pending'), working: c['working'] === true};
+				}),
+			};
+		case 'team':
+			return {t: 'team', tree: readTeamTree(v['tree'])};
 		case 'shell.out':
 			if (v['stream'] !== 'stdout' && v['stream'] !== 'stderr') throw new ContractError('stream');
 			return {t: 'shell.out', id: str(v['id'], 'id', 64), stream: v['stream'], text: str(v['text'], 'text', SHELL_LIMITS.streamChars * 4)};
@@ -278,6 +304,40 @@ export function readHostFrame(v: unknown): HostFrame | undefined {
 		default:
 			return undefined;
 	}
+}
+
+const amount = (v: unknown, field: string): number => {
+	if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ContractError(field);
+	return v;
+};
+
+export function readTeamTree(v: unknown): TeamTree {
+	if (!isRec(v)) throw new ContractError('tree');
+	const self = optStr(v['self'], 'self', 64);
+	const main = optStr(v['main'], 'main', 200);
+	const lead = v['lead'];
+	const leadModel = isRec(lead) ? optStr(lead['model'], 'model', 200) : undefined;
+	const nodes = list(v['nodes'], 'nodes', (n): TeamNode => {
+		if (!isRec(n)) throw new ContractError('node');
+		if (!TEAM_STATUS.includes(n['status'] as TeamStatus)) throw new ContractError('status');
+		const out: TeamNode = {
+			id: str(n['id'], 'id', 64),
+			name: str(n['name'], 'name', 64),
+			title: str(n['title'], 'title', TEAM_LINE),
+			provider: str(n['provider'], 'provider', 200),
+			status: n['status'] as TeamStatus,
+			ms: amount(n['ms'], 'ms'),
+			tokens: amount(n['tokens'], 'tokens'),
+			agents: amount(n['agents'], 'agents'),
+		};
+		for (const key of ['parent', 'role', 'model', 'doing', 'context', 'session'] as const) {
+			const s = optStr(n[key], key, TEAM_LINE);
+			if (s !== undefined) out[key] = s;
+		}
+		for (const key of ['agentTokens', 'waits'] as const) if (n[key] !== undefined) out[key] = amount(n[key], key);
+		return out;
+	}, TEAM_NODES);
+	return {...(self !== undefined && {self}), ...(main !== undefined && {main}), ...(isRec(lead) && {lead: {provider: str(lead['provider'], 'provider', 200), ...(leadModel !== undefined && {model: leadModel})}}), nodes};
 }
 
 function readFeeds(v: Rec): NonNullable<OpenedInfo['feeds']> {
@@ -416,8 +476,14 @@ function readOpenRequest(v: unknown): HostOpenRequest {
 	}
 	const draft = optStr(v['draft'], 'draft', 64 * 1024);
 	if (draft !== undefined) req.draft = draft;
+	const carry = optStr(v['carry'], 'carry', CARRY_MAX);
+	if (carry !== undefined) {
+		if (!isCarry(carry)) throw new ContractError('carry');
+		req.carry = carry;
+	}
 	if (v['chat'] !== undefined) req.chat = chatId(v['chat']);
 	if (v['since'] !== undefined) req.since = count(v['since'], 'since');
+	if (v['view'] === true) req.view = true;
 	if (v['profile'] !== undefined) {
 		try {
 			req.profile = checkProfile(v['profile']);
@@ -445,10 +511,13 @@ export function readClientFrame(v: unknown): ClientFrame | undefined {
 			const images = pictures(v['images']);
 			return {t: 'steer', text: str(v['text'], 'text'), ...(images && {images})};
 		}
+		case 'chats':
 		case 'interrupt':
 		case 'reset':
 		case 'end':
 			return {t: v['t']};
+		case 'seen':
+			return {t: 'seen', seq: count(v['seq'], 'seq')};
 		case 'mode':
 			return {t: 'mode', mode: mode(v['mode'])};
 		case 'answer':

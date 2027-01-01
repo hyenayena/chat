@@ -7,12 +7,14 @@ import {makeReveal} from '../contract/reveal.js';
 import {makeScrub} from '../contract/scrub.js';
 import {ContractError} from '../contract/validate.js';
 import {noopLog} from '../deps/core.js';
-import {createLineDecoder, encode, HOST_V, type HostFrame, type HostOpenRequest, type OpenedInfo, readHostFrame} from './wire.js';
+import {createLineDecoder, encode, HOST_V, type HostFrame, type HostOpenRequest, type OpenChat, type OpenedInfo, readHostFrame} from './wire.js';
 import {type HostStream, RemoteChat} from './remote-chat.js';
 
 // Between attempts to join the chat again: quick at first, then every half minute until it works or the chat ends.
 const REJOIN_MS = [500, 1000, 2000, 5000, 10_000, 30_000];
 const REJOIN_ANSWER_MS = 15_000;
+// A window on the service's own machine: a reload or a new start of the service takes less; past it the service is stopped.
+const LOCAL_REJOIN_MS = 60_000;
 const OPEN_TIMEOUT_MS = 10 * 60_000;
 const HELLO_TIMEOUT_MS = 1500;
 
@@ -20,7 +22,7 @@ export class HostUnavailable extends Error {
 	override name = 'HostUnavailable';
 }
 
-export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge; uid?: number};
+export type HostOpenOptions = {socketPath: string; log?: Logger; helloTimeoutMs?: number; openTimeoutMs?: number; bridge?: CommandBridge; uid?: number; rejoinMs?: number};
 
 /**
  * The window runs the console commands the host asks for and shows what it sends: it talks only to a socket of its own
@@ -42,10 +44,21 @@ export function trustedSocket(socketPath: string, uid = process.getuid?.() ?? -1
  * Opens (or joins) the chat in yena's service. HostUnavailable means the service did not answer the hello: the
  * caller opens the chat in this window as before. After the hello every failure is the chat's own and is thrown.
  */
-export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: HostOpenOptions): Promise<OpenedChat> {
+export function openViaHost(providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice' | 'view'>, opts: HostOpenOptions): Promise<OpenedChat> {
 	const untrusted = trustedSocket(opts.socketPath, opts.uid);
 	if (untrusted) return Promise.reject(new HostUnavailable(untrusted));
-	return openOverStream(net.createConnection(opts.socketPath), providerId, req, env, {...opts, connecting: true});
+	const reconnect = (): Promise<HostStream> =>
+		new Promise((resolve, reject) => {
+			const why = trustedSocket(opts.socketPath, opts.uid);
+			if (why) return reject(new HostUnavailable(why));
+			const socket = net.createConnection(opts.socketPath);
+			socket.once('error', reject);
+			socket.once('connect', () => {
+				socket.off('error', reject);
+				resolve(socket);
+			});
+		});
+	return openOverStream(net.createConnection(opts.socketPath), providerId, req, env, {...opts, connecting: true, reconnect, rejoinMs: opts.rejoinMs ?? LOCAL_REJOIN_MS});
 }
 
 export type StreamOpenOptions = Omit<HostOpenOptions, 'socketPath' | 'uid'> & {
@@ -61,7 +74,7 @@ export type StreamOpenOptions = Omit<HostOpenOptions, 'socketPath' | 'uid'> & {
 };
 
 /** Opens (or joins) the chat in yena's service over a stream to its chat host: the hello, the open, then the chat. */
-export function openOverStream(socket: HostStream, providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice'>, opts: StreamOpenOptions = {}): Promise<OpenedChat> {
+export function openOverStream(socket: HostStream, providerId: string, req: HostOpenRequest, env: Pick<OpenEnv, 'notice' | 'view'>, opts: StreamOpenOptions = {}): Promise<OpenedChat> {
 	const log = opts.log ?? noopLog;
 	return new Promise((resolve, reject) => {
 		const decode = createLineDecoder();
@@ -110,7 +123,7 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 					if (list) socket.write(encode({t: 'bridge', list: list.slice(0, 1000)}));
 					timer = setTimeout(() => fail(new Error('yena did not open the chat in time')), opts.openTimeoutMs ?? OPEN_TIMEOUT_MS);
 					timer.unref();
-					socket.write(encode({t: 'open', provider: providerId, req}));
+					socket.write(encode({t: 'open', provider: providerId, req: {...req, ...(env.view && {view: true})}}));
 					continue;
 				}
 				if (f.t === 'notice') env.notice(f.text);
@@ -119,11 +132,11 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 				else if (f.t === 'opened') {
 					phase = 'done';
 					clearTimeout(timer);
-					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge, f.info);
+					chat = new RemoteChat(socket, f.snap, log, lost, opts.bridge, f.info, env.view === true);
 					const reconnect = opts.reconnect;
 					if (reconnect) {
 						const c = chat;
-						c.setRejoin(since => void rejoin(c, reconnect, providerId, req, since, log));
+						c.setRejoin(since => void rejoin(c, reconnect, providerId, {...req, ...(env.view && {view: true})}, since, log, opts));
 					}
 					opts.onChat?.(chat);
 					resolve(openedOf(chat, f.info));
@@ -144,13 +157,15 @@ export function openOverStream(socket: HostStream, providerId: string, req: Host
 class ChatGone extends Error {}
 
 /** Joins a chat again over a new stream until it works, the chat is gone (it ended meanwhile) or the view left it. */
-async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, providerId: string, req: HostOpenRequest, since: number, log: Logger): Promise<void> {
+async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, providerId: string, req: HostOpenRequest, since: number, log: Logger, {rejoinMs = Infinity}: Pick<HostOpenOptions, 'rejoinMs'>): Promise<void> {
+	const until = Date.now() + rejoinMs;
 	const id = chat.hostChatId;
 	if (id === undefined) return chat.lose('Lost the connection to yena.');
 	const closed = (): boolean => chat.state === 'closed';
 	for (let attempt = 0; !closed(); attempt++) {
 		if (attempt > 0) await new Promise(r => setTimeout(r, REJOIN_MS[Math.min(attempt - 1, REJOIN_MS.length - 1)]).unref?.());
 		if (closed()) return;
+		if (Date.now() > until) return chat.lose('Lost the connection to yena.');
 		let socket: HostStream;
 		try {
 			socket = await reconnect();
@@ -159,7 +174,7 @@ async function rejoin(chat: RemoteChat, reconnect: () => Promise<HostStream>, pr
 			continue;
 		}
 		try {
-			await joinOver(socket, chat, providerId, {origin: req.origin, fresh: false, chat: id, since}, log);
+			await joinOver(socket, chat, providerId, {origin: req.origin, fresh: false, chat: id, since, ...(req.view && {view: true})}, log);
 			return;
 		} catch (err) {
 			socket.destroy();
@@ -238,6 +253,7 @@ function openedOf(chat: RemoteChat, info: OpenedInfo): OpenedChat {
 		projectDir: info.projectDir,
 		...(info.feeds?.shell && {shell: {feed: chat.shellFeed, hasTmp: info.feeds.shell.hasTmp}}),
 		...(info.feeds?.pin && {pin: chat.pinFeed}),
+		team: chat.teamFeed,
 		...(info.model !== undefined && {model: info.model}),
 		...(info.account !== undefined && {account: info.account}),
 		...(info.resume !== undefined && {resume: info.resume}),
@@ -250,4 +266,35 @@ function openedOf(chat: RemoteChat, info: OpenedInfo): OpenedChat {
 		close: () => chat.close(),
 		flush: () => Promise.resolve(),
 	};
+}
+
+const CHATS_TIMEOUT_MS = 700;
+
+/** The chats of the user open in yena's service; none when it does not answer (one before chat 0.7.73 does not). */
+export function hostChats(socketPath: string): Promise<OpenChat[]> {
+	if (trustedSocket(socketPath)) return Promise.resolve([]);
+	return new Promise(resolve => {
+		const socket = net.createConnection(socketPath);
+		const done = (list: OpenChat[]): void => {
+			clearTimeout(timer);
+			socket.destroy();
+			resolve(list);
+		};
+		const timer = setTimeout(() => done([]), CHATS_TIMEOUT_MS);
+		const decode = createLineDecoder();
+		socket.on('connect', () => socket.write(encode({t: 'hello', v: HOST_V}) + encode({t: 'chats'})));
+		socket.on('data', chunk => {
+			try {
+				for (const raw of decode(chunk as Buffer)) {
+					const f = readHostFrame(raw);
+					if (f?.t === 'chats') return done(f.list);
+				}
+			} catch {
+				// quiet: the menu shows the chats without their marks
+				done([]);
+			}
+		});
+		socket.on('error', () => done([]));
+		socket.on('close', () => done([]));
+	});
 }

@@ -3,6 +3,7 @@ import {noopLog, readReload, RELOAD_TOPIC} from './deps/core.js';
 import {type ChatProvider, type ChatSession, isInteractive, type OpenedChat, type Origin} from './contract/provider.js';
 import {createFixCommand} from './fix.js';
 import {isolatedFolders} from './deps/project.js';
+import {hostChats} from './host/client.js';
 import {chatHost, createChatHostCommand} from './host/command.js';
 import {type ChatHub, createChatHub, type HeldChat, sendRefused} from './hub.js';
 import {currentChat} from './current.js';
@@ -26,6 +27,7 @@ import {ASK_USAGE, NEW_USAGE, OWN_SUBCOMMANDS, PROFILE_OPEN_REFUSED, PROFILE_SEN
 import {plain} from './commands/passthrough.js';
 import {resuming} from './commands/resume.js';
 import {sessionCommands} from './commands/session.js';
+import type {OpenChat} from './host/wire.js';
 import {workCommands} from './commands/work.js';
 import {providerCommands} from './commands/provider.js';
 
@@ -37,6 +39,8 @@ export type ChatCommandDeps = {
 	flow?: Omit<FlowDeps, 'onOpened' | 'onMount' | 'onInbox' | 'inputMode' | 'bannerAnimation' | 'phraseMotion'>;
 	// Set in a window while yena's service runs: its chats live there (`host/`).
 	host?: {socketPath: string};
+	/** The chats open in the service; for tests. */
+	openChats?: () => Promise<OpenChat[]>;
 };
 
 export function createChatCommands(deps: ChatCommandDeps): Command[] {
@@ -49,6 +53,7 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		log,
 		wrote: chat => void recent.put(chat).catch(err => log.warn('recent chat not noted', {errClass: errClass(err)})),
 		...(deps.host && {host: deps.host}),
+		carryNext: carry => chatHost()?.carryNext(carry) ?? (() => undefined),
 		flow: () => ({...deps.flow, log, profiles, inputMode: () => (prefs.cached().inputMode === 'vim' ? 'vim' : 'normal'), bannerAnimation: () => prefs.cached().bannerAnimation !== false, phraseMotion: () => prefs.cached().phraseMotion ?? DEFAULT_PHRASE_MOTION}),
 	});
 
@@ -126,12 +131,14 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 
 	const newChat = async (args: string[], ctx: CommandContext, attach: boolean, notice?: string): Promise<void> => {
 		remember(ctx);
-		const {id, rest} = takeProvider(args);
+		const wanted = args.filter(a => a !== '--carry');
+		const {id, rest} = takeProvider(wanted);
 		if (rest.length > 1) throw new Error(NEW_USAGE);
 		const provider = await requested(id);
 		const model = rest[0];
 		if (model !== undefined && !provider.validModel(model)) throw new Error(`Invalid model "${plain(model).slice(0, 100)}". ${NEW_USAGE}`);
-		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: true, attach, ...(notice !== undefined && {notice}), ...(model !== undefined && {model}), ...(await prefsFor(provider))}, ctx);
+		const carried = wanted.length < args.length ? await carryChat(ctx) : undefined;
+		await hub.replaceChat(provider, {origin: originOf(ctx), fresh: true, attach, ...(notice !== undefined && {notice}), ...carried, ...(model !== undefined && {model}), ...(await prefsFor(provider))}, ctx);
 	};
 
 	const openProfile = async (profile: ChatProfile, ctx: CommandContext): Promise<void> => {
@@ -295,14 +302,14 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 		ctx.print('Sent the message to the open chat.');
 	};
 
-	const {currentSessionId, pick, resumeChat} = resuming({deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile});
+	const {currentSessionId, pick, resumeChat} = resuming({subs, openChats: deps.openChats ?? (async () => chatHost()?.openChats() ?? (deps.host ? await hostChats(deps.host.socketPath) : [])), deps, log, profiles, hub, providerById, live, activeProvider, prefsFor, remember, resumeProfile});
 
-	const refuseBound = async (sessionId: string): Promise<void> => {
+	const refuseBound = async (sessionId: string, what = 'Fork and rewind are'): Promise<void> => {
 		const bound = await profiles.lookup(sessionId);
-		if (bound) throw new Error(`Fork and rewind are not available for a ${bound.noun ?? 'module'} session`);
+		if (bound) throw new Error(`${what} not available for a ${bound.noun ?? 'module'} session`);
 	};
 
-	const {rewindChat, forkChat, renameChat, exportChat, copyAnswer} = sessionCommands({deps, log, hub, live, activeProvider, prefsFor, remember, currentSessionId, pick, refuseBound});
+	const {carryChat, rewindChat, forkChat, renameChat, exportChat, copyAnswer} = sessionCommands({deps, log, hub, live, activeProvider, prefsFor, remember, currentSessionId, pick, refuseBound});
 
 	const {tasksCmd, mcpCmd, sessionCmd, sessionsCmd, stopCmd} = workCommands({log, live, activeProvider, pick});
 
@@ -393,6 +400,6 @@ export function createChatCommands(deps: ChatCommandDeps): Command[] {
 	};
 
 	const fix = createFixCommand({...(deps.devFailure && {devFailure: deps.devFailure}), start: (message, ctx) => startWith(message, ctx, undefined)});
-	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir)})];
+	return [chat, fix, createSubchatCommand({log, provider: providerById}), createChatHostCommand({log, limit: async () => (await createPrefs({dataDir: deps.dataDir, log}).load()).chatsAtOnce, dataDir: deps.dataDir, defaultProvider: async () => (await defaultProvider()).id, profiles, projectFolders: () => isolatedFolders(deps.dataDir), ...(deps.events && {events: deps.events})})];
 }
 

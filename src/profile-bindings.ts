@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {appendFile, mkdir, readFile, rm, stat} from 'node:fs/promises';
 import path from 'node:path';
 import type {Logger} from '../../../src/api.js';
@@ -146,7 +147,11 @@ export function createProfileStore(opts: {dataDir: string; log?: Logger}): Profi
 			if (!(await read()).has(sessionId) || !entry) return;
 			const target = lineFile(sessionId);
 			await mkdir(linesDir, {recursive: true, mode: 0o700});
-			const before = counts.get(sessionId) ?? (await readLines(sessionId)).length;
+			const saved = await readLines(sessionId);
+			// A window that is shown a turn again, or a second one, tells what is kept already.
+			const {at: _at, ...told} = entry;
+			if (saved.some(({at: _was, ...l}) => isDeepStrictEqual(l, told))) return;
+			const before = counts.get(sessionId) ?? saved.length;
 			await appendFile(target, `${JSON.stringify(entry)}\n`, {mode: 0o600});
 			counts.set(sessionId, before + 1);
 			const size = (await stat(target)).size;

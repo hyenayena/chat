@@ -1,5 +1,6 @@
 import type {Key} from 'ink';
 import {isRelayed} from '../../public.js';
+import type {EditorState} from '../editor.js';
 import type {ChatController, ChatMode, PermissionDecision} from '../../public.js';
 import {promptBudget} from '../chat-layout.js';
 import {newPromptEntry, type PromptEntry, promptEntryKey, promptEntryPaste} from '../prompt-entry.js';
@@ -13,6 +14,9 @@ export type PromptKeysScope = {
 	columns: number;
 	tRef: React.RefObject<TranscriptState>;
 	promptRef: React.RefObject<PromptEntry | null>;
+	edRef: React.RefObject<EditorState>;
+	/** Questions of subchats the user put aside for later. */
+	asideRef: React.RefObject<Set<string>>;
 	askedModeRef: React.RefObject<ChatMode | undefined>;
 	pendingModeRef: React.RefObject<{mode: ChatMode; armedAt: number} | undefined>;
 	headerRows: number;
@@ -22,9 +26,12 @@ export type PromptKeysScope = {
 };
 
 /** Keys of a question the model asks, and of the mode to confirm. */
-export function promptKeys({controller, reveal, armMs, rows, columns, tRef, promptRef, askedModeRef, pendingModeRef, headerRows, render, setT, interrupt}: PromptKeysScope) {
+export function promptKeys({controller, reveal, armMs, rows, columns, tRef, promptRef, edRef, asideRef, askedModeRef, pendingModeRef, headerRows, render, setT, interrupt}: PromptKeysScope) {
 	const currentPrompt = (): PromptEntry | null => {
-		const head = controller.pendingPermissions[0];
+		const pending = controller.pendingPermissions;
+		const shown = promptRef.current?.id;
+		// A subchat's question never takes the keys from a message being written; one that is shown stays until it is answered.
+		const head = pending.find(r => !isRelayed(r.id) || r.id === shown || (edRef.current.text === '' && !asideRef.current.has(r.id)));
 		if (!head) {
 			promptRef.current = null;
 			return null;
@@ -35,6 +42,22 @@ export function promptKeys({controller, reveal, armMs, rows, columns, tRef, prom
 		}
 		return promptRef.current;
 	};
+
+	/** Ctrl+P: a subchat's question goes aside, or those aside come back. False: there is none. */
+	const togglePrompt = (): boolean => {
+		const shown = promptRef.current;
+		const relayed = controller.pendingPermissions.filter(r => isRelayed(r.id));
+		if (relayed.length === 0 || (shown !== null && !isRelayed(shown.id))) return false;
+		pendingModeRef.current = undefined;
+		// All of them: the user wants to talk to this chat now.
+		asideRef.current = new Set(shown ? relayed.map(r => r.id) : []);
+		promptRef.current = shown ? null : newPromptEntry(relayed[0]!, armMs);
+		render();
+		return true;
+	};
+
+	/** The subchats' questions that wait out of sight. */
+	const asideCount = (): number => (promptRef.current ? 0 : controller.pendingPermissions.filter(r => isRelayed(r.id)).length);
 
 	const answer = (p: PromptEntry, decision: PermissionDecision, stopTurn: boolean | undefined) => {
 		const others = controller.pendingPermissions.filter(r => r.id !== p.id && !isRelayed(r.id));
@@ -68,5 +91,5 @@ export function promptKeys({controller, reveal, armMs, rows, columns, tRef, prom
 		}
 	};
 
-	return {currentPrompt, promptKey, modeKey, promptPaste};
+	return {currentPrompt, togglePrompt, asideCount, promptKey, modeKey, promptPaste};
 }

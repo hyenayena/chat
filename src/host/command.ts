@@ -1,6 +1,8 @@
-import type {Command, CommandContext, Logger} from '../../../../src/api.js';
+import type {Command, CommandContext, EventBus, Logger} from '../../../../src/api.js';
 import type {Origin} from '../contract/provider.js';
-import {chatProvider, preferredProvider, onProviderGone} from '../registry.js';
+import {ioChanged, offerWaiting} from '../contract/waiting.js';
+import {chatProvider, preferredProvider, onProviderCame, onProviderGone} from '../registry.js';
+import {createOpenChats, MODULES_RELOADED_TOPIC, readReloaded} from './comeback.js';
 import {ChatHost} from './server.js';
 import {setHostOpener} from './opener.js';
 import type {ProfileStore} from '../profile-store.js';
@@ -13,20 +15,31 @@ import {createSubStore} from './subchat-store.js';
 import {hostSocketPath} from './wire.js';
 
 let running: ChatHost | undefined;
+let stopOffer: (() => void) | undefined;
+let unhook: (() => void) | undefined;
+
+// The host tells when a reload is done; one older than that does not, and the chats come back after this.
+const NO_WORD_MS = 5000;
+const AFTER_START_MS = 300;
 
 /** The chat host of this process, set only in yena's service. */
 export const chatHost = (): ChatHost | undefined => running;
 
-/** Stops the chat host (the module's reload): its chat ends and its windows are let go; they join the next one. */
+/** Stops the chat host (the module's reload): its chats and their windows go on in the next one. */
 export async function stopChatHost(): Promise<void> {
 	const host = running;
 	running = undefined;
+	stopOffer?.();
+	stopOffer = undefined;
+	unhook?.();
+	unhook = undefined;
 	setHostOpener(undefined);
 	setFollowUpSource(undefined);
 	setWorkSource(undefined);
 	setProfileTables(undefined);
 	onProviderGone(undefined);
-	await host?.close();
+	onProviderCame(undefined);
+	await host?.close({keep: true});
 }
 
 async function openHostChat(origin: Origin): Promise<void> {
@@ -37,19 +50,34 @@ async function openHostChat(origin: Origin): Promise<void> {
 	await host.openNew(id, origin);
 }
 
-export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>}): Command {
+export function createChatHostCommand(deps: {log: Logger; dataDir?: string; socketPath?: string; defaultProvider?: () => Promise<string | undefined>; limit?: () => Promise<number | undefined>; profiles?: ProfileStore; projectFolders?: () => Promise<string[]>; events?: EventBus}): Command {
 	const start = async (ctx: CommandContext): Promise<void> => {
 		// Only the service starts the host: a window (it can mount views) keeps its chats as before.
 		if (running || ctx.mount || ctx.headless) return;
-		const {dataDir} = deps;
-		const host = new ChatHost({providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir)}}), log: deps.log.child('host')});
+		const {dataDir, events} = deps;
+		const open = dataDir === undefined ? undefined : createOpenChats(dataDir, deps.log.child('host'));
+		const host = new ChatHost({...(open && {open}), providers: chatProvider, ...(ctx.commandBridge && {commandBridge: ctx.commandBridge}), ...(deps.defaultProvider && {defaultProvider: deps.defaultProvider}), ...(deps.profiles && {profiles: deps.profiles}), ...(deps.projectFolders && {projectFolders: deps.projectFolders}), ...(dataDir !== undefined && {recent: createRecentChats(dataDir), subchats: {store: createSubStore(dataDir), workplace: () => loadWorkplace(dataDir), ...(deps.limit && {limit: deps.limit})}}), ...(events && {changed: () => ioChanged(events)}), log: deps.log.child('host')});
+		const left = open?.take();
+		if (left) host.restore(left.chats);
 		await host.listen(deps.socketPath ?? hostSocketPath(process.getuid?.() ?? 0));
 		running = host;
+		if (events) stopOffer = offerWaiting(events, () => host.waiting());
 		setHostOpener(openHostChat);
 		setFollowUpSource(caller => host.followUpTarget(caller));
 		setWorkSource(caller => host.workPlace(caller));
 		setProfileTables((id, caller) => host.profileTable(id, caller));
-		onProviderGone(id => void host.dropProvider(id).catch(err => deps.log.warn('chat host drop failed', {err})));
+		onProviderGone(id => host.providerGone(id));
+		onProviderCame(() => host.backIn(NO_WORD_MS));
+		const offReloaded = events?.on(MODULES_RELOADED_TOPIC, news => host.bringBack(readReloaded(news)));
+		// Before the providers' own listeners, which end their sessions.
+		const save = (): void => host.saveOpen();
+		process.prependListener('exit', save);
+		unhook = () => {
+			offReloaded?.();
+			process.off('exit', save);
+		};
+		if (left?.why === 'reload') host.backIn(NO_WORD_MS);
+		else if (left) host.backIn(AFTER_START_MS, {restart: true, loaded: [], failed: []});
 	};
 	return {
 		name: 'chat-host',

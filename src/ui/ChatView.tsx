@@ -2,7 +2,7 @@ import {basename} from 'node:path';
 import React, {createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {Box, type DOMElement, measureElement, Text, usePaste} from 'ink';
 import type {PrintOptions, ViewHost} from '../../../../src/api.js';
-import type {ChatController, ChatMode, ChatProfile} from '../public.js';
+import type {ChatController, ChatMode, ChatProfile, TeamFeed} from '../public.js';
 import {type ChatImage, type Clock, LIMIT_RESET_TEXT, limitIndicator, MODE_CYCLE, NO_IMAGES_MESSAGE, nounOf, type RateLimitInfo, systemClock} from '../public.js';
 import {createPressFlash, frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, type PressFlash, truncateCells} from '../deps/core.js';
 import {revealAgent} from './agent-panel.js';
@@ -60,6 +60,8 @@ import {menus} from './chat-view/menus.js';
 import {historySearch} from './chat-view/history-search.js';
 import {useScrolling} from './chat-view/use-scrolling.js';
 import {useMouse} from './chat-view/use-mouse.js';
+import {teamKeys} from './chat-view/team-keys.js';
+import {initialTeam, teamArrived, type TeamView} from './team-panel.js';
 import {useKeys} from './chat-view/use-keys.js';
 
 export type ProfileRecord = {kind: 'line'; agent: string; text: string} | {kind: 'direction'; text: string} | {kind: 'silence'};
@@ -91,6 +93,8 @@ export interface ChatViewProps {
 	refreshPrints?: () => void;
 	reveal?: (s: string) => string;
 	projectDir?: string;
+	/** The chats at work for this one. */
+	team?: TeamFeed;
 	readBranch?: () => Promise<string | undefined>;
 	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
 	armMs?: number;
@@ -153,6 +157,7 @@ export function ChatView(props: ChatViewProps) {
 		}),
 	);
 	const promptRef = useRef<PromptEntry | null>(null);
+	const asideRef = useRef(new Set<string>());
 	const batchRef = useRef(0);
 	const askedModeRef = useRef<ChatMode | undefined>(undefined);
 	const refusedModesRef = useRef(new Set<ChatMode>());
@@ -207,15 +212,26 @@ export function ChatView(props: ChatViewProps) {
 	if (!planRef.current) planRef.current = createStore<PlanView>({items: tRef.current.plan, running: false, stale: false, expanded: false});
 	const planStore = planRef.current;
 	const planState = useSyncExternalStore(planStore.subscribe, planStore.get);
+	const teamRef = useRef<ReturnType<typeof createStore<TeamView>> | undefined>(undefined);
+	teamRef.current ??= createStore<TeamView>(initialTeam());
+	const teamStore = teamRef.current;
+	const teamState = useSyncExternalStore(teamStore.subscribe, teamStore.get);
+	const teamFeed = props.team;
+	useLayoutEffect(() => {
+		if (!teamFeed) return;
+		const arrived = () => teamStore.set(teamArrived(teamStore.get(), teamFeed.current(), Date.now()));
+		if (teamFeed.current().nodes.length > 0) arrived();
+		return teamFeed.subscribe(arrived);
+	}, [teamFeed, teamStore]);
 	const lookFor = (cols: number, height: number) => ({columns: cols, rows: height, scrub});
-	const headerOf = (cols: number, height: number) => headerLayout(planStore.get(), agents.get(), lookFor(cols, height));
+	const headerOf = (cols: number, height: number) => headerLayout(planStore.get(), agents.get(), lookFor(cols, height), teamStore.get());
 	const panelOf = (cols: number, height: number) => headerOf(cols, height).panel;
 	const focusBox = (focus: Parameters<typeof focusAgent>[1]) => {
 		const next = focusAgent(agents.get(), focus);
-		const {panelMax} = headerLayout(planStore.get(), next, lookFor(columns, rows));
+		const {panelMax} = headerLayout(planStore.get(), next, lookFor(columns, rows), teamStore.get());
 		agents.set(revealAgent(next, {...lookFor(columns, rows), maxRows: panelMax}));
 	};
-	const header = headerLayout(planState, agentsState, lookFor(columns, rows));
+	const header = headerLayout(planState, agentsState, lookFor(columns, rows), teamState);
 	const headerCeiling = useSyncExternalStore(ease.subscribe, ease.ceiling);
 	const headerRows = Math.max(header.height, headerCeiling);
 	const [, setTick] = useState(0);
@@ -317,6 +333,7 @@ export function ChatView(props: ChatViewProps) {
 			if (cur.items !== next.plan || cur.running !== running || cur.stale !== next.planStale) {
 				planStore.set({...cur, items: next.plan, running, stale: next.planStale, ...(next.plan.length === 0 && {expanded: false})});
 			}
+			if (teamStore.get().talking !== running) teamStore.set({...teamStore.get(), talking: running});
 			if (paced) return;
 			const streaming = next.liveRaw !== prevRaw && next.liveRaw !== '' && prevRaw !== '';
 			if (!streaming) {
@@ -330,7 +347,7 @@ export function ChatView(props: ChatViewProps) {
 				render();
 			});
 		},
-		[render, planStore, clock, onPaceTick, stopPace, controller],
+		[render, planStore, teamStore, clock, onPaceTick, stopPace, controller],
 	);
 	useEffect(
 		() => () => {
@@ -382,7 +399,7 @@ export function ChatView(props: ChatViewProps) {
 	const reconcileNow = useCallback((): void => {
 		if (reconcileTimer.current !== undefined) clearTimeout(reconcileTimer.current);
 		reconcileTimer.current = undefined;
-		const now = Date.now();
+		const now = controller.eventAt ?? Date.now();
 		const {state, recheckAt} = reconcileAgents(agents.get(), controller.tasks ?? [], now);
 		if (state !== agents.get()) agents.set(state);
 		if (recheckAt !== undefined && !closedRef.current) {
@@ -469,6 +486,7 @@ export function ChatView(props: ChatViewProps) {
 
 	useLayoutEffect(() => {
 		const unsubscribe = controller.subscribe(feed);
+		controller.listening?.();
 		return () => {
 			unsubscribe();
 			frameTurnRef.current?.drop();
@@ -602,7 +620,7 @@ export function ChatView(props: ChatViewProps) {
 		else leave();
 	}, [interrupt, leave, stopShell]);
 
-	const {currentPrompt, promptKey, modeKey, promptPaste} = promptKeys({controller, reveal, armMs, rows, columns, tRef, promptRef, askedModeRef, pendingModeRef, headerRows, render, setT, interrupt});
+	const {currentPrompt, togglePrompt, asideCount, promptKey, modeKey, promptPaste} = promptKeys({controller, reveal, armMs, rows, columns, tRef, promptRef, edRef, asideRef, askedModeRef, pendingModeRef, headerRows, render, setT, interrupt});
 
 	const {activeMention, activeCommand, acceptMention, acceptCommand, menuTokenActive} = menus({props, controller, host, edRef, mentionRef, commandRef, commandListRef, render, undoRef});
 
@@ -610,15 +628,28 @@ export function ChatView(props: ChatViewProps) {
 
 	const {scroll, wheelAccel, openAgentKey, selectAgentKey, viewerKey, openViewer, viewerRows} = useScrolling({props, scrub, reveal, rows, columns, tRef, viewerRef, agents, agentTopRef, panelOf, focusBox, headerRows, render});
 
-	useMouse({controller, host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, planStore, headerOf, focusBox, render, edit, scroll, wheelAccel});
+	const team = teamKeys({
+		store: teamStore,
+		host,
+		layoutOf: view => headerLayout(planStore.get(), agents.get(), lookFor(columns, rows), view),
+		below: () => {
+			const first = panelOf(columns, rows).visibleIds[0];
+			if (first !== undefined) focusBox({selected: first});
+			return first !== undefined;
+		},
+		say: text => setT(setNotice(tRef.current, text)),
+		render,
+	});
+
+	useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, planStore, team, asked: () => currentPrompt() !== null, headerOf, focusBox, render, edit, scroll, wheelAccel});
 	useEffect(() => {
 		const setHeader = headerHost(host);
 		if (!setHeader) return;
-		setHeader(createElement(ChatHeader, {plan: planStore, agents, press: pressRef.current, ease, ...(host !== undefined && {host}), scrub}));
+		setHeader(createElement(ChatHeader, {plan: planStore, team: teamStore, agents, press: pressRef.current, ease, ...(host !== undefined && {host}), scrub}));
 		return () => setHeader(null);
-	}, [host, agents, planStore, scrub, pressRef, ease]);
+	}, [host, agents, planStore, teamStore, scrub, pressRef, ease]);
 
-	useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer});
+	useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, togglePrompt, team, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer});
 
 	usePaste((text: string) => {
 		if (closedRef.current) return;
@@ -629,6 +660,7 @@ export function ChatView(props: ChatViewProps) {
 		const prompt = currentPrompt();
 		if (prompt) return promptPaste(prompt, text);
 		if (pendingModeRef.current || agents.get().open !== undefined) return;
+		team.leave();
 		paste(text);
 	}, {isActive: focused});
 
@@ -692,7 +724,7 @@ export function ChatView(props: ChatViewProps) {
 	const statusBar = <ChatStatusBar {...statusProps} />;
 	shownRef.current = {columns, rows, inputRows: 0, vimNormal: false, statusBar: true, waiting: false, belowInput: 0, hintRows: 0, panelHeight: headerRows, topRules: 0, activityRows: 0, typing: [] as TypingCell[]};
 	const headerSlot = headerHost(host) !== undefined;
-	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} agents={agents} press={pressRef.current} ease={ease} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
+	const fallbackPanel = headerSlot ? null : <ChatHeader plan={planStore} team={teamStore} agents={agents} press={pressRef.current} ease={ease} {...(host !== undefined && {host})} scrub={scrub} rows={rows} />;
 
 	if (prompt) {
 		const layout = layoutPrompt(promptBudget(rows, headerRows), columns);
@@ -790,6 +822,8 @@ export function ChatView(props: ChatViewProps) {
 			: pendingMode
 				? `Enter to confirm, any other key cancels: auto-accept Edit/Write inside ${scrub(props.projectDir ?? 'the project')} for this ${noun}?`
 				: undefined;
+	const aside = asideCount();
+	const asideText = aside === 0 ? undefined : `${aside === 1 ? 'A subchat asks' : `${aside} questions of subchats wait`} · Ctrl+P shows ${aside === 1 ? 'it' : 'them'}`;
 	const rule = '─'.repeat(Math.max(1, columns - 1));
 	const shellMode = isShellLine(ed.text);
 	const vimNormal = props.inputMode?.() === 'vim' && vimRef.current.mode === 'normal';
@@ -890,7 +924,7 @@ export function ChatView(props: ChatViewProps) {
 			)}
 			{live.hint > 0 && (
 				<Text dimColor wrap="truncate">
-					{hintRowText({keyHint: keyHintRef.current, confirm: confirmText, notice: t.notice, vimNormal}, Math.max(1, columns - 1)) || ' '}
+					{hintRowText({keyHint: keyHintRef.current, confirm: confirmText, notice: t.notice ?? asideText, vimNormal}, Math.max(1, columns - 1)) || ' '}
 				</Text>
 			)}
 			<ChatStatusBar {...statusProps} part="info" />

@@ -4,11 +4,13 @@ import type {ChatProvider, HostFeeds, OpenedChat, Origin} from '../contract/prov
 import type {ChatProfile} from '../contract/profile.js';
 import type {ProfileStore} from '../profile-store.js';
 import type {Workplace} from '../deps/workplace.js';
+import type {Away, OpenChats, Reopen} from './comeback.js';
 import type {EventLog} from './event-log.js';
 import type {FollowUpQueue} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
 import type {RecentChats, WriteMark} from '../recent-chats.js';
 import type {Sub} from './subchats.js';
+import type {SentItem, Turn} from './turns.js';
 import type {HostFrame} from './wire.js';
 
 export type Client = {
@@ -19,6 +21,9 @@ export type Client = {
 	shells: Map<string, AbortController>;
 	// The window's console commands, when it offered them.
 	commands: CommandInfo[] | undefined;
+	// It shows the chat and tells what it has shown (`seen`); the number of the last event before those it gets.
+	view?: boolean;
+	from?: number;
 	send(frame: HostFrame): void;
 };
 
@@ -39,6 +44,10 @@ export type Held = {
 	unfeed?: () => void;
 	// The chat's events, numbered: a window that comes back gets what it missed (`since`), as far as they are kept.
 	log: EventLog;
+	sent: SentItem[];
+	turn?: Turn;
+	// The last window left while the chat was at work, and none has shown it since.
+	leftWorking?: boolean;
 	// What yena itself puts into the chat: its subchats' reports, its watches' events.
 	followUps: FollowUpQueue;
 	// It holds a conversation: one opened again or forked, or something was sent in it. Its session id does not tell: Grok
@@ -50,6 +59,14 @@ export type Held = {
 	subchat?: Sub;
 	// Notes the chat as one the user wrote in (not a module chat: its module opens it).
 	mark?: WriteMark;
+	// How it is opened again after its module was loaded again, and what is known of it while its session is away.
+	reopen: Reopen;
+	away?: Away;
+	// When it last came back, and how many times in a row its turn was cut off again right after.
+	backAt?: number;
+	quick?: number;
+	// It came back with no window here: the first that joins is told.
+	untold?: boolean;
 	// When a window last showed it or it last worked: the oldest idle one gives way when too many are open.
 	lastActive: number;
 };
@@ -71,6 +88,8 @@ export type HeldChatInfo = {
 	profile?: string;
 	// A subchat: its name in its main chat.
 	subchat?: string;
+	// Its subchats work.
+	busy?: boolean;
 };
 
 export type ChatHostDeps = {
@@ -84,10 +103,14 @@ export type ChatHostDeps = {
 	/** The folders of the isolated projects, whose files `@` offers too. */
 	projectFolders?: () => Promise<string[]>;
 	/** Where subchats' rights are kept between openings, and the isolated projects; without them there are no subchats. */
-	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>};
+	subchats?: {store: SubStore; workplace: () => Promise<Workplace | undefined>; limit?: () => Promise<number | undefined>};
 	/** Where the chats the user wrote in are noted, for "chat continue". */
 	recent?: RecentChats;
 	settleMs?: number;
+	/** Where the open chats are kept for the host after this one; without it they end with this one. */
+	open?: OpenChats;
+	/** Told when what waits for the user, or which windows show it, may have changed. */
+	changed?: () => void;
 };
 
 export type HostStatus = {open: boolean; state?: string; providerId?: string; session8?: string; clients: number; windows: number; chats: number; waiting: number};

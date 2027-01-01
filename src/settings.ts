@@ -36,6 +36,11 @@ const BANNER_OPTIONS: SettingOption[] = [
 	{value: 'off', label: 'Off', description: 'the banner shows at once'},
 ];
 
+const AT_ONCE_OPTIONS: SettingOption[] = [
+	{value: '', label: 'No limit', description: 'every chat that has work does it at once'},
+	...[2, 4, 6, 8, 12].map(n => ({value: String(n), label: String(n), description: 'chats of one provider; the next ones wait for a free place'})),
+];
+
 const APPLIES = (newOnly: boolean): string => (newOnly ? 'applies to new chats' : 'applies now and to new chats');
 
 export type ChatTabHooks = {
@@ -128,6 +133,18 @@ export function chatTab(hooks: ChatTabHooks): SettingsTab {
 				known(MOTION_OPTIONS, value);
 				await prefs.update({phraseMotion: value === '' ? undefined : (value as PhraseMotion)});
 				logged('phraseMotion', value);
+			},
+		},
+		{
+			key: 'chatsAtOnce',
+			label: 'Chats at work at once',
+			description: 'The most chats of one provider that work at the same time, subchats and teams too; applies to the next subchat',
+			options: AT_ONCE_OPTIONS,
+			get: async () => String((await prefs.load()).chatsAtOnce ?? ''),
+			set: async value => {
+				known(AT_ONCE_OPTIONS, value);
+				await prefs.update({chatsAtOnce: value === '' ? undefined : Number(value)});
+				logged('chatsAtOnce', value);
 			},
 		},
 		{

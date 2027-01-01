@@ -29,15 +29,27 @@ export const preferredProvider = async (): Promise<ChatProvider | undefined> => 
 
 let gone: ((id: string) => void) | undefined;
 
-/** Told when a provider is unregistered (its module's reload), so a chat of it can end. */
+/** Told when a provider is unregistered (its module's reload), so its chats wait for the next one. */
 export function onProviderGone(listener: ((id: string) => void) | undefined): void {
 	gone = listener;
+}
+
+let came: ((id: string) => void) | undefined;
+
+/** Told when a provider is registered, so the chats it had can come back. */
+export function onProviderCame(listener: ((id: string) => void) | undefined): void {
+	came = listener;
 }
 
 export function registerChatProvider(p: ChatProvider): (() => void) | undefined {
 	if (!valid(p) || entries.some(e => e.id === p.id)) return undefined;
 	const entry = {id: p.id, provider: p};
 	entries.push(entry);
+	try {
+		came?.(entry.id);
+	} catch {
+		// quiet: a listener's failure must not keep the provider out
+	}
 	return () => {
 		const at = entries.indexOf(entry);
 		if (at < 0) return;

@@ -250,6 +250,35 @@ test('what a window missed while away (a replay, catchingUp) shows at once, not 
 	assert.equal(pacedRows(t), 40);
 });
 
+test('a view opened in the middle of a turn is handed it at once: the time counts from when the turn began, long turns too', async () => {
+	const controller = fakeController();
+	const late = controller as {catchingUp?: boolean; eventAt?: number; listening?: () => void};
+	let took = 0;
+	late.listening = () => {
+		const from = Date.now();
+		late.catchingUp = true;
+		late.eventAt = Date.now() - 125_000;
+		controller.setState('running');
+		controller.emit({type: 'sent', text: 'go'});
+		for (let i = 0; i < 1500; i++) {
+			controller.ui({kind: 'tool-use', toolUseId: `t${i}`, name: 'Read', input: {file_path: `/w/${i}`}});
+			controller.ui({kind: 'tool-result', toolUseId: `t${i}`, isError: false, text: 'ok'});
+			controller.ui({kind: 'text-delta', text: `word${i} `});
+		}
+		late.catchingUp = false;
+		late.eventAt = undefined;
+		took = Date.now() - from;
+	};
+	const printed: string[] = [];
+	const h = mountHarness(createElement(ChatView, {controller, print: s => void printed.push(s), close() {}, scrub}), {columns: 200, rows: 24});
+	cleanup.push(() => h.unmount());
+	await h.until(() => activity(h) !== '');
+	assert.ok(printed.some(p => stripStyles(p).includes('go')));
+	assert.match(activity(h), /2m\s?0?\d+s|2:0\d/, activity(h));
+	assert.match(plainFrame(h), /word1499/, 'all of it is there, not paced');
+	assert.ok(took < 5000, `${took} ms`);
+});
+
 test('a key press shows all paced text at once', async () => {
 	const t = setup({columns: 200, rows: 24});
 	t.controller.setState('running');

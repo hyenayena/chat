@@ -1,6 +1,6 @@
 import {summarizeArgs} from '../public.js';
 import {CANCEL_MESSAGE, DENY_MESSAGE, DISMISS_MESSAGE} from '../public.js';
-import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL} from '../public.js';
+import {LIST_COMMANDS_TOOL, READ_OUTPUT_TOOL, RUN_COMMAND_TOOL, SEGMENTS_TOOLS} from '../public.js';
 import type {ToolPatch} from '../public.js';
 import {sgr} from './sgr.js';
 import {mcpParts} from './tool-kind.js';
@@ -64,6 +64,20 @@ const readOutputArgs: ArgsSummary = input => {
 	return typeof from === 'number' && Number.isFinite(from) ? `${head} from ${from}` : head;
 };
 
+// fold "Voice", "Old tests"
+const segmentsArgs: ArgsSummary = input => {
+	const action = inputField(input, 'action');
+	const parts = typeof input === 'object' && input !== null ? (input as Record<string, unknown>)['parts'] : undefined;
+	const names = Array.isArray(parts)
+		? parts.flatMap((p: unknown) => {
+				const title = inputField(p, 'title');
+				const from = typeof p === 'object' && p !== null ? (p as Record<string, unknown>)['from'] : undefined;
+				return title !== '' ? [`"${title}"`] : typeof from === 'number' ? [`from ${from}`] : [];
+			})
+		: [];
+	return [action, names.join(', ')].filter(s => s !== '').join(' ');
+};
+
 export const ARGS_REGISTRY: Record<string, ArgsSummary> = {
 	AskUserQuestion: questionArgs,
 	Bash: field('command'),
@@ -88,9 +102,10 @@ export const ARGS_REGISTRY: Record<string, ArgsSummary> = {
 		return command === '' ? 'list commands' : `list commands ${command}`;
 	},
 	[READ_OUTPUT_TOOL]: readOutputArgs,
+	...Object.fromEntries(SEGMENTS_TOOLS.map(name => [name, segmentsArgs])),
 };
 
-const DISPLAY_NAMES: Record<string, string> = {[RUN_COMMAND_TOOL]: 'Yena', [LIST_COMMANDS_TOOL]: 'Yena', [READ_OUTPUT_TOOL]: 'Yena'};
+const DISPLAY_NAMES: Record<string, string> = {[RUN_COMMAND_TOOL]: 'Yena', [LIST_COMMANDS_TOOL]: 'Yena', [READ_OUTPUT_TOOL]: 'Yena', ...Object.fromEntries(SEGMENTS_TOOLS.map(name => [name, 'Segments']))};
 
 export function displayName(name: string): string {
 	if (Object.hasOwn(DISPLAY_NAMES, name)) return DISPLAY_NAMES[name]!;

@@ -47,7 +47,7 @@ test('the usages are exactly the planned ones', () => {
 	assert.deepEqual(
 		chat.subcommands!.map(s => s.usage),
 		[
-			'chat new [--provider <id>] [model]',
+			'chat new [--carry] [--provider <id>] [model]',
 			'chat continue',
 			'chat start [--provider <id>] <message…>',
 			'chat send <message…>',
@@ -109,7 +109,7 @@ test('chat new takes a model, validates it and passes the provider choice', asyn
 	assert.equal(env.fake.opens.length, 0);
 	a.closeAll();
 	await done;
-	await assert.rejects(run(env.chat, ['new', '--provider', 'fake', 'Bad Model!'], makeCtx()), /Invalid model "Bad Model!"\. Usage: chat new \[--provider <id>\] \[model\]/);
+	await assert.rejects(run(env.chat, ['new', '--provider', 'fake', 'Bad Model!'], makeCtx()), /Invalid model "Bad Model!"\. Usage: chat new \[--carry\] \[--provider <id>\] \[model\]/);
 	await assert.rejects(run(env.chat, ['new'], makeCtx()), /Several models are installed and none is chosen yet: fake, other\./);
 	await assert.rejects(run(env.chat, ['new', 'a', 'b'], makeCtx()), /Usage: chat new/);
 	await assert.rejects(run(env.chat, ['new', '--provider'], makeCtx()), /needs a provider id/);
@@ -730,6 +730,25 @@ const clanSource = (build?: (args: string[]) => Promise<ChatProfile>) =>
 			build ??
 			(async args => ({id: 'clan', owner: 'clan', noun: 'clan', args, appendSystemPrompt: 'M.', mainTools: ['Agent'], agents: {skeptic: {description: 'd', prompt: 'p', label: 'Skeptic', tone: 'teal'}}})),
 	})!;
+
+test('the chat menu shows no subchats, however many there are; a question of one marks its main chat; by its id a subchat opens', async () => {
+	const now = Date.now();
+	const subs = Array.from({length: 70}, (_, i) => ({sessionId: `5b${i}`, title: `Sub ${i}`, modified: now - i, prompts: 1}));
+	const env = setup({sessionList: [...subs, {sessionId: 'main1', title: 'Mine', modified: now - 9000, prompts: 3}, {sessionId: 'main2', title: 'Other', modified: now - 8000, prompts: 3}]});
+	const store = createSubStore(env.dataDir);
+	for (const s of subs) await store.put({session: s.sessionId, provider: 'fake', title: s.title, write: [], at: now, name: 's1', parent: 'main1'});
+	env.openChats.push({session: 'main1', provider: 'fake', title: 'Mine', at: now, working: true, pending: 1});
+	env.fu.pick = p => p.close();
+	await run(env.chat, ['resume'], makeCtx());
+	const {items} = env.fu.pickers[0]!;
+	assert.deepEqual(items.map(i => i.id), ['main1', 'main2']);
+	assert.match(items[0]!.label, /^\S+ Mine$/);
+	assert.match(items[0]!.meta!, /waiting for your answer/);
+	const a = await openChat(env, ['resume', '5b69']);
+	assert.equal(env.fake.opens[0]?.resume, '5b69');
+	a.ctx.closeAll();
+	await a.done;
+});
 
 test('the resume picker and the id prefix match do not show module sessions', async () => {
 	const env = setup({

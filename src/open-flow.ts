@@ -240,6 +240,8 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 				store.set({kind: 'waiting', wait: {check, pollMs: deps.waitPollMs ?? 1000, onFree: () => finish(true), onCancel: () => finish(false)}});
 			}),
 		...(ctx.commandBridge && {commandBridge: ctx.commandBridge}),
+		// A window that reads the chat's files itself would show the turn at work twice.
+		...(deps.remote && {view: true as const}),
 	};
 
 	let shellPanel: ReturnType<typeof createShellPanel> | undefined;
@@ -390,6 +392,7 @@ export async function runChatView(provider: ChatProvider, req: FlowRequest, ctx:
 					readBranch: () => branchOf(projectDir),
 					projectDir,
 					...(opened.pin && {pin: opened.pin}),
+					...(opened.team && {team: opened.team}),
 					...(req.profile && {profile: req.profile}),
 					...(profileStore && {
 						onProfileRecord: (record: Parameters<NonNullable<ChatViewProps['onProfileRecord']>>[0]) => {

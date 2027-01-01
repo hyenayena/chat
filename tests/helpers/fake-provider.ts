@@ -87,6 +87,7 @@ export type FakeOptions = {
 	opened?: Partial<OpenedChat>;
 	open?: ChatProvider['open'];
 	openingModel?: ChatProvider['openingModel'];
+	summarize?: ChatProvider['summarize'];
 	hints?: ProviderCommand[];
 	running?: RunningState;
 	stop?: (id?: string) => Promise<StopResult | undefined>;
@@ -153,6 +154,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 				return opened;
 			}),
 		...(o.openingModel && {openingModel: o.openingModel}),
+		...(o.summarize && {summarize: o.summarize}),
 		lastSession: async () => o.lastSession,
 		sessions: async () => o.sessionList ?? [],
 		history: o.history ?? (async () => []),

@@ -6,6 +6,7 @@ import {endModuleSessions} from './module-sessions.js';
 import {NEEDS_MOUNT_MESSAGE, runChatView, type FlowDeps, type FlowRequest} from './open-flow.js';
 import {noopLog} from './deps/core.js';
 import {errClass} from './log.js';
+import {openCarrying} from './carry.js';
 import {HostUnavailable, openViaHost} from './host/client.js';
 import {WriteMark} from './recent-chats.js';
 
@@ -31,17 +32,24 @@ export type ChatHubDeps = {
 	wrote?: (chat: {provider: string; session: string; at: number}) => void;
 	// Set in a window while yena's service runs: chats open there and this window only drives them.
 	host?: {socketPath: string};
+	/** In yena's service: the next new chat the app opens gets it (`ChatHost.carryNext`). */
+	carryNext?: (carry: string) => () => void;
 };
 
 /**
  * A ui's run (the yena app): the app shows chat's view on the chat in the service, opened there with this request
  * (the chat host's `open`); resolves when the user leaves the view.
  */
-async function showInApp(provider: ChatProvider, req: FlowRequest, view: NonNullable<CommandContext['view']>, log: Logger): Promise<void> {
+async function showInApp(provider: ChatProvider, req: FlowRequest, view: NonNullable<CommandContext['view']>, log: Logger, carryNext: ChatHubDeps['carryNext']): Promise<void> {
 	await provider.admit(req.origin);
-	const {send, notice, ...open} = req;
+	const {send, notice, carry, ...open} = req;
 	log.info('chat view asked of the app', {provider: provider.id, fresh: req.fresh, resume: req.resume !== undefined, fork: req.fork === true, ...(req.profile && {profile: req.profile.id})});
-	await view({kind: 'chat', data: {provider: provider.id, req: open, ...(send !== undefined && {send}), ...(notice !== undefined && {notice})}});
+	const taken = carry === undefined ? undefined : carryNext?.(carry);
+	try {
+		await view({kind: 'chat', data: {provider: provider.id, req: open, ...(send !== undefined && {send}), ...(notice !== undefined && {notice})}});
+	} finally {
+		taken?.();
+	}
 }
 
 const withOpen = (provider: ChatProvider, open: ChatProvider['open']): ChatProvider =>
@@ -64,7 +72,7 @@ function ownChat(provider: ChatProvider, wrote: ChatHubDeps['wrote'], named: boo
 			const {resume, attach, ...rest} = req;
 			own = last === resume ? {...rest, attach} : {...rest, resume};
 		}
-		const opened = await provider.open(own, env);
+		const opened = await openCarrying(own, r => provider.open(r, env));
 		if (opened && wrote && !req.profile) {
 			const mark = new WriteMark(opened.session, (session, at) => wrote({provider: provider.id, session, at}));
 			opened.session.subscribe(e => {
@@ -122,7 +130,7 @@ export function createChatHub(deps: ChatHubDeps = {}): ChatHub {
 		askRunning: false,
 
 		replaceChat: async (chosen, req, ctx, options = {}) => {
-			if (!ctx.mount && ctx.view) return showInApp(chosen, req, ctx.view, log);
+			if (!ctx.mount && ctx.view) return showInApp(chosen, req, ctx.view, log, deps.carryNext);
 			const own = ownChat(chosen, deps.wrote, options.named === true, log);
 			const provider = deps.host && !req.profile ? viaHost(own, deps.host.socketPath, log) : own;
 			if (!ctx.mount) throw new Error(NEEDS_MOUNT_MESSAGE);

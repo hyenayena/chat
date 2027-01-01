@@ -1,4 +1,4 @@
-import type {TurnUsage} from './usage.js';
+import type {AgentUsage, TurnUsage, Usage} from './usage.js';
 import type {AgentItem, ChatEvent, ChatState, ContextInfo, RouteInfo, ToolPatch, TurnOutcome, UiEvent} from './events.js';
 import {ACCOUNT_REASONS, ROUTE_OUTCOMES, ROUTE_SOURCES} from './events.js';
 import type {AuditEntry, CancelCause, PermissionDecision, PermissionRequest, Preview, QuestionRequest, ToolRequest} from './permission.js';
@@ -401,17 +401,36 @@ export const readTurnSummary = (v: unknown): TurnSummary => {
 };
 
 const MAX_TOKENS = 1_000_000_000_000;
+const MAX_AGENT_ROWS = 200;
+const readUsage = (o: Record<string, unknown>): Usage => {
+	const count = (key: keyof Usage): number => nonNeg(o[key], key, MAX_TOKENS);
+	return {calls: count('calls'), input: count('input'), cacheWrite: count('cacheWrite'), cacheRead: count('cacheRead'), output: count('output')};
+};
+const readAgentUsage = (v: unknown): AgentUsage => {
+	const o = rec(v, 'agent usage');
+	const count = (key: 'runs' | 'failed' | 'stopped' | 'tools' | 'ms'): number => nonNeg(o[key], key, MAX_TOKENS);
+	return {
+		...readUsage(o),
+		type: str(o.type, 'type', 200),
+		...(has(o, 'model') && {model: str(o.model, 'model', 200)}),
+		runs: count('runs'),
+		failed: count('failed'),
+		stopped: count('stopped'),
+		tools: count('tools'),
+		ms: count('ms'),
+	};
+};
+const readAgents = (v: unknown): AgentUsage[] => {
+	if (!Array.isArray(v) || v.length > MAX_AGENT_ROWS) throw new ContractError('agents');
+	return v.map(readAgentUsage);
+};
 export const readTurnUsage = (v: unknown): TurnUsage => {
 	const o = rec(v, 'usage');
-	const count = (key: 'calls' | 'input' | 'cacheWrite' | 'cacheRead' | 'output'): number => nonNeg(o[key], key, MAX_TOKENS);
 	return {
-		calls: count('calls'),
-		input: count('input'),
-		cacheWrite: count('cacheWrite'),
-		cacheRead: count('cacheRead'),
-		output: count('output'),
+		...readUsage(o),
 		...(has(o, 'model') && {model: str(o.model, 'model', 200)}),
 		...(o.about === true && {about: true as const}),
+		...(has(o, 'agents') && {agents: readAgents(o.agents)}),
 	};
 };
 

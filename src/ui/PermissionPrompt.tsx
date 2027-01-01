@@ -1,6 +1,7 @@
 import React from 'react';
 import {Box, Text} from 'ink';
 import type {ToolRequest} from '../public.js';
+import {isRelayed} from '../public.js';
 import {
 	choicesFor,
 	clipBody,
@@ -199,5 +200,5 @@ export function PermissionPrompt(props: PermissionPromptProps) {
 export function hintText(req: ToolRequest): string {
 	const restricted = isRestricted(req);
 	const keys = restricted ? [] : ['y allow', ...(req.always !== false ? ['a always'] : [])];
-	return [...keys, 'n/Esc deny', 'r reason', 's stop', 'v view full'].join(' · ');
+	return [...keys, 'n/Esc deny', 'r reason', 's stop', 'v view full', ...(isRelayed(req.id) ? ['Ctrl+P later'] : [])].join(' · ');
 }

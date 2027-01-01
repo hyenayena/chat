@@ -11,7 +11,8 @@ const RETRY_MS = 2000;
 const WAITING_MAX = 20;
 
 export type QueueOptions = {
-	opened: OpenedChat;
+	/** Asked each time: the session is another one after its module was loaded again. */
+	opened: () => OpenedChat;
 	/** A line for the windows that show the chat. */
 	notice: (text: string) => void;
 	log: Logger;
@@ -32,7 +33,8 @@ export class FollowUpQueue {
 	#turn: 'user' | 'auto' = 'user';
 	// Texts yena itself is sending (a module's message): not the user's, though the session tells of them all alike.
 	readonly #own: string[] = [];
-	#waiting: {item: FollowUp; told: boolean}[] = [];
+	// `quiet`: starts no turn, it only goes with the user's next message.
+	#waiting: {item: FollowUp; told: boolean; quiet?: true}[] = [];
 	#settled = 0;
 	#timer: NodeJS.Timeout | undefined;
 	readonly #ready = new Set<() => void>();
@@ -49,6 +51,11 @@ export class FollowUpQueue {
 
 	get waiting(): readonly FollowUp[] {
 		return this.#waiting.map(w => w.item);
+	}
+
+	/** Of those, the ones that start no turn. */
+	get quiet(): readonly FollowUp[] {
+		return this.#waiting.filter(w => w.quiet).map(w => w.item);
 	}
 
 	/** Why no follow-up starts a turn here at all; undefined when they may. */
@@ -68,9 +75,35 @@ export class FollowUpQueue {
 		this.#flush();
 	}
 
+	/** Goes in before all that waits. */
+	first(item: FollowUp): void {
+		if (this.#closed) return;
+		this.#waiting.unshift({item, told: false});
+		this.#flush();
+	}
+
+	/** Goes with the user's next message and starts nothing. One of the same title takes the place of the last. */
+	hold(item: FollowUp): void {
+		if (this.#closed) return;
+		this.#waiting = this.#waiting.filter(w => !(w.quiet && w.item.from === item.from && w.item.title === item.title));
+		this.#waiting.push({item, told: true, quiet: true});
+		this.#o.notice(heldNotice(item));
+	}
+
+	/** What waited in this chat before yena was started again; it goes in once the chat is back. */
+	restore(items: readonly FollowUp[], quiet: readonly FollowUp[]): void {
+		this.#waiting.push(...items.map(item => ({item, told: true})), ...quiet.map(item => ({item, told: true, quiet: true as const})));
+	}
+
+	/** The chat's session was opened again: no turn runs in it. */
+	back(): void {
+		this.#idle = true;
+		this.#later(this.#settleMs);
+	}
+
 	/** Sends one now, or says it does not go in (the sender keeps it and waits for `onReady`). */
 	push(item: FollowUp): boolean {
-		return !this.#closed && this.#waiting.length === 0 && this.#send(item) === 'sent';
+		return !this.#closed && this.#loud.length === 0 && this.#send(item) === 'sent';
 	}
 
 	onReady(cb: () => void): () => void {
@@ -159,7 +192,7 @@ export class FollowUpQueue {
 
 	// 'free': the chat takes messages from anything (an API key), so nothing is counted.
 	#admission(kind: FollowUp['kind']): 'free' | 'bounded' | {refused: string} {
-		const {opened} = this.#o;
+		const opened = this.#o.opened();
 		try {
 			opened.admitSend('module');
 			return 'free';
@@ -176,7 +209,7 @@ export class FollowUpQueue {
 
 	// 'later': something in the way ends by itself; 'held': only the user's next message helps.
 	#send(item: FollowUp): 'sent' | 'later' | 'held' {
-		const {session} = this.#o.opened;
+		const {session} = this.#o.opened();
 		if (session.state === 'closed') return 'later';
 		const admission = this.#admission(item.kind);
 		if (typeof admission === 'object') return 'held';
@@ -207,9 +240,12 @@ export class FollowUpQueue {
 		}
 	}
 
+	get #loud(): {item: FollowUp; told: boolean}[] {
+		return this.#waiting.filter(w => !w.quiet);
+	}
+
 	#flush(): void {
-		while (this.#waiting.length > 0) {
-			const first = this.#waiting[0]!;
+		for (let first = this.#loud[0]; first; first = this.#loud[0]) {
 			const r = this.#send(first.item);
 			if (r === 'held') {
 				for (const w of this.#waiting) {
@@ -219,7 +255,7 @@ export class FollowUpQueue {
 				}
 			}
 			if (r !== 'sent') return;
-			this.#waiting.shift();
+			this.#waiting = this.#waiting.filter(w => w !== first);
 		}
 	}
 
@@ -229,7 +265,7 @@ export class FollowUpQueue {
 		this.#timer = setTimeout(() => {
 			this.#timer = undefined;
 			this.#flush();
-			if (this.#waiting.length === 0) for (const cb of [...this.#ready]) cb();
+			if (this.#loud.length === 0) for (const cb of [...this.#ready]) cb();
 		}, ms);
 		this.#timer.unref();
 	}

@@ -3,6 +3,7 @@ import type {ChatController, ToolPatch} from './events.js';
 import type {ChatMode} from './permission.js';
 import type {ChatProfile} from './profile.js';
 import type {TableEntry} from './table-log.js';
+import type {TeamFeed} from './team-tree.js';
 import type {ToolScope} from './tool-scope.js';
 import type {ShellFeed} from './shell.js';
 import type {ChatUsage} from './usage.js';
@@ -89,8 +90,16 @@ export type OpenRequest = {
 	workspace?: Workspace;
 	// Set by yena's service too: the only tools this chat has. A window cannot send it.
 	tools?: ToolScope;
+	// Set by yena's service for a chat at work (chat 0.7.73): the agents of the provider's own it may call, by the names
+	// of their files; none: it calls none. A window cannot send it.
+	agents?: readonly string[];
+	// Set by yena's service too: its questions go to who gave it the work, so the provider closes the tool that asks the
+	// user. Permissions are still the user's.
+	asksUp?: boolean;
 	// Set by yena's service for a module chat opened again: what was said at its table (`createTableLog`). A window cannot send it.
 	table?: readonly TableEntry[];
+	// The chat before in short (`formatCarry`); the chat module sends it with the first message, a provider never sees it.
+	carry?: string;
 };
 
 export type OpenEnv = {
@@ -98,6 +107,8 @@ export type OpenEnv = {
 	notice: (text: string) => void;
 	wait: (check: () => Promise<{free: boolean; title?: string}>) => Promise<boolean>;
 	commandBridge?: CommandBridge;
+	/** A view shows the chat: a hosted one brings the turn at work from its start, and holds its events until `listening`. */
+	view?: true;
 };
 
 export type OpenedChat = {
@@ -114,6 +125,8 @@ export type OpenedChat = {
 	detachedWhileRunning(): boolean;
 	shell?: {feed: ShellFeed; hasTmp: boolean};
 	pin?: {current(): string | undefined; subscribe(cb: () => void): () => void};
+	// The chats at work for this one; only of a chat in yena's service.
+	team?: TeamFeed;
 	admitSend(origin: Origin): void;
 	close(): void;
 	flush(): Promise<void>;
@@ -176,6 +189,8 @@ export interface ChatProvider {
 	commandHints(): readonly ProviderCommand[];
 	describe(session?: ChatSession): Promise<DescribeRow[]>;
 	ask(req: AskRequest, env: AskEnv): Promise<void>;
+	/** The chat in short, for a new one to go on from (`carryRequest`, asked of a small model without tools); undefined when it holds nothing. */
+	summarize?(id: string, opts: {origin: Origin; signal?: AbortSignal}): Promise<string | undefined>;
 	validModel(model: string): boolean;
 	// In yena's service: a call a window sends for the chat open here (live settings); throws on an unknown op.
 	// `session`: the chat it is for (the service holds several, chat 0.7.52).

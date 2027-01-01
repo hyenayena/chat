@@ -222,6 +222,11 @@ test('turn-end summary and the context event are read; old events still parse', 
 	same({type: 'ui', event: {kind: 'context', used: 5000, limit: 160_000}});
 	same({type: 'ui', event: {kind: 'context', used: 1}});
 	same({type: 'turn-end', outcome: 'ok'});
+	const row = {calls: 1, input: 1, cacheWrite: 1, cacheRead: 1, output: 1, type: 'Explore', model: 'small', runs: 1, failed: 0, stopped: 0, tools: 2, ms: 3};
+	const usage = {calls: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0, agents: [row]};
+	same({type: 'turn-end', outcome: 'ok', usage});
+	bad({type: 'turn-end', outcome: 'ok', usage: {...usage, agents: [{...row, runs: -1}]}});
+	bad({type: 'turn-end', outcome: 'ok', usage: {...usage, agents: 'many'}});
 });
 
 test('invalid summary and context values fail', () => {

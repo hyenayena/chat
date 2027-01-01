@@ -2,7 +2,7 @@ import {useEffect, useRef} from 'react';
 import {focusAgent, hiddenBoxOf} from '../agents.js';
 import {cursorFromClick} from '../InputLine.js';
 import {mouseHost, validEvent, type ViewMouseEvent} from '../view-mouse.js';
-import type {ChatController, ChatMode} from '../../public.js';
+import type {ChatMode} from '../../public.js';
 import type {ViewHost} from '../../../../../src/api.js';
 import type {EditorAction, EditorState} from '../editor.js';
 import type {PressFlash, ScrollEase, WheelAccel} from '../../deps/core.js';
@@ -11,11 +11,11 @@ import type {Viewer} from './viewer.js';
 import type {TypingCell} from '../present.js';
 import type {AgentStore} from '../agent-store.js';
 import type {Store} from '../store.js';
+import type {TeamKeys} from './team-keys.js';
 import type {PlanView} from '../plan-widget.js';
 import type {HeaderLayout} from '../chat-layout.js';
 
 export type UseMouseScope = {
-	controller: ChatController;
 	host: ViewHost | undefined;
 	pendingModeRef: React.RefObject<{mode: ChatMode; armedAt: number} | undefined>;
 	edRef: React.RefObject<EditorState>;
@@ -28,6 +28,9 @@ export type UseMouseScope = {
 	agents: AgentStore;
 	agentTopRef: React.RefObject<number>;
 	planStore: Store<PlanView>;
+	team: TeamKeys;
+	/** A question takes the keys. */
+	asked: () => boolean;
 	headerOf: (cols: number, height: number) => HeaderLayout;
 	focusBox: (focus: Parameters<typeof focusAgent>[1]) => void;
 	render: () => void;
@@ -37,12 +40,14 @@ export type UseMouseScope = {
 };
 
 /** Clicks and the wheel. */
-export function useMouse({controller, host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, planStore, headerOf, focusBox, render, edit, scroll, wheelAccel}: UseMouseScope) {
+export function useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, planStore, team, asked, headerOf, focusBox, render, edit, scroll, wheelAccel}: UseMouseScope) {
 	const onHeaderMouse = (raw: ViewMouseEvent): boolean => {
 		const shown = shownRef.current;
 		const current = headerOf(shown.columns, shown.rows);
 		const layout = current.panel;
 		const planShown = ease.plan.shown();
+		const teamShown = ease.team.shown();
+		const above = planShown + teamShown;
 		const panelShown = ease.panel.shown();
 		if (raw.kind === 'wheel') {
 			const scroll = Math.min(layout.maxScroll, Math.max(0, layout.scroll + (raw.wheel === 'up' ? -1 : 1)));
@@ -51,7 +56,7 @@ export function useMouse({controller, host, pendingModeRef, edRef, closedRef, pr
 			return true;
 		}
 		if (raw.kind !== 'press' || raw.button !== 'left') return true;
-		if (controller.pendingPermissions.length > 0 || searchRef.current || pendingModeRef.current) return true;
+		if (asked() || searchRef.current || pendingModeRef.current) return true;
 		if (raw.y < planShown) {
 			if (ease.moving()) {
 				ease.finish();
@@ -63,8 +68,17 @@ export function useMouse({controller, host, pendingModeRef, edRef, closedRef, pr
 			render();
 			return true;
 		}
-		if (raw.y - planShown >= panelShown) return true;
-		const id = layout.hit(raw.x, raw.y - planShown);
+		if (raw.y < above) {
+			const key = current.team.hit(raw.x, raw.y - planShown);
+			ease.finish();
+			if (key === undefined) return true;
+			pressRef.current.flash(`team:${key}`);
+			team.press(key);
+			return true;
+		}
+		team.leave();
+		if (raw.y - above >= panelShown) return true;
+		const id = layout.hit(raw.x, raw.y - above);
 		ease.finish();
 		if (id === undefined) return true;
 		pressRef.current.flash(`agent:${id}`);
@@ -104,7 +118,7 @@ export function useMouse({controller, host, pendingModeRef, edRef, closedRef, pr
 		const shown = shownRef.current;
 		if (raw.kind === 'wheel') {
 			const sign = raw.wheel === 'up' ? 1 : -1;
-			if (agents.get().open !== undefined && controller.pendingPermissions.length === 0) {
+			if (agents.get().open !== undefined && !asked()) {
 				scroll.by(sign * wheelAccel.rows(sign, 'agent'));
 				return true;
 			}
@@ -113,7 +127,7 @@ export function useMouse({controller, host, pendingModeRef, edRef, closedRef, pr
 			return true;
 		}
 		if (raw.kind !== 'press' || raw.button !== 'left') return false;
-		if (controller.pendingPermissions.length > 0 || viewerRef.current || searchRef.current || pendingModeRef.current || agents.get().open !== undefined) return false;
+		if (asked() || viewerRef.current || searchRef.current || pendingModeRef.current || agents.get().open !== undefined) return false;
 		if (shown.typing.length > 0 && shown.inputRows >= 1 && openTypingAt(shown, raw)) return true;
 		if (shown.waiting || shown.inputRows < 1) return false;
 		const below = shown.belowInput + shown.hintRows + (shown.statusBar ? 1 : 0);
