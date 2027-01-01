@@ -2,7 +2,7 @@ import type {Key} from 'ink';
 import type {ViewHost} from '../../../../../src/api.js';
 import type {HeaderLayout} from '../chat-layout.js';
 import type {Store} from '../store.js';
-import {foldTeam, isEndedKey, TEAM_ROOT, teamParent, type TeamView} from '../team-panel.js';
+import {foldTeam, isEndedKey, TEAM_ROOT, TEAM_TITLE, teamFolded, teamParent, type TeamView} from '../team-panel.js';
 import {commandHost} from '../view-commands.js';
 
 export type TeamKeysScope = {
@@ -92,6 +92,8 @@ export function teamKeys({store, host, layoutOf, below, say, render}: TeamKeysSc
 		},
 		press(key) {
 			const view = store.get();
+			// The title folds the tree; the one row it folds to unfolds it.
+			if (key === TEAM_TITLE || (key === TEAM_ROOT && teamFolded(view))) return toggle(TEAM_ROOT);
 			// The first click shows what the row is about, the second opens it.
 			if (key === TEAM_ROOT || key === view.selected || !view.tree.nodes.some(n => n.id === key)) return open(key);
 			select(view, key);

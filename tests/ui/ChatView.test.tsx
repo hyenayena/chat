@@ -1063,7 +1063,7 @@ test('the plan shows as a widget in the chat without a header slot and goes when
 	await t.settle(300);
 	assert.match(plainFrame(t), /Plan 1\/3/);
 	assert.match(plainFrame(t), /Coding/);
-	assert.match(plainFrame(t), /○ Docs/);
+	assert.match(plainFrame(t), /next: Docs/);
 	assert.doesNotMatch(plainFrame(t), /☒|☐/, 'the old live checklist is gone');
 	t.controller.ui({
 		kind: 'plan',
@@ -1073,11 +1073,8 @@ test('the plan shows as a widget in the chat without a header slot and goes when
 			{id: '3', content: 'Docs', status: 'completed'},
 		],
 	});
-	await t.settle();
-	assert.match(plainFrame(t), /Plan 3\/3/);
-	t.controller.setState('idle');
-	await t.settle();
-	assert.doesNotMatch(plainFrame(t), /Plan 3\/3/);
+	await t.settle(300);
+	assert.doesNotMatch(plainFrame(t), /Plan/);
 });
 
 test('Enter while Claude answers queues the message and sends the queue when the turn ends', async () => {

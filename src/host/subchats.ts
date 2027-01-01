@@ -1,3 +1,4 @@
+import {briefOf, type PlanBrief} from '../contract/plan.js';
 import {randomBytes} from 'node:crypto';
 import {realpathSync} from 'node:fs';
 import type {CommandBridge, Logger} from '../../../../src/api.js';
@@ -61,6 +62,7 @@ export type Sub = {
 	// For the widget: what it was given, the last thing it did, the agents it called, how long it worked and since when.
 	given?: string;
 	doing?: string;
+	plan?: PlanBrief;
 	called: number;
 	worked: number;
 	since?: number;
@@ -397,6 +399,7 @@ export class Subchats {
 			...(s.mark && {mark: s.mark}),
 			...(s.given !== undefined && {given: s.given}),
 			...(s.doing !== undefined && {doing: s.doing}),
+			...(s.plan && {plan: s.plan}),
 			called: s.called,
 			worked: s.worked + (s.since === undefined ? 0 : this.#now() - s.since),
 			agentTokens: s.agentTokens,
@@ -637,6 +640,12 @@ export class Subchats {
 		if (e.type === 'ui' && e.event.kind === 'tool-use') {
 			if (SPAWN_TOOLS.has(e.event.name)) sub.called++;
 			sub.doing = oneLine(toolOneLiner(e.event.name, e.event.input, chat.opened.scrub));
+			return this.#d.changed?.(sub.main);
+		}
+		if (e.type === 'ui' && e.event.kind === 'plan') {
+			const plan = briefOf(e.event.items, chat.opened.scrub);
+			if (plan) sub.plan = plan;
+			else delete sub.plan;
 			return this.#d.changed?.(sub.main);
 		}
 		if (e.type === 'ui' && e.event.kind === 'session') {

@@ -102,3 +102,21 @@ test('a subchat\'s question never takes the keys from a message being written; C
 	assert.deepEqual(v.controller.calls.answers.map(a => a.id), ['own', theirs.id]);
 	assert.match(v.frame(), /heyy/);
 });
+
+test('the title folds the tree to one row; Ctrl+F does it with a key and brings it back', async () => {
+	const v = await mount({nodes: [node('lead'), node('coder', {parent: 'lead', plan: {done: 3, total: 5, now: 'Write the tests', next: 'Run them'}})]});
+	await v.h.settle(300);
+	assert.match(v.frame(), /▾ Team/);
+	assert.match(v.frame(), /Coder[^\n]*3\/5 +Write the tests/);
+	await v.press(DOWN, DOWN);
+	assert.match(v.frame(), /✔ 3 done +◼ Write the tests +◻ Run them/);
+	await v.press('\u0006');
+	await v.h.settle(300);
+	assert.match(v.frame(), /Team · 2 working[^\n]*▸ show the tree/);
+	assert.doesNotMatch(v.frame(), /Coder/);
+	await v.show({nodes: [node('lead'), node('coder', {parent: 'lead'}), node('new')]});
+	assert.match(v.frame(), /Team · 3 working/, 'new work does not unfold it');
+	await v.press('\u0006');
+	await v.h.settle(300);
+	assert.match(v.frame(), /Coder/);
+});

@@ -109,10 +109,9 @@ test('the plan section renders within the width in every mode, with notes', asyn
 				const rows = withColorDepth(depth, () => render({width, rows: 24, depth, ascii}));
 				for (const row of rows) assert.ok(styledCells(row) <= width, `${width} ${depth}: ${stripStyles(row)}`);
 				const text = rows.map(stripStyles).join('\n');
-				assert.match(text, /Plan 2\/6/);
-				assert.match(text, /\+\d+ more/);
+				assert.match(text, /Plan 1\/6/);
+				assert.match(text, /\d+ more/);
 				assert.match(text, /Plan done/);
-				assert.match(text, /Plan · 6 steps/);
 			}
 		}
 	}
@@ -146,7 +145,7 @@ test('the layout section starts with a frame of the rows it is given and then sh
 			const frame = out.slice(0, rows);
 			assert.ok(frame.some(r => r.includes('transcript')) || rows <= 12, `${width}x${rows}`);
 			const text = out.slice(rows).join('\n');
-			for (const title of ['plan expand, one frame per 50 ms tick', 'plan collapse', 'agent row added']) assert.ok(text.includes(title), `${width}x${rows}: ${title}`);
+			for (const title of ['agents fold, one frame per 50 ms tick', 'agents unfold', 'agent row added']) assert.ok(text.includes(title), `${width}x${rows}: ${title}`);
 			if (rows >= 24) assert.match(text, /t=50ms · header \d+ rows · live \d+ of cap \d+/);
 		}
 	}

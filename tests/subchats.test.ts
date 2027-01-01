@@ -733,9 +733,11 @@ test('the window sees the whole tree: who does what, for how long, who asks; end
 			{id: child.id, name: 's1.1', parent: lead.id, title: 'Code', role: 'coder', provider: t.fake.provider.label, status: 'working', doing: 'Agent investigate: look', context: 'Code it.', tokens: 1200, agents: 1, session: 'session-3'},
 		].map(n => ({...n, ...(n.name === 's1.1' && tree.nodes[1]!.model !== undefined && {model: tree.nodes[1]!.model})})));
 		assert.ok(tree.nodes[0]!.ms > 200);
+		t.sessions[2]!.emit({type: 'ui', event: {kind: 'plan', items: [{content: 'Read', status: 'completed'}, {content: 'Write sk-secret', status: 'in_progress'}, {content: 'Test', status: 'pending'}]}});
 		t.sessions[2]!.ask(ask);
 		await wait(320);
 		assert.equal(treeOf(main).nodes[1]!.status, 'asks');
+		assert.deepEqual(treeOf(main).nodes[1]!.plan, {done: 1, total: 3, now: 'Write [key]', next: 'Test'});
 		t.sessions[2]!.answerPermission('p1', {kind: 'allow'} as never);
 		t.sessions[2]!.say('Coded');
 		t.sessions[2]!.end();

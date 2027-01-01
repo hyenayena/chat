@@ -234,40 +234,27 @@ export const planGallerySection: GallerySection = {
 	title: 'Plan widget',
 	description: 'The pinned plan checklist, its modes and the transcript notes',
 	load: async () => {
-		const kit = await import('../deps/core.js');
+		const plan = await import('./plan-widget.js');
 		const present = await import('./present.js');
 		const items = (done: number, active: boolean, n = planSteps.length) =>
-			planSteps.slice(0, n).map((text, i) => ({text: i === done && active ? 'Patching parse()' : text, state: i < done ? ('done' as const) : i === done && active ? ('active' as const) : ('open' as const)}));
-		const many = Array.from({length: 24}, (_, i) => ({text: `Step ${i + 1}`, state: i < 9 ? ('done' as const) : i === 9 ? ('active' as const) : ('open' as const)}));
+			planSteps.slice(0, n).map((content, i) => ({content: i === done && active ? 'Patching parse()' : content, ...(i <= done && {ms: (i + 1) * 40_000}), status: i < done ? ('completed' as const) : i === done && active ? ('in_progress' as const) : ('pending' as const)}));
+		const many = Array.from({length: 24}, (_, i) => ({content: `Step ${i + 1}`, status: i < 9 ? ('completed' as const) : i === 9 ? ('in_progress' as const) : ('pending' as const)}));
 		return ({width, rows: height, depth, ascii}) => {
 			const rows: string[] = [];
-			const base = {title: 'Plan', depth, ascii};
-			const tier = rowTier(height);
 			const spinner = spinnerFrame(0, {ascii, style: 'blink'});
 			const note = (text: string): string => paintTone(text, 'muted', depth);
-			if (tier === 'tiny') rows.push(note(`The plan is hidden below ${ROW_BREAKPOINTS.short} rows (${height} rows here)`));
-			if (tier === 'tall') {
-				for (const [, w] of tierSamples(width)) {
-					rows.push(`summary, running, ${w} columns`, ...kit.checklistRows({...base, items: items(1, true), width: w - 1, mode: 'summary', spinner}));
-					rows.push(`summary, idle, ${w} columns`, ...kit.checklistRows({...base, items: items(1, true), width: w - 1, mode: 'summary'}));
-				}
-			} else if (tier !== 'tiny') {
-				rows.push(note(`The summary needs ${ROW_BREAKPOINTS.tall} rows (${height} rows here)`));
+			const room = Math.max(2, Math.floor(height / 2) - 3);
+			const list = {maxRows: room, scrub, now: 0, spinner};
+			for (const [, w] of tierSamples(width)) {
+				rows.push(`tab, running, ${w} columns`, ...plan.planListRows({items: items(1, true), running: true, doing: 'Edit src/parse.ts'}, {...list, columns: w - 1}));
 			}
-			rows.push('line mode', ...kit.checklistRows({...base, items: items(1, true), width: Math.min(width, 80) - 1, mode: 'line', spinner}));
-			const room = Math.min(PLAN.expandedMax, Math.max(2, fixedRowBudget(height) - 3));
-			rows.push(`expanded, windowed to ${room} rows`, ...kit.checklistRows({...base, items: many, width: width - 1, mode: 'full', maxRows: room}));
-			rows.push('short highlight', ...kit.checklistRows({...base, items: items(2, true), width: Math.min(width, 80) - 1, mode: 'line', flash: 'Patch parse()', spinner}));
-			rows.push('all done', ...kit.checklistRows({...base, items: items(planSteps.length, false), width: Math.min(width, 80) - 1, mode: 'line', doneLabel: 'done'}));
-			rows.push('transcript notes');
-			const notes = [
-				{kind: 'new' as const, steps: 6},
-				{kind: 'added' as const, steps: 2},
-				{kind: 'done' as const, text: 'Read the parser'},
-				{kind: 'more-done' as const, count: 2},
-				{kind: 'finished' as const, done: 6, total: 6},
-			];
-			rows.push(...present.formatPlanNotes(notes, scrub).split('\n'));
+			rows.push('tab, idle', ...plan.planListRows({items: items(1, true), running: false}, {...list, columns: width - 1}));
+			rows.push(`tab, 24 steps in ${room} rows`, ...plan.planListRows({items: many, running: true}, {...list, columns: width - 1}));
+			if (rowTier(height) === 'tiny') rows.push(note(`The row over the conversation is hidden below ${ROW_BREAKPOINTS.short} rows (${height} rows here)`));
+			const look = {columns: Math.min(width, 80), rows: height, maxRows: 1, scrub, spinner, now: 0};
+			rows.push('row while the tab is not on the screen', ...plan.planWidgetRows({items: items(1, true), running: true, stale: false}, look));
+			rows.push('short highlight', ...plan.planWidgetRows({items: items(2, true), running: true, stale: false, flash: {text: 'Patch parse()', until: 1}}, look));
+			rows.push('transcript note', present.formatPlanNotes([{kind: 'finished', done: 6, total: 6, ms: 640_000}]));
 			return rows;
 		};
 	},
@@ -282,7 +269,6 @@ const layoutPlan = {
 	],
 	running: true,
 	stale: false,
-	expanded: false,
 };
 
 const streamed = [
@@ -346,8 +332,8 @@ export const layoutGallerySection: GallerySection = {
 			];
 			const filler = Array.from({length: Math.max(0, rows - frame.length)}, () => paintTone('· transcript ·', 'muted', depth));
 			const one = agents.reduceAgents(agents.initialAgents(), spawn('a1', 'coder', 'Fix the parser'));
-			const collapsed = layout.headerLayout(layoutPlan, state, look);
-			const expanded = layout.headerLayout({...layoutPlan, expanded: true}, state, look);
+			const unfolded = layout.headerLayout(layoutPlan, state, look);
+			const folded = layout.headerLayout(layoutPlan, {...state, folded: true}, look);
 			const alone = layout.headerLayout(layoutPlan, one, look);
 			const pad = paintTone(ascii ? '.' : '·', 'muted', depth);
 			const textOf = (l: ReturnType<typeof layout.headerLayout>): [string[], string[]] => [l.planRows, l.panel.rows.map(r => r.map(c => c.text).join(''))];
@@ -368,9 +354,9 @@ export const layoutGallerySection: GallerySection = {
 				return out;
 			};
 			const blocks = [
-				...easing('plan expand, one frame per 50 ms tick', collapsed, expanded),
-				...easing('plan collapse', expanded, collapsed),
-				...easing('agent row added', alone, collapsed),
+				...easing('agents fold, one frame per 50 ms tick', unfolded, folded),
+				...easing('agents unfold', folded, unfolded),
+				...easing('agent row added', alone, unfolded),
 			];
 			return [...filler, ...frame, ...blocks].map(cut);
 		};

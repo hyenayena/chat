@@ -11,6 +11,7 @@ import type {Scrub} from './tool-args.js';
 import {LIVE, ROUTE_TOOL_NAME, type Out, type Phase, type StatusLine} from './transcript.js';
 import type {Tier} from '../public.js';
 import {DIRECTION_LIMITS, NO_ANSWER_TEXT, PROFILE_TONES, nounOf, type ChatProfile, type ProfileTone} from '../public.js';
+import {shortTime} from './team-panel.js';
 import {turnSummaryRow} from './turn-summary.js';
 
 export {CODE_BLOCK_ROWS};
@@ -365,25 +366,18 @@ export function formatModeLine(mode: ChatMode, error?: string, scrub: Scrub = s 
 	return paint(sgr().muted, line);
 }
 
-const steps = (n: number): string => `${n} ${n === 1 ? 'step' : 'steps'}`;
-
-export function formatPlanNotes(notes: readonly PlanNote[], scrub: Scrub): string {
+export function formatPlanNotes(notes: readonly PlanNote[]): string {
 	const sg = sgr();
 	const mark = (g: string, tone: string, text: string): string => paint(tone, `${g} ${text}`);
 	const tick = glyph('check');
 	return notes
 		.map(n => {
 			switch (n.kind) {
-				case 'new':
-					return mark(glyph('toolTask'), sg.muted, `Plan · ${steps(n.steps)}`);
-				case 'added':
-					return mark(glyph('toolTask'), sg.muted, `Plan +${steps(n.steps)}`);
-				case 'done':
-					return `${paint(sg.ok, tick)} ${scrub(n.text)}`;
-				case 'more-done':
-					return mark(tick, sg.muted, `+${n.count} more done`);
 				case 'finished':
-					return mark(tick, sg.ok, `Plan done · ${n.done}/${n.total}`);
+					return mark(tick, sg.ok, `Plan done · ${n.done}/${n.total}${n.ms === undefined ? '' : ` · ${shortTime(n.ms)}`}`);
+				// The widget shows the steps.
+				default:
+					return '';
 			}
 		})
 		.flatMap(row => row.split('\n'))
@@ -414,7 +408,7 @@ export function formatOut(out: Out, scrub: Scrub, reveal: Scrub = scrub, width?:
 				scrub,
 			);
 		case 'plan-note':
-			return formatPlanNotes(out.notes, scrub);
+			return formatPlanNotes(out.notes);
 		case 'route-block':
 			return formatRouteBlock(routeBlockOf(out.route, out.previous), scrub, width);
 		case 'route':

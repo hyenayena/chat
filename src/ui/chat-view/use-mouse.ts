@@ -1,4 +1,5 @@
 import {useEffect, useRef} from 'react';
+import {foldAgents, PANEL} from '../agent-panel.js';
 import {focusAgent, hiddenBoxOf} from '../agents.js';
 import {cursorFromClick} from '../InputLine.js';
 import {mouseHost, validEvent, type ViewMouseEvent} from '../view-mouse.js';
@@ -10,9 +11,7 @@ import type {HeaderEase} from '../header-ease.js';
 import type {Viewer} from './viewer.js';
 import type {TypingCell} from '../present.js';
 import type {AgentStore} from '../agent-store.js';
-import type {Store} from '../store.js';
 import type {TeamKeys} from './team-keys.js';
-import type {PlanView} from '../plan-widget.js';
 import type {HeaderLayout} from '../chat-layout.js';
 
 export type UseMouseScope = {
@@ -27,7 +26,8 @@ export type UseMouseScope = {
 	shownRef: React.RefObject<{columns: number; rows: number; inputRows: number; vimNormal: boolean; statusBar: boolean; waiting: boolean; belowInput: number; hintRows: number; panelHeight: number; topRules: number; activityRows: number; typing: TypingCell[]}>;
 	agents: AgentStore;
 	agentTopRef: React.RefObject<number>;
-	planStore: Store<PlanView>;
+	/** A click on the row of the plan: the console opens, which has all of it. */
+	openPlan: () => void;
 	team: TeamKeys;
 	/** A question takes the keys. */
 	asked: () => boolean;
@@ -40,7 +40,7 @@ export type UseMouseScope = {
 };
 
 /** Clicks and the wheel. */
-export function useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, planStore, team, asked, headerOf, focusBox, render, edit, scroll, wheelAccel}: UseMouseScope) {
+export function useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, openPlan, team, asked, headerOf, focusBox, render, edit, scroll, wheelAccel}: UseMouseScope) {
 	const onHeaderMouse = (raw: ViewMouseEvent): boolean => {
 		const shown = shownRef.current;
 		const current = headerOf(shown.columns, shown.rows);
@@ -64,8 +64,7 @@ export function useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease
 				return true;
 			}
 			pressRef.current.flash('plan');
-			planStore.set({...planStore.get(), expanded: !planStore.get().expanded});
-			render();
+			openPlan();
 			return true;
 		}
 		if (raw.y < above) {
@@ -82,6 +81,10 @@ export function useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease
 		ease.finish();
 		if (id === undefined) return true;
 		pressRef.current.flash(`agent:${id}`);
+		if (id === PANEL.fold) {
+			agents.set(foldAgents(agents.get(), agents.get().folded !== true));
+			return render(), true;
+		}
 		if (agents.get().open === id) focusBox({selected: id});
 		else {
 			scroll.cancel();

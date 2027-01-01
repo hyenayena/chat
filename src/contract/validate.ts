@@ -2,7 +2,7 @@ import type {AgentUsage, TurnUsage, Usage} from './usage.js';
 import type {AgentItem, ChatEvent, ChatState, ContextInfo, RouteInfo, ToolPatch, TurnOutcome, UiEvent} from './events.js';
 import {ACCOUNT_REASONS, ROUTE_OUTCOMES, ROUTE_SOURCES} from './events.js';
 import type {AuditEntry, CancelCause, PermissionDecision, PermissionRequest, Preview, QuestionRequest, ToolRequest} from './permission.js';
-import {MAX_PLAN_ID, MAX_PLAN_ITEMS, MAX_PLAN_TEXT, PLAN_STATUSES, type PlanItem} from './plan.js';
+import {MAX_PLAN_ID, MAX_PLAN_ITEMS, MAX_PLAN_TEXT, PLAN_STATUSES, type PlanBrief, type PlanItem} from './plan.js';
 import {FILE_NAME, IMAGE_TYPES} from './images.js';
 import type {LimitType, RateLimitInfo} from './limits.js';
 import {TIERS, type Tier} from './tiers.js';
@@ -375,8 +375,19 @@ export const readPlanItems = (v: unknown): PlanItem[] =>
 			content: str(o.content, 'content', MAX_PLAN_TEXT * 2),
 			...(has(o, 'activeForm') && {activeForm: str(o.activeForm, 'activeForm', MAX_PLAN_TEXT * 2)}),
 			status: oneOf(o.status, PLAN_STATUSES, 'status'),
+			...(has(o, 'ms') && {ms: nonNeg(o.ms, 'ms')}),
 		};
 	});
+
+/** Undefined when it is none: the team is shown without it. */
+export function readBrief(v: unknown): PlanBrief | undefined {
+	if (typeof v !== 'object' || v === null) return undefined;
+	const {done, total, now, next} = v as Record<string, unknown>;
+	const count = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= MAX_PLAN_ITEMS;
+	if (!count(done) || !count(total)) return undefined;
+	const text = (s: unknown): s is string => typeof s === 'string' && s.length <= MAX_PLAN_TEXT * 2;
+	return {done, total, ...(text(now) && {now}), ...(text(next) && {next})};
+}
 
 export const readTurnSummary = (v: unknown): TurnSummary => {
 	const o = rec(v, 'summary');

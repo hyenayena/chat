@@ -17,6 +17,7 @@ Keys, slash and shell lines, pictures, editing, vim and mouse. Back to the [READ
 | Ctrl+O | The whole transcript, see [ui-display.md](ui-display.md#the-ctrlo-viewer) |
 | Ctrl+V | A picture from the clipboard |
 | Ctrl+P | Shows a subchat's question that waits, or puts the shown one aside |
+| Ctrl+F | Folds the team panel and the agent panel to single rows, or brings them back |
 | Ctrl+R | Searches the sent messages |
 | Ctrl+G | Opens the draft in the external editor |
 | `:q`, `:q!` as the whole message | Exits yena (through `host.quit()`; without a host it leaves the chat). Never sent |
@@ -25,7 +26,7 @@ Keys, slash and shell lines, pictures, editing, vim and mouse. Back to the [READ
 
 With `control.host` present the chat reads keys only while focused and lays out in the width the host gives.
 
-- It ignores core's host keys, via `host.isHostKey(input, key)`: Shift+←/→ move the focus, `§` or Ctrl+T toggle the console.
+- It ignores core's host keys, via `host.isHostKey(input, key)`: Shift+←/→ move the focus, `§` or Ctrl+T toggle the console, Ctrl+N goes to the next tab over it.
 - Tab opens or closes the console through `host.togglePanel()`.
 - Plain → never leaves the draft. Esc never opens the console, and never leaves the chat (only Ctrl+C does): it clears the draft or interrupts, and does nothing while an interrupt is pending.
 

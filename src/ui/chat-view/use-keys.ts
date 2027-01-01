@@ -56,6 +56,8 @@ export type UseKeysScope = {
 	ctrlC: () => void;
 	currentPrompt: () => PromptEntry | null;
 	togglePrompt: () => boolean;
+	/** Ctrl+F: what is over the conversation folds to single rows, or comes back. */
+	foldTop: () => void;
 	team: TeamKeys;
 	promptKey: (p: PromptEntry, input: string, key: Key) => void;
 	modeKey: (key: Key) => void;
@@ -71,7 +73,7 @@ export type UseKeysScope = {
 };
 
 /** Every key, in the order of who takes it first. */
-export function useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, togglePrompt, team, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer}: UseKeysScope) {
+export function useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, togglePrompt, foldTop, team, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer}: UseKeysScope) {
 	const runVimEffect = (effect: VimEffect) => {
 		switch (effect.kind) {
 			case 'edit':
@@ -111,6 +113,7 @@ export function useKeys({props, controller, scrub, print, rows, focused, columns
 		if (host?.isHostKey(input, key)) return;
 		const prompt = currentPrompt();
 		if (key.ctrl && input === 'p' && togglePrompt()) return;
+		if (key.ctrl && input === 'f') return foldTop();
 		if (prompt) return promptKey(prompt, input, key);
 		if (pendingModeRef.current) return modeKey(key);
 		if (key.ctrl && input === 'c') return ctrlC();

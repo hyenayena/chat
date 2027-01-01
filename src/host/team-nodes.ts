@@ -46,6 +46,7 @@ export function nodeOf(sub: Sub, now: number): TeamNode {
 		status: statusOf(sub),
 		...(sub.doing && {doing: sub.doing}),
 		...(sub.given && {context: sub.given}),
+		...(sub.plan && {plan: sub.plan}),
 		ms: Math.max(0, sub.worked + (sub.since === undefined ? 0 : now - sub.since)),
 		tokens: sub.tokens,
 		agents: sub.called,

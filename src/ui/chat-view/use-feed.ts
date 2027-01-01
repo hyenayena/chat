@@ -120,6 +120,7 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 						const last = out.notes.filter(n => n.kind === 'done').at(-1);
 						if (last?.kind === 'done') planStore.set({...planStore.get(), flash: {text: last.text, until: at + PLAN.flashMs}});
 					}
+					if (out.kind === 'plan-note' && !out.notes.some(n => n.kind === 'finished')) continue;
 					const text = formatOut(out, scrub, reveal, lastWidthRef.current || undefined, props.profile);
 					if (out.kind === 'mode' || out.kind === 'account' || out.kind === 'route') printNotice(text);
 					else print(text);
@@ -132,7 +133,7 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 			}
 			if (event.type === 'sent') {
 				frameTurnRef.current ??= startFrameTurn();
-				const sentStep = reduceTranscript(tRef.current, event);
+				const sentStep = reduceTranscript(tRef.current, event, at);
 				dropSending(event.text);
 				setT(sentStep.state);
 				printOuts(sentStep.out);
@@ -154,7 +155,7 @@ export function useFeed({props, controller, scrub, gapRef, print, printNotice, s
 			if (event.type === 'permission-resolved') {
 				batchRef.current = event.pending === 0 ? 0 : batchRef.current + 1;
 			}
-			const step = reduceTranscript(tRef.current, event);
+			const step = reduceTranscript(tRef.current, event, at);
 			if (tRef.current.phase === 'idle' && step.state.phase !== 'idle') {
 				sinceRef.current = at;
 				frameTurnRef.current ??= startFrameTurn();

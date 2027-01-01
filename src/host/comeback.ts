@@ -1,3 +1,4 @@
+import {readBrief} from '../contract/validate.js';
 import {readFileSync, unlinkSync} from 'node:fs';
 import path from 'node:path';
 import type {Logger} from '../../../../src/api.js';
@@ -160,6 +161,7 @@ function readSub(v: unknown): SubState | undefined {
 		...((WORK_MARKS as readonly unknown[]).includes(v['mark']) && {mark: v['mark'] as WorkMark}),
 		...(isStr(v['given'], 2000) && {given: v['given']}),
 		...(isStr(v['doing'], 2000) && {doing: v['doing']}),
+		...(readBrief(v['plan']) && {plan: readBrief(v['plan'])!}),
 		called: isNum(v['called']) ? v['called'] : 0,
 		worked: isNum(v['worked']) ? v['worked'] : 0,
 		agentTokens: isNum(v['agentTokens']) ? v['agentTokens'] : 0,

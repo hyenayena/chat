@@ -47,6 +47,8 @@ export type AgentsState = {
 	selected?: string;
 	open?: string;
 	scroll: number;
+	/** The user folded the list to one row. */
+	folded?: boolean;
 };
 
 export type SeedTask = {id?: string; status: string; background: boolean; taskType?: string; toolUseId?: string; subagentType?: string; description?: string};
@@ -504,7 +506,7 @@ export function hiddenBoxOf(state: AgentsState, agent: string): string | undefin
 }
 
 export function focusAgent(state: AgentsState, focus: {selected?: string | undefined; open?: string | undefined}): AgentsState {
-	const next: AgentsState = {boxes: state.boxes, order: state.order, turn: state.turn, lastTurnEnd: state.lastTurnEnd, running: state.running, scroll: state.scroll};
+	const next: AgentsState = {boxes: state.boxes, order: state.order, turn: state.turn, lastTurnEnd: state.lastTurnEnd, running: state.running, scroll: state.scroll, ...(state.folded === true && {folded: true})};
 	if (focus.selected !== undefined && state.boxes.has(focus.selected)) next.selected = focus.selected;
 	if (focus.open !== undefined && state.boxes.has(focus.open)) next.open = focus.open;
 	return next.selected === state.selected && next.open === state.open ? state : next;

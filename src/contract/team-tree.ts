@@ -1,3 +1,5 @@
+import type {PlanBrief} from './plan.js';
+
 /** What the chats at work for a chat of the user do now, for the widget over the conversation. */
 
 export const TEAM_STATUS = ['queued', 'working', 'waiting', 'asks', 'done', 'failed', 'stopped'] as const;
@@ -31,6 +33,8 @@ export type TeamNode = {
 	/** How long it waits now for an answer, or for its turn. */
 	waits?: number;
 	session?: string;
+	/** The plan it keeps: how far it is, its step now and the next one. */
+	plan?: PlanBrief;
 };
 
 export type TeamTree = {

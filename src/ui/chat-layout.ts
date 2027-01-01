@@ -1,7 +1,7 @@
 import {allocateRows, fixedRowBudget, heldRows, liveRowCap, rowTier, type RowPart} from '../deps/core.js';
 import {layoutPanel, PANEL, type PanelLayout} from './agent-panel.js';
 import type {AgentsState} from './agents.js';
-import {PLAN, planWidgetRows, type PlanView} from './plan-widget.js';
+import {planWidgetRows, type PlanView} from './plan-widget.js';
 import {initialTeam, layoutTeam, type TeamLayout, type TeamView} from './team-panel.js';
 import type {Scrub} from './tool-args.js';
 import {LIVE} from './transcript.js';
@@ -23,7 +23,7 @@ export type HeaderLayout = {
 export function headerLayout(plan: PlanView, agents: AgentsState, look: HeaderLook, team: TeamView = initialTeam()): HeaderLayout {
 	const {rows, columns, scrub} = look;
 	const planLook = {columns, rows, scrub, now: 0};
-	const planDesired = planWidgetRows(plan, {...planLook, maxRows: PLAN.expandedMax}).length;
+	const planDesired = planWidgetRows(plan, {...planLook, maxRows: 1}).length;
 	const panelDesired = layoutPanel(agents, {...look, maxRows: Number.MAX_SAFE_INTEGER}).height;
 	const teamLook = {columns, rows, scrub, now: team.at};
 	const teamDesired = layoutTeam(team, {...teamLook, maxRows: Number.MAX_SAFE_INTEGER}).height;
@@ -36,7 +36,6 @@ export function headerLayout(plan: PlanView, agents: AgentsState, look: HeaderLo
 			min: planDesired > 0 ? 1 : 0,
 			desired: planDesired,
 			priority: 60,
-			...(!plan.expanded && planDesired > 1 && {steps: [1, planDesired]}),
 		},
 		{id: 'team', min: Math.min(1, teamDesired), desired: teamDesired, priority: 55},
 		{id: 'agents', min: panelDesired > 0 ? Math.min(PANEL.tinyHeight, panelDesired) : 0, desired: panelDesired, priority: 50},

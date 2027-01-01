@@ -445,7 +445,7 @@ test('a long code block is capped in the chat and complete in the viewer rows', 
 });
 
 test('plan notes have no blank row, even when an item text spans lines', () => {
-	const text = stripStyles(formatPlanNotes([{kind: 'new', steps: 2}, {kind: 'done', text: 'One\n\nTwo'}, {kind: 'finished', done: 2, total: 2}], s => s));
+	const text = stripStyles(formatPlanNotes([{kind: 'new', steps: 2}, {kind: 'done', text: 'One\n\nTwo'}, {kind: 'finished', done: 2, total: 2}]));
 	assert.ok(text.split('\n').every(row => row.trim() !== ''), JSON.stringify(text));
 });
 

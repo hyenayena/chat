@@ -20,6 +20,7 @@ import {
 	readProviderCommand,
 	readRouteInfo,
 	readTaskInfo,
+	readBrief,
 } from '../contract/validate.js';
 
 /** Version of the chat host protocol: NDJSON frames between a window and the chat in yena's service. */
@@ -334,6 +335,8 @@ export function readTeamTree(v: unknown): TeamTree {
 			const s = optStr(n[key], key, TEAM_LINE);
 			if (s !== undefined) out[key] = s;
 		}
+		const plan = readBrief(n['plan']);
+		if (plan) out.plan = plan;
 		for (const key of ['agentTokens', 'waits'] as const) if (n[key] !== undefined) out[key] = amount(n[key], key);
 		return out;
 	}, TEAM_NODES);
