@@ -3,7 +3,7 @@ import {Box, Text} from 'ink';
 import {fadeStyled, pressedRow} from '../deps/core.js';
 import type {ViewHost} from '../../../../src/api.js';
 import {useEntering, useFrameDeadline, useSpinner, useViewHost, useTerminalSize} from '../deps/core-ui.js';
-import {PLAN, planVisible, planWidgetRows, type PlanView} from './plan-widget.js';
+import {planVisible, planWidgetRows, type PlanView} from './plan-widget.js';
 import type {Scrub} from './tool-args.js';
 import type {Store} from './store.js';
 
@@ -17,7 +17,7 @@ export function PlanWidget({store, host, scrub, rows, maxRows, pressed}: PlanWid
 	const step = useEntering(planVisible(view) ? 'plan' : undefined);
 	const spinner = useSpinner(animated, 'blink');
 	useFrameDeadline(view.flash?.until);
-	const lines = planWidgetRows(view, {columns, rows: rows ?? terminal.rows, maxRows: maxRows ?? PLAN.expandedMax, scrub, spinner, now: Date.now()});
+	const lines = planWidgetRows(view, {columns, rows: rows ?? terminal.rows, maxRows: maxRows ?? 1, scrub, spinner, now: Date.now()});
 	if (lines.length === 0) return null;
 	return (
 		<Box flexDirection="column">

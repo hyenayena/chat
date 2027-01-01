@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import {afterEach, test} from 'node:test';
 import React, {createElement, type ReactElement} from 'react';
-import {frameClock, liveRowCap, setMotionPref, stripStyles} from '../../src/deps/core.js';
+import {liveRowCap, setMotionPref, stripStyles} from '../../src/deps/core.js';
 import {makeScrub} from '../../src/contract/scrub.js';
-import type {PlanItem} from '../../src/public.js';
 import {ChatView} from '../../src/ui/ChatView.js';
 import {clearSentHistory} from '../../src/ui/chat-view/sent-history.js';
 import {fakeController, mountHarness} from './testkit.js';
@@ -18,13 +17,6 @@ afterEach(() => {
 	cleanup = [];
 	clearSentHistory();
 });
-
-const plan: PlanItem[] = Array.from({length: 8}, (_, i) => ({
-	id: String(i + 1),
-	content: `Step ${i + 1}`,
-	status: i < 2 ? 'completed' : i === 2 ? 'in_progress' : 'pending',
-	...(i === 2 && {activeForm: 'Doing step 3'}),
-}));
 
 function hostFake(columns: number) {
 	const headers: unknown[] = [];
@@ -61,6 +53,14 @@ async function mountBoth(rows: number, columns = 60) {
 	return {f, controller, view, header};
 }
 
+const WIDTH = 60;
+/** A click on the mark at the end of the first agent's row: folds and unfolds the list. */
+const fold = (b: Both): boolean | void => b.f.press(WIDTH - 2, 0);
+const many = async (b: Both): Promise<void> => {
+	for (let i = 1; i <= 6; i++) spawn(b.controller, `a${i}`, `Worker${i}`);
+	await b.view.settle(400);
+};
+
 type Both = Awaited<ReturnType<typeof mountBoth>>;
 
 const lineCount = (frame: string): number => (stripStyles(frame).trim() === '' ? 0 : stripStyles(frame).replace(/\n+$/, '').split('\n').length);
@@ -80,71 +80,63 @@ async function sample(b: Both, rows: number, ms: number): Promise<number[]> {
 const distinct = (list: number[]): number => new Set(list).size;
 
 for (const rows of [24, 50]) {
-	test(`${rows} rows: the plan expands and collapses back in at most 4 header heights each, within the live cap`, async () => {
+	test(`${rows} rows: the agents fold and unfold in at most 4 header heights each, within the live cap`, async () => {
 		const b = await mountBoth(rows);
-		b.controller.ui({kind: 'plan', items: plan});
-		await b.view.settle(400);
-		const collapsed = lineCount(b.header.lastFrame());
-		assert.ok(collapsed >= 1);
-		assert.equal(b.f.press(2, 0), true);
-		const grow = await sample(b, rows, 400);
-		const expanded = grow.at(-1)!;
-		assert.ok(expanded > collapsed, `${collapsed} -> ${expanded}`);
-		assert.ok(distinct(grow.filter(h => h !== collapsed && h !== expanded)) <= 3, grow.join(','));
-		assert.deepEqual(grow, [...grow].sort((a, c) => a - c));
-		assert.equal(b.f.press(2, 0), true);
+		await many(b);
+		const open = lineCount(b.header.lastFrame());
+		assert.ok(open > 1);
+		assert.equal(fold(b), true);
 		const shrink = await sample(b, rows, 400);
-		assert.equal(shrink.at(-1), collapsed);
+		assert.equal(shrink.at(-1), 1);
+		assert.match(stripStyles(b.header.lastFrame()), /6 agents · 6 working · ▸/);
 		assert.deepEqual(shrink, [...shrink].sort((a, c) => c - a));
-		assert.ok(distinct(shrink.filter(h => h !== collapsed && h !== expanded)) <= 3, shrink.join(','));
-		assert.equal(frameClock.size(), 0);
+		assert.ok(distinct(shrink.filter(h => h !== open && h !== 1)) <= 3, shrink.join(','));
+		assert.equal(fold(b), true);
+		const grow = await sample(b, rows, 400);
+		assert.equal(grow.at(-1), open);
+		assert.deepEqual(grow, [...grow].sort((a, c) => a - c));
+		assert.ok(distinct(grow.filter(h => h !== open && h !== 1)) <= 3, grow.join(','));
 	});
 }
 
-test('a second plan click during the animation only finishes it', async () => {
-	const b = await mountBoth(30);
-	b.controller.ui({kind: 'plan', items: plan});
-	await b.view.settle(400);
-	const collapsed = lineCount(b.header.lastFrame());
-	b.f.press(2, 0);
-	await b.header.settle(20);
-	b.f.press(2, 0);
-	await b.header.settle(20);
-	const finished = lineCount(b.header.lastFrame());
-	assert.ok(finished > collapsed);
-	await b.header.settle(300);
-	assert.equal(lineCount(b.header.lastFrame()), finished, 'still expanded: the second click did not toggle');
-});
-
 test('a key finishes the header animation', async () => {
-	const b = await mountBoth(30);
-	b.controller.ui({kind: 'plan', items: plan});
-	await b.view.settle(400);
-	const collapsed = lineCount(b.header.lastFrame());
-	b.f.press(2, 0);
+	const b = await mountBoth(40);
+	await many(b);
+	fold(b);
 	await b.header.settle(20);
-	const mid = lineCount(b.header.lastFrame());
 	b.view.press('a');
 	await b.header.settle(20);
-	const after = lineCount(b.header.lastFrame());
-	assert.ok(after > collapsed && after >= mid);
+	assert.equal(lineCount(b.header.lastFrame()), 1);
 	await b.header.settle(300);
-	assert.equal(lineCount(b.header.lastFrame()), after);
+	assert.equal(lineCount(b.header.lastFrame()), 1);
 });
 
-test('an agent click during the plan animation opens the agent under the pointer', async () => {
+test('Ctrl+F folds what is over the conversation and brings it back', async () => {
 	const b = await mountBoth(40);
-	spawn(b.controller, 'a1', 'Explore');
-	b.controller.ui({kind: 'plan', items: plan});
+	await many(b);
+	const open = lineCount(b.header.lastFrame());
+	b.view.press('\u0006');
+	await b.header.settle(300);
+	assert.equal(lineCount(b.header.lastFrame()), 1);
+	spawn(b.controller, 'late', 'Late');
+	await b.header.settle(300);
+	assert.match(stripStyles(b.header.lastFrame()), /7 agents/, 'it stays folded');
+	b.view.press('\u0006');
+	await b.header.settle(300);
+	assert.equal(lineCount(b.header.lastFrame()), open + 1);
+});
+
+test('an agent click while the list unfolds opens the agent under the pointer', async () => {
+	const b = await mountBoth(40);
+	await many(b);
+	fold(b);
 	await b.view.settle(400);
-	b.f.press(2, 0);
+	fold(b);
 	await b.header.settle(15);
-	const lines = stripStyles(b.header.lastFrame()).split('\n');
-	const top = lines.findIndex(l => /^. Explore\b/u.test(l));
-	assert.ok(top > 0, lines.join('|'));
-	b.f.press(3, top);
+	assert.match(stripStyles(b.header.lastFrame()).split('\n')[0]!, /Worker1/);
+	b.f.press(3, 0);
 	await b.view.settle(60);
-	assert.match(stripStyles(b.view.lastFrame()), /Subagent Explore · read-only/);
+	assert.match(stripStyles(b.view.lastFrame()), /Subagent Worker1 · read-only/);
 });
 
 test('an added agent row grows the panel in at most 4 heights', async () => {
@@ -160,13 +152,9 @@ test('an added agent row grows the panel in at most 4 heights', async () => {
 
 test('reduced motion changes the header at once', async () => {
 	setMotionPref(true);
-	const b = await mountBoth(30);
-	b.controller.ui({kind: 'plan', items: plan});
-	await b.view.settle(100);
-	const collapsed = lineCount(b.header.lastFrame());
-	b.f.press(2, 0);
+	const b = await mountBoth(40);
+	await many(b);
+	fold(b);
 	await b.header.settle(30);
-	assert.ok(lineCount(b.header.lastFrame()) > collapsed);
-	await b.header.settle(20);
-	assert.equal(frameClock.size(), 0);
+	assert.equal(lineCount(b.header.lastFrame()), 1);
 });

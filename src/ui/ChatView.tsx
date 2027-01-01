@@ -5,7 +5,7 @@ import type {PrintOptions, ViewHost} from '../../../../src/api.js';
 import type {ChatController, ChatMode, ChatProfile, TeamFeed} from '../public.js';
 import {type ChatImage, type Clock, LIMIT_RESET_TEXT, limitIndicator, MODE_CYCLE, NO_IMAGES_MESSAGE, nounOf, type RateLimitInfo, systemClock} from '../public.js';
 import {createPressFlash, frameClock, heldRows, inkTone, liveRowCap, paceArrive, paceFlush, pacePending, type PressFlash, truncateCells} from '../deps/core.js';
-import {revealAgent} from './agent-panel.js';
+import {foldAgents, revealAgent} from './agent-panel.js';
 import {activityZone, headerLayout, liveLayout, promptBudget} from './chat-layout.js';
 import {hintRowText} from './hint-row.js';
 import {createAgentStore} from './agent-store.js';
@@ -16,7 +16,8 @@ import {ChatHeader} from './ChatHeader.js';
 import {createHeaderEase, type HeaderEase} from './header-ease.js';
 import {tidyBlock} from './print-block.js';
 import {createStore} from './store.js';
-import type {PlanView} from './plan-widget.js';
+import {usePlanTab} from './plan-tab.js';
+import {planDoing, type PlanView} from './plan-widget.js';
 import {headerHost} from './view-header.js';
 import {tailHost} from './view-tail.js';
 import {type EditorAction, editorReduce, type EditorState, emptyEditor} from './editor.js';
@@ -61,7 +62,7 @@ import {historySearch} from './chat-view/history-search.js';
 import {useScrolling} from './chat-view/use-scrolling.js';
 import {useMouse} from './chat-view/use-mouse.js';
 import {teamKeys} from './chat-view/team-keys.js';
-import {initialTeam, teamArrived, type TeamView} from './team-panel.js';
+import {foldTeam, initialTeam, TEAM_ROOT, teamArrived, teamFolded, type TeamView} from './team-panel.js';
 import {useKeys} from './chat-view/use-keys.js';
 
 export type ProfileRecord = {kind: 'line'; agent: string; text: string} | {kind: 'direction'; text: string} | {kind: 'silence'};
@@ -209,8 +210,9 @@ export function ChatView(props: ChatViewProps) {
 	const agentsState = useSyncExternalStore(agents.subscribe, agents.get);
 	const agentTopRef = useRef(-1);
 	const planRef = useRef<ReturnType<typeof createStore<PlanView>> | undefined>(undefined);
-	if (!planRef.current) planRef.current = createStore<PlanView>({items: tRef.current.plan, running: false, stale: false, expanded: false});
+	if (!planRef.current) planRef.current = createStore<PlanView>({items: tRef.current.plan, running: false, stale: false});
 	const planStore = planRef.current;
+	usePlanTab(planStore, scrub);
 	const planState = useSyncExternalStore(planStore.subscribe, planStore.get);
 	const teamRef = useRef<ReturnType<typeof createStore<TeamView>> | undefined>(undefined);
 	teamRef.current ??= createStore<TeamView>(initialTeam());
@@ -330,8 +332,10 @@ export function ChatView(props: ChatViewProps) {
 			}
 			const cur = planStore.get();
 			const running = next.phase !== 'idle';
-			if (cur.items !== next.plan || cur.running !== running || cur.stale !== next.planStale) {
-				planStore.set({...cur, items: next.plan, running, stale: next.planStale, ...(next.plan.length === 0 && {expanded: false})});
+			const doing = planDoing(cur, next, scrub);
+			if (cur.items !== next.plan || cur.running !== running || cur.stale !== next.planStale || cur.doing !== doing) {
+				const {doing: _, ...rest} = cur;
+				planStore.set({...rest, items: next.plan, running, stale: next.planStale, ...(doing !== undefined && {doing})});
 			}
 			if (teamStore.get().talking !== running) teamStore.set({...teamStore.get(), talking: running});
 			if (paced) return;
@@ -641,7 +645,7 @@ export function ChatView(props: ChatViewProps) {
 		render,
 	});
 
-	useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, planStore, team, asked: () => currentPrompt() !== null, headerOf, focusBox, render, edit, scroll, wheelAccel});
+	useMouse({host, pendingModeRef, edRef, closedRef, pressRef, ease, searchRef, viewerRef, shownRef, agents, agentTopRef, openPlan: () => void host?.togglePanel?.(), team, asked: () => currentPrompt() !== null, headerOf, focusBox, render, edit, scroll, wheelAccel});
 	useEffect(() => {
 		const setHeader = headerHost(host);
 		if (!setHeader) return;
@@ -649,7 +653,16 @@ export function ChatView(props: ChatViewProps) {
 		return () => setHeader(null);
 	}, [host, agents, planStore, teamStore, scrub, pressRef, ease]);
 
-	useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, togglePrompt, team, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer});
+	const foldTop = (): void => {
+		const shown = headerOf(columns, rows);
+		const fold = (shown.team.height > 0 && !teamFolded(teamStore.get())) || (shown.panel.height > 1 && agents.get().folded !== true);
+		const {selected: _, ...view} = foldTeam(teamStore.get(), TEAM_ROOT, fold);
+		teamStore.set(view);
+		agents.set(foldAgents(agents.get(), fold));
+		render();
+	};
+
+	useKeys({props, controller, scrub, print, rows, focused, columns, host, tRef, pendingModeRef, edRef, closedRef, ease, historyRef, searchRef, mentionRef, commandRef, vimRef, viewerRef, agents, panelOf, focusBox, render, keyHintRef, flushPace, setT, undoRef, edit, undo, attachClipboard, insertPasted, cycleMode, submit, browseHistory, escape, ctrlC, currentPrompt, togglePrompt, foldTop, team, promptKey, modeKey, activeMention, activeCommand, acceptMention, acceptCommand, searchKey, openAgentKey, selectAgentKey, viewerKey, openViewer});
 
 	usePaste((text: string) => {
 		if (closedRef.current) return;

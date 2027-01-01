@@ -146,29 +146,23 @@ test('a draft click below the live area lands on the right row on every frame of
 
 test('a click on the boundary between the plan and the agent panel during the animation', async () => {
 	const b = await mountBoth(40);
-	spawn(b.controller, 'a1', 'Explore');
+	for (const [id, type] of [['a1', 'Explore'], ['a2', 'Coder'], ['a3', 'Tester']] as const) spawn(b.controller, id, type);
 	b.controller.ui({kind: 'plan', items: plan});
 	await b.view.settle(400);
-	const collapsedTop = lines(b.header.lastFrame()).findIndex(l => /^. Explore\b/u.test(l));
-	b.f.send({x: 2, y: 0, height: 40, region: 'header'});
-	await b.header.settle(80);
-	const frame = lines(b.header.lastFrame());
-	const top = frame.findIndex(l => /^. Explore\b/u.test(l));
-	assert.ok(top > collapsedTop, frame.join('|'));
-
-	assert.equal(b.f.send({x: 3, y: top - 1, height: 40, region: 'header'}), true);
+	const fold = {x: b.f.host.columns() - 2, y: 1, height: 40, region: 'header'};
+	b.f.send(fold);
+	await b.header.settle(400);
+	assert.match(lines(b.header.lastFrame())[1]!, /3 agents/);
+	b.f.send(fold);
+	await b.header.settle(20);
+	assert.equal(b.f.send({x: 3, y: 0, height: 40, region: 'header'}), true);
 	await b.view.settle(60);
-	assert.doesNotMatch(stripStyles(b.view.lastFrame()), /Subagent Explore/, 'the last plan row only finished the animation');
-	await b.header.settle(300);
-	const settled = lines(b.header.lastFrame());
-	assert.ok(settled.findIndex(l => /^. Explore\b/u.test(l)) > top - 1, 'the plan stayed expanded: the click did not toggle it');
-
-	b.f.send({x: 2, y: 0, height: 40, region: 'header'});
-	await b.header.settle(300);
-	b.f.send({x: 2, y: 0, height: 40, region: 'header'});
-	await b.header.settle(80);
-	const top2 = lines(b.header.lastFrame()).findIndex(l => /^. Explore\b/u.test(l));
-	assert.equal(b.f.send({x: 3, y: top2, height: 40, region: 'header'}), true);
+	assert.doesNotMatch(stripStyles(b.view.lastFrame()), /Subagent/, 'the row of the plan opens no agent');
+	b.f.send(fold);
+	await b.header.settle(400);
+	b.f.send(fold);
+	await b.header.settle(20);
+	assert.equal(b.f.send({x: 3, y: 1, height: 40, region: 'header'}), true);
 	await b.view.settle(60);
 	assert.match(stripStyles(b.view.lastFrame()), /Subagent Explore · read-only/, 'the first panel row opens the box under the pointer');
 });

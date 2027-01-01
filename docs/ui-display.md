@@ -9,7 +9,7 @@ The views are provider-neutral (`src/ui/`). More, with the reasons: `architectur
 From top to bottom:
 
 1. **Title bar:** only the chat's name (`host.setTitle`).
-2. **Header:** the plan widget above the agent panel (`ChatHeader.tsx`).
+2. **Header:** the [team panel](#team-panel) above the agent panel, and one row of the [plan](#plan) while its tab is not on the screen (`ChatHeader.tsx`). Ctrl+F folds the two panels to single rows and brings them back.
 3. **Scrollback:** finished blocks, each printed once.
 4. **Live area:** running tools, the activity, the input, one hint row.
 5. **Status bar:** the last row.
@@ -219,6 +219,8 @@ A fixed region under the title bar (`ViewHost.setHeader`; on an older core it is
 - **A finished row** turns grey with its outcome: `✓ <name> · done`, `✗ <name> · failed`, `■ <name> · stopped` (`usage limit` when the limit stopped it).
 - **Rows** come from `headerLayout` (`maxRows`: the header's share of the screen, the plan first; hidden below 12 rows). With too many agents the rest scroll (wheel over the panel, `↑ N more` / `↓ N more`).
 
+- **Folding:** from two agents on, `▾` at the end of the first row (or Ctrl+F) folds the list to one row, `⏺ 3 agents · 2 working · ▸`; a click on it unfolds the list. New agents do not unfold it.
+
 ### Opening an agent
 
 Select with ↓ on an empty input: arrows move, Enter opens, any other key returns to the input, Esc too. Or click a row (it flashes for 100 ms).
@@ -252,17 +254,25 @@ Who works for this chat, on every level: the role, the provider and the model, w
 - **What does not work is folded** into one row for each leader (`▸ 2 branches do not work: 1 done, 1 queued`). Who asks is always in sight, also in a folded branch. In a low window who asks comes first, then who works.
 - **Agents:** `✦ 2 12k`, how many it called and, from 96 columns, what they took; the tokens at the end of the row include that.
 - **Who waits long** for an answer or for its turn says how long, from 5 minutes on: `asks for 12m: …`.
+- **A plan** the chat of an agent keeps shows as `3/5` with its step at work in place of the title; the selected row shows how many steps are done, the one at work and the next.
+- **Folding:** a click on the title `▾ Team`, or Ctrl+F, folds the tree to one row; the same unfolds it.
 - **When nobody works**, and in the window of a subchat, the tree is one row.
 - **Keys:** ↓ on an empty input selects a row, which shows what the work was given. ↑↓ move, ← → fold and unfold, Enter opens the chat (in a subchat's window the first row goes back to the main chat), `x` accepts work that ended, Esc goes back to the input. A click selects, a second one opens.
 - After a restart the work not yet accepted is there again.
 
-## Plan widget
+## Plan
 
-`src/ui/plan-widget.ts`, `PlanWidget.tsx` and `store.ts`, over core's `checklistRows`. The state comes from claude's `PlanTracker` (`src/chat/plan.ts`) with chat's `planChanges`.
+The steps the model works by, with boxes, in a [tab over the console](../../core/docs/screen.md#tabs-over-the-console). `src/ui/plan-tab.ts` (the tab), `plan-widget.ts` (rows), `PlanWidget.tsx` (the row over the conversation).
 
 ### Where the plan comes from
 
-Only the main agent's own successful tool results; subagent calls are ignored.
+| Model | Its plan |
+|---|---|
+| Claude | Its own tools, see below (`PlanTracker`, claude's `src/chat/plan.ts`) |
+| Grok | The `plan` update of ACP |
+| Gemini | yena's tool `update_plan`, because its CLI tells none (connector's `src/plan.ts`) |
+
+All are asked to keep one for work of 3 steps or more (`PLAN_RULE` in the connector). Of Claude, only the main agent's own successful tool results count; subagent calls are ignored.
 
 | Tool | Effect |
 |---|---|
@@ -276,14 +286,26 @@ Caps: 50 items, 200 code points of text per item, ids of 32 characters. The engi
 
 ### What it shows
 
-- **Collapsed,** three rows: `Plan 3/7`, the active item (a blinking mark while the turn runs, `›` when idle) and the next open item (`○`). Below 24 rows it is one `segmentBar` row.
-- **Expanded** by a click, with the mouse preference on: the header and every item, windowed, at most min(10, the rows the header gives the plan) rows, and at least two.
-- **A completed item** flashes `✓ <item>` at the header's right for 3 s. Nothing animates while idle.
-- **Hidden** below 12 rows or 30 columns, with no plan, when everything is done and the turn is idle, when the plan is stale (a turn ended without touching it while it still had open items), and after a reset. A finished plan is dropped at the next turn start.
+**The tab** `Plan 2/5` is there while the open chat has a plan:
 
-### Notes in the transcript
+```
+✔ Read the parser              1m
+◼ Write the tests              4m
+  Edit tests/parse.test.ts
+◻ Update the docs
+```
 
-Instead of tool rows: `≣ Plan · 7 steps` for a new plan, `✓ <item>` for each completed item (at most 3, then `✓ +N more done`), `≣ Plan +2 steps` for added items and `✓ Plan done · 7/7` at the end. Nothing for moves, edits or deletions.
+- **The step at work** blinks while the turn runs; under it is what is done for it now, when there are 4 rows or more.
+- **The time** of a step counts only while a turn runs. The host keeps it (`timePlan` in `src/contract/plan.ts`), so it is the same in every window and after coming back.
+- **Too many steps:** first those that are done go into one row (`✔ 9 done`), then the far ones (`▸ 11 more`). The step at work always stays.
+
+**The row over the conversation** stands in while the tabs are not on the screen (the panel is closed, or the window narrow): `Plan 2/5 · ◼ Write the tests · next: Update the docs`. A click on it opens the console. A completed step flashes there for 3 s. It is hidden below 12 rows or 30 columns.
+
+**Neither is shown** with no plan, once every step is done, when the plan is stale (a turn ended without touching it while it still had open steps), and after a reset.
+
+### In the conversation
+
+Nothing while the plan moves; one line when it is done: `✓ Plan done · 5/5 · 11m`.
 
 ## Turn summary
 
@@ -337,8 +359,8 @@ Everything here is off under `NO_COLOR` and reduced motion; the static print is 
 | What | How it moves |
 |---|---|
 | The status bar's context percentage | Eases to a new value over about 300 ms; the tone changes when it settles (core's `useTween`) |
-| The plan widget expanding, an agent row coming or going | Four 50 ms ticks, the content laid out at its final size (core's `createEasedSize`). A key, a paste or a left press finishes the ease at once; a click during it only finishes it |
-| New live blocks: a running tool row, an agent row, the plan widget, the permission card | Enter over two 50 ms ticks in a muted tone (core's `fadeStyled`) |
+| A panel folding, an agent row coming or going | Four 50 ms ticks, the content laid out at its final size (core's `createEasedSize`). A key, a paste or a left press finishes the ease at once; a click during it only finishes it |
+| New live blocks: a running tool row, an agent row, the plan row, the permission card | Enter over two 50 ms ticks in a muted tone (core's `fadeStyled`) |
 | A finished fold's ✓ | Highlighted for three ticks (core's `highlightTone`) |
 | A clicked agent or plan row | Flashes for 100 ms |
 | The model's activity | Spins a `star` (core's `SPINNER_STYLES`), painted apart from the phrase |

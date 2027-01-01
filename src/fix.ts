@@ -19,10 +19,10 @@ export function buildFixPrompt(f: DevFailure): string {
 		indent(error),
 		'',
 		'Steps:',
-		`1. Make ${f.devRoot} writable: run the console line \`project isolate <name>\` for the project that holds it (\`yena\` for /workplace/yena); it asks me to confirm.`,
+		`1. Make ${f.devRoot} writable: run the console line \`project isolate <name>\` for the project that holds it (\`yenapi\` for /workplace/yenapi); it asks me to confirm.`,
 		`2. Reproduce the failure: start the working copy headless (\`cd ${f.devRoot} && YENA_DEV_CHILD=1 YENA_LOG=off node --import tsx src/cli.ts --run -- help\`) and run \`dev check\` for the suites the error points at.`,
 		`3. Fix the cause in ${f.devRoot} and repeat step 2 until the start works.`,
-		'4. Tell me what was wrong and what you changed. The next start in dev mode clears this record.',
+		'4. Run the console line `restart`: the service starts from the working copy again, which clears this record. Then tell me what was wrong and what you changed.',
 	].join('\n');
 }
 

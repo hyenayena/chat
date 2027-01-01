@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {stringCells, stripStyles} from '../../src/deps/core.js';
 import type {TeamNode} from '../../src/public.js';
-import {foldTeam, initialTeam, layoutTeam, shortCount, shortTime, teamArrived, whoName, type TeamView} from '../../src/ui/team-panel.js';
+import {TEAM_TITLE, foldTeam, initialTeam, layoutTeam, shortCount, shortTime, teamArrived, whoName, type TeamView} from '../../src/ui/team-panel.js';
 
 const node = (id: string, more: Partial<TeamNode> = {}): TeamNode => ({id, name: id, title: `Work ${id}`, provider: 'Claude Code', model: 'claude-sonnet-5', status: 'working', ms: 60_000, tokens: 1000, agents: 0, session: `session-${id}`, ...more});
 const team = (): TeamNode[] => [
@@ -82,7 +82,8 @@ test('a click finds its row; clocks go on between the trees; what is gone is not
 	const view = viewOf(team(), {at: 0});
 	const at = layoutTeam(view, look);
 	assert.equal(at.hit(5, 2), 'lead');
-	assert.equal(at.hit(5, 0), undefined);
+	assert.equal(at.hit(5, 0), TEAM_TITLE, 'the title folds the tree');
+	assert.match(rowsOf(view)[0]!, /^▾ Team /);
 	assert.match(rowsOf(view, {now: 60_000})[2]!, /13m/);
 	const next = teamArrived({...view, selected: 'scout', folds: new Map([['lead', true], ['scout', true]])}, {nodes: team().filter(n => n.id !== 'scout')}, 5);
 	assert.equal(next.selected, undefined);

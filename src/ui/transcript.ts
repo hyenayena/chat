@@ -1,6 +1,6 @@
 import type {AccountReason, ChatEvent, RouteInfo, ToolPatch, TurnOutcome, UiEvent} from '../public.js';
 import type {RateLimitInfo} from '../public.js';
-import {PLAN_TOOLS, limitNoticeKey, planChanges, usageLimitLabel, type PlanItem, type PlanNote} from '../public.js';
+import {PLAN_TOOLS, limitNoticeKey, pausePlan, planChanges, resumePlan, timePlan, usageLimitLabel, type PlanItem, type PlanNote} from '../public.js';
 import type {AuditEntry, ChatMode} from '../public.js';
 import {DIRECTION_LIMITS, type ChatProfile, type Tier} from '../public.js';
 import type {TurnSummary} from '../public.js';
@@ -110,6 +110,19 @@ export const ROUTE_TOOL_NAME = 'Routing';
 export interface Step {
 	state: TranscriptState;
 	out: Out[];
+}
+
+function withPlanTimes(state: TranscriptState, event: ChatEvent, at: number): ChatEvent {
+	if (event.type !== 'ui' || event.event.kind !== 'plan') return event;
+	return {type: 'ui', event: {kind: 'plan', items: pausePlan(timePlan(state.plan, event.event.items, at), at)}};
+}
+
+// The clocks of the plan run while the turn does.
+function clocked(step: Step, event: ChatEvent, at: number): Step {
+	const {plan, phase} = step.state;
+	const stands = event.type === 'turn-end' || phase === 'idle';
+	const next = !stands ? resumePlan(plan, at) : plan.some(i => i.at !== undefined) ? pausePlan(plan, at) : plan;
+	return next === plan ? step : {...step, state: {...step.state, plan: next}};
 }
 
 export function initialTranscript(
@@ -296,8 +309,11 @@ const foldable = (o: Out): o is ToolOut => o.kind === 'tool' && (o.isError ? fol
 const foldGroup = (items: ToolOut[]): Out => (items.length === 1 ? items[0]! : {kind: 'tool-group', items});
 
 // A run of finished Read/Grep/Glob/LS calls, or of finished commands (Bash, yena), prints as one row, so it waits in state.fold until another Out arrives.
-export function reduceTranscript(state: TranscriptState, event: ChatEvent): Step {
-	const step = reduceEvent(state, event);
+/** `at`: when it happened. */
+export function reduceTranscript(before: TranscriptState, event: ChatEvent, at = Date.now()): Step {
+	const state = event.type === 'ui' && event.event.kind === 'plan' ? {...before, plan: pausePlan(before.plan, at)} : before;
+	const timed = state === before ? event : withPlanTimes(state, event, at);
+	const step = clocked(reduceEvent(state, timed), event, at);
 	let fold = step.state.fold;
 	const out: Out[] = [];
 	// Commands fold into one row only when the model answers in text after them; anything else prints them one by one.

@@ -10,7 +10,7 @@ const scrub = (s: string) => s;
 const spawn = (id: string): ChatEvent => ({type: 'ui', event: {kind: 'tool-use', toolUseId: id, name: 'Agent', input: {subagent_type: `Worker${id}`}}});
 const agents = (n: number): AgentsState => Array.from({length: n}, (_, i) => spawn(`a${i}`)).reduce(reduceAgents, initialAgents());
 const items: PlanItem[] = Array.from({length: 6}, (_, i) => ({id: String(i), content: `Step ${i}`, status: i < 2 ? 'completed' : i === 2 ? 'in_progress' : 'pending'}));
-const plan = (patch: Partial<PlanView> = {}): PlanView => ({items, running: true, stale: false, expanded: false, ...patch});
+const plan = (patch: Partial<PlanView> = {}): PlanView => ({items, running: true, stale: false, ...patch});
 const noPlan = (): PlanView => plan({items: []});
 
 const ROWS = Array.from({length: 55}, (_, i) => i + 6);
@@ -34,8 +34,9 @@ test('header plus live area stay within the fixed budget and the frame within th
 	for (const columns of COLUMNS) {
 		for (const rows of ROWS) {
 			for (const [name, p, a] of [
+				['folded', plan(), {...agents(8), folded: true}],
 				['both', plan(), agents(3)],
-				['expanded', plan({expanded: true}), agents(8)],
+				['many', plan(), agents(8)],
 				['plan', plan(), agents(0)],
 				['agents', noPlan(), agents(2)],
 				['none', noPlan(), agents(0)],
@@ -108,22 +109,21 @@ test('at 24 rows every agent gets its row and the live area keeps its input', ()
 });
 
 test('the agent panel shrinks before the plan, and neither takes the status, input or activity rows', () => {
-	const roomy = headerLayout(plan({expanded: true}), agents(2), {rows: 24, columns: 100, scrub});
+	const roomy = headerLayout(plan(), agents(2), {rows: 24, columns: 100, scrub});
 	assert.equal(roomy.panel.height, 2, 'one row per agent');
-	const crowded = headerLayout(plan({expanded: true}), agents(12), {rows: 24, columns: 100, scrub});
-	assert.ok(crowded.panel.height < 12, 'many agents give way to the plan');
-	assert.ok(roomy.planHeight > 1, 'the expanded plan takes what is left after the minimums');
+	const crowded = headerLayout(plan(), agents(12), {rows: 24, columns: 100, scrub});
+	assert.ok(crowded.panel.height < 12, 'many agents give way');
+	assert.equal(crowded.planHeight, 1);
 	assert.ok(roomy.height <= fixedRowBudget(24) - 3);
+	assert.equal(headerLayout(plan(), {...agents(12), folded: true}, {rows: 24, columns: 100, scrub}).height, 2, 'the plan and the folded agents');
 	const alone = headerLayout(noPlan(), agents(2), {rows: 24, columns: 100, scrub});
 	assert.ok(alone.height <= fixedRowBudget(24) - 3);
 });
 
-test('the plan is one line, a summary on the tall tier or the expanded list', () => {
-	assert.equal(headerLayout(plan(), agents(0), {rows: 24, columns: 100, scrub}).planHeight, 3);
-	assert.equal(headerLayout(plan(), agents(0), {rows: 23, columns: 100, scrub}).planHeight, 1);
-	assert.equal(headerLayout(plan({expanded: true}), agents(0), {rows: 23, columns: 100, scrub}).planHeight, 7);
+test('the plan is one row, and none while the tab over the console shows it', () => {
+	for (const rows of [ROW_BREAKPOINTS.short, 24, 50]) assert.equal(headerLayout(plan(), agents(0), {rows, columns: 100, scrub}).planHeight, 1);
 	assert.equal(headerLayout(plan(), agents(0), {rows: ROW_BREAKPOINTS.short - 1, columns: 100, scrub}).planHeight, 0);
-	assert.equal(headerLayout(plan(), agents(0), {rows: ROW_BREAKPOINTS.short, columns: 100, scrub}).planHeight, 1);
+	assert.equal(headerLayout(plan({inTab: true}), agents(0), {rows: 24, columns: 100, scrub}).planHeight, 0);
 });
 
 test('header and panel agree: the panel is laid out at the budget the allocator gave it', () => {

@@ -28,7 +28,9 @@ const plan: PlanItem[] = Array.from({length: 14}, (_, i) => ({
 function hostFake(columns: number) {
 	const headers: unknown[] = [];
 	const listeners: Array<(e: unknown) => boolean | void> = [];
+	let toggles = 0;
 	const host = {
+		togglePanel: () => (toggles++, true),
 		isFocused: () => true,
 		columns: () => columns,
 		subscribe: () => () => {},
@@ -42,7 +44,7 @@ function hostFake(columns: number) {
 	};
 	const press = (x: number, y: number) =>
 		listeners.at(-1)!({kind: 'press', button: 'left', shift: false, meta: false, ctrl: false, width: columns, height: 60, x, y, region: 'header'});
-	return {host, headers, press};
+	return {host, headers, press, toggles: () => toggles};
 }
 
 async function mountBoth(rows: number, columns: number) {
@@ -83,17 +85,10 @@ test('the header tree and the chat tree share the rows: together within rows - 3
 test('header clicks hit the plan and the agent rows at the heights both trees agree on', async () => {
 	const {f, view, header} = await mountBoth(30, 100);
 	const agentTop = (frame: string): number => stripStyles(frame).split('\n').findIndex(l => /^. (Explore|Coder)\b/u.test(l));
-	const planRows = agentTop(header.lastFrame());
-	assert.ok(planRows >= 1);
+	assert.equal(agentTop(header.lastFrame()), 1, 'the plan is one row');
 	assert.equal(f.press(2, 0), true);
-	await view.settle(60);
-	const expanded = mountHarness(f.headers.at(-1) as ReactElement, {columns: 100, rows: 30});
-	cleanup.push(() => expanded.unmount());
-	await expanded.settle(60);
-	assert.match(stripStyles(expanded.lastFrame()), /Step 1\b/);
-	const expandedPlanRows = agentTop(expanded.lastFrame());
-	assert.ok(expandedPlanRows > planRows);
-	assert.equal(f.press(3, expandedPlanRows), true);
+	assert.equal(f.toggles(), 1, 'the plan opens the console, which has all of it');
+	assert.equal(f.press(3, 1), true);
 	await view.settle(60);
 	assert.match(stripStyles(view.lastFrame()), /Subagent (Explore|Coder) · read-only/);
 });

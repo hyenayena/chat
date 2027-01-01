@@ -10,6 +10,7 @@ import type {FollowUpQueue} from './follow-up-queue.js';
 import type {SubStore} from './subchat-store.js';
 import type {RecentChats, WriteMark} from '../recent-chats.js';
 import type {Sub} from './subchats.js';
+import type {PlanItem} from '../contract/plan.js';
 import type {SentItem, Turn} from './turns.js';
 import type {HostFrame} from './wire.js';
 
@@ -46,6 +47,8 @@ export type Held = {
 	log: EventLog;
 	sent: SentItem[];
 	turn?: Turn;
+	// The steps of its plan with their times, which its provider does not keep.
+	plan?: PlanItem[];
 	// The last window left while the chat was at work, and none has shown it since.
 	leftWorking?: boolean;
 	// What yena itself puts into the chat: its subchats' reports, its watches' events.

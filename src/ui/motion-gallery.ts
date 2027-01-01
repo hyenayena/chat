@@ -67,7 +67,6 @@ export const motionGallerySection: GallerySection = {
 			],
 			running: true,
 			stale: false,
-			expanded: false,
 		};
 		return ({width, depth, ascii}) => {
 			const inner = Math.max(1, Math.min(width, 80) - 1 - LABEL_CELLS);

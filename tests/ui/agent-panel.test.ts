@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import type {ChatEvent, UiEvent} from '../../src/public.js';
 import {makeScrub} from '../../src/contract/scrub.js';
 import {ROW_BREAKPOINTS, stringCells, type SpanRow} from '../../src/deps/core.js';
-import {layoutPanel, navigate, PANEL, revealAgent} from '../../src/ui/agent-panel.js';
+import {foldAgents, layoutPanel, navigate, PANEL, revealAgent} from '../../src/ui/agent-panel.js';
 import {focusAgent, initialAgents, reduceAgents, type AgentsState} from '../../src/ui/agents.js';
 
 const SECRET = 'sk-ant-oat-PANELSECRET0123456789abcdef';
@@ -57,7 +57,7 @@ test('one row per agent; too many scroll with more-indicators', () => {
 	assert.ok(scrolled.visibleIds.length < 20);
 	assert.equal(scrolled.ids.length, 20);
 	const down = layoutPanel({...agents(20), scroll: 2}, {columns: 81, rows: 30, maxRows: share(30), scrub});
-	assert.match(text(down.rows[0]!), /^↑ 2 more$/);
+	assert.match(text(down.rows[0]!), /^↑ 2 more +▾$/);
 	assert.equal(down.scroll, 2);
 	const clamped = layoutPanel({...agents(20), scroll: 99}, {columns: 81, rows: 30, maxRows: share(30), scrub});
 	assert.equal(clamped.scroll, clamped.maxScroll);
@@ -131,7 +131,10 @@ test('selected and open rows are highlighted', () => {
 test('hit test maps panel rows to agents', () => {
 	const p = layoutPanel(agents(2), {columns: 81, rows: 40, maxRows: share(40), scrub});
 	assert.equal(p.hit(0, 0), 'a0');
-	assert.equal(p.hit(79, 0), 'a0');
+	assert.equal(p.hit(77, 0), 'a0');
+	assert.equal(p.hit(78, 0), PANEL.fold);
+	assert.equal(p.hit(79, 0), PANEL.fold);
+	assert.equal(p.hit(79, 1), 'a1');
 	assert.equal(p.hit(0, 1), 'a1');
 	assert.equal(p.hit(80, 0), undefined);
 	assert.equal(p.hit(0, 2), undefined);
@@ -170,4 +173,26 @@ test('entering fades only that row and every row stays columns - 1', () => {
 	assert.ok(faded.rows[0]!.every(x => x.fade === 1));
 	assert.ok(faded.rows[1]!.every(x => x.fade === undefined));
 	assert.ok(plain.rows.flat().every(x => x.fade === undefined));
+});
+
+test('the list folds to one row that says who works, and back', () => {
+	const look = {columns: 81, rows: 40, maxRows: share(40), scrub, spinner: '⏺'};
+	const state = focusAgent(agents(3), {selected: 'a1'});
+	const open = layoutPanel(state, look);
+	assert.match(text(open.rows[0]!), /▾$/);
+	assert.ok(!all(open.rows.slice(1)).includes('▾'));
+	const folded = foldAgents(reduceAgents(state, ui({kind: 'tool-result', toolUseId: 'a0', isError: false, text: 'ok'})), true);
+	assert.equal(folded.selected, undefined);
+	const p = layoutPanel(folded, look);
+	assert.equal(p.height, 1);
+	assert.match(text(p.rows[0]!), /^⏺ 3 agents · 2 working · ▸ *$/);
+	assert.equal(cells(p.rows[0]!), 80);
+	assert.equal(p.hit(5, 0), PANEL.fold);
+	assert.deepEqual(p.visibleIds, [], 'the keys do not go to rows that are not shown');
+	assert.equal(reduceAgents(folded, spawn('new', {subagent_type: 'New'})).folded, true, 'another agent does not unfold it');
+	assert.equal(focusAgent(folded, {open: 'a1'}).folded, true);
+	assert.deepEqual(layoutPanel(focusAgent(folded, {open: 'a1'}), look).ids, ['a0', 'a1', 'a2'], 'an open agent still goes to the others');
+	assert.equal(layoutPanel(foldAgents(folded, false), look).height, 3);
+	assert.equal(layoutPanel(foldAgents(agents(1), true), look).height, 1);
+	assert.match(text(layoutPanel(foldAgents(agents(1), true), look).rows[0]!), /Worker0/, 'one agent is one row already');
 });

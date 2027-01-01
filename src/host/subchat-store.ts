@@ -15,6 +15,8 @@ export type SubRecord = {
 	project?: string;
 	worktree?: string;
 	write: string[];
+	// The projects and the knowledge it sees; none said (before chat 0.7.75): all.
+	read?: string[];
 	// The only tools it has; none said: all.
 	tools?: string[];
 	model?: string;
@@ -49,12 +51,14 @@ function parse(v: unknown): SubRecord | undefined {
 	if (typeof r !== 'object' || r === null) return undefined;
 	if (!isStr(r.session, 200) || !ID.test(r.session) || !isStr(r.provider, 32) || typeof r.title !== 'string' || typeof r.at !== 'number') return undefined;
 	// A list this code cannot read gives no rights.
-	const write = Array.isArray(r.write) && r.write.every(w => isStr(w, 4096) && path.isAbsolute(w)) ? r.write : [];
+	const folders = (v: unknown): string[] => (Array.isArray(v) && v.every(w => isStr(w, 4096) && path.isAbsolute(w)) ? (v as string[]) : []);
+	const write = folders(r.write);
 	return {
 		session: r.session,
 		provider: r.provider,
 		title: r.title.slice(0, 200),
 		write,
+		...(r.read !== undefined && {read: folders(r.read)}),
 		at: r.at,
 		...(isStr(r.parent, 200) && {parent: r.parent}),
 		...(isStr(r.name, 20) && {name: r.name}),

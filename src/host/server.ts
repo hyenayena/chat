@@ -39,8 +39,9 @@ import {bindProfile, tableOf} from './module-chats.js';
 import {readShown} from './pictures.js';
 import {answerRpc} from './rpc.js';
 import {runShell} from './shell-lines.js';
-import {openedInfo, pinFrame, snapshotOf} from './snapshot.js';
+import {openedInfo, pinFrame, snapshotOf, withTimes} from './snapshot.js';
 import {TeamFrames} from './team-frames.js';
+import {pausePlan, resumePlan, timePlan} from '../contract/plan.js';
 import {leftUnseen, noteSeen, noteSent, noteTurn, openTurn, replayFrames} from './turns.js';
 import {workPlaceOf} from './work-place.js';
 
@@ -246,7 +247,7 @@ export class ChatHost {
 	}
 
 	#snapshot(h: Held): Snapshot {
-		const snap = snapshotOf(h.opened.session, h.opened.scrub);
+		const snap = withTimes(snapshotOf(h.opened.session, h.opened.scrub), h, Date.now());
 		const relayed = this.#relayed(h);
 		return relayed.length === 0 ? snap : {...snap, pendingPermissions: [...snap.pendingPermissions, ...scrubDeep(relayed, h.opened.scrub)].slice(0, 64)};
 	}
@@ -407,7 +408,7 @@ export class ChatHost {
 				origin: s.origin,
 				fresh: false,
 				...(s.model !== undefined && {model: s.model}),
-				...(s.write && {workspace: {write: s.write}}),
+				...(s.write && {workspace: {write: s.write, ...(s.read && {read: s.read})}}),
 				...(s.tools && {tools: s.tools}),
 				...(s.agents && {agents: s.agents}),
 				...(s.asksUp && {asksUp: true}),
@@ -856,7 +857,7 @@ export class ChatHost {
 		// A subchat's session opened again, or a fork of it, keeps the rights the subchat had.
 		const record = open.resume !== undefined ? await store?.get(open.resume) : undefined;
 		const table = await this.#tableFor(provider, req.profile, open.resume);
-		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write}, ...(record.tools && {tools: record.tools})}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
+		const held = await this.#openHeld(provider, {...open, ...(record && {workspace: {write: record.write, ...(record.read && {read: record.read})}, ...(record.tools && {tools: record.tools})}), ...(table && {table})}, text => client?.send({t: 'notice', text: provider.redact(text).slice(0, 64 * 1024)}));
 		if (record && req.fork) this.#keepRights(held, record);
 		this.#touch(held);
 		this.#log.info('chat host opened', {provider: provider.id, origin: req.origin, fresh: req.fresh, chats: this.#chats.size});
@@ -881,10 +882,10 @@ export class ChatHost {
 		}).then(() => held!);
 	}
 
-	#keepRights(held: Held, {title, write, tools}: SubRecord): void {
+	#keepRights(held: Held, {title, write, read, tools}: SubRecord): void {
 		held.opened.session.subscribe(e => {
 			if (e.type !== 'ui' || e.event.kind !== 'session') return;
-			this.#deps.subchats?.store.put({session: e.event.sessionId, provider: held.provider.id, title, write, ...(tools && {tools}), at: Date.now()}).catch(err => this.#log.warn('subchat rights not kept', {err}));
+			this.#deps.subchats?.store.put({session: e.event.sessionId, provider: held.provider.id, title, write, ...(read && {read}), ...(tools && {tools}), at: Date.now()}).catch(err => this.#log.warn('subchat rights not kept', {err}));
 		});
 	}
 
@@ -1045,8 +1046,17 @@ export class ChatHost {
 
 	/** Numbers an event of the chat and sends it to its windows. */
 	#tell(held: Held, e: ChatEvent): void {
-		const event = scrubDeep(e.type === 'sent' ? ({type: 'sent', text: e.text} as const) : e, held.opened.scrub);
-		noteTurn(held, e, Date.now(), () => snapshotOf(held.opened.session, held.opened.scrub));
+		const now = Date.now();
+		let event = scrubDeep(e.type === 'sent' ? ({type: 'sent', text: e.text} as const) : e, held.opened.scrub);
+		const ran = held.turn?.running === true;
+		noteTurn(held, e, now, () => withTimes(snapshotOf(held.opened.session, held.opened.scrub), held, now));
+		const runs = held.turn?.running === true;
+		if (held.plan && ran !== runs) held.plan = runs ? resumePlan(held.plan, now) : pausePlan(held.plan, now);
+		if (event.type === 'ui' && event.event.kind === 'plan') {
+			held.plan = timePlan(held.plan ?? [], event.event.items, now);
+			event = {type: 'ui', event: {kind: 'plan', items: pausePlan(held.plan, now)}};
+			if (!runs) held.plan = pausePlan(held.plan, now);
+		}
 		const frame = logEvent(held.log, event);
 		if (event.type === 'sent') noteSent(held, event.text, frame);
 		if (e.type === 'sent' || e.type === 'permission-requested') held.lastActive = Date.now();

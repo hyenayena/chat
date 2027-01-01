@@ -1,3 +1,4 @@
+import {pausePlan, timePlan} from '../contract/plan.js';
 import type {ChatSession, OpenedChat, Origin} from '../contract/provider.js';
 import type {Held} from './held.js';
 import type {Turn} from './turns.js';
@@ -22,6 +23,10 @@ export function snapshotOf(s: ChatSession, scrub: (t: string) => string): Snapsh
 	};
 	return scrubDeep(snap, scrub);
 }
+
+/** The snapshot with the times of the plan's steps. */
+export const withTimes = (snap: Snapshot, held: Pick<Held, 'plan'>, now: number): Snapshot =>
+	held.plan === undefined || snap.plan.length === 0 ? snap : {...snap, plan: pausePlan(timePlan(held.plan, snap.plan, now), now)};
 
 const admitted = (opened: OpenedChat): Origin[] =>
 	ORIGINS.filter(o => {

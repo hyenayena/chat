@@ -6,9 +6,34 @@ import {TASK_MAX, type Sub, type Subchats, type SubHeld} from './host/subchats.j
 import {shelfFiles} from './shelf.js';
 import {commandError} from './deps/core.js';
 
-const START_USAGE = 'subchat start <title> <task> [--project <name>] [--provider <id>] [--files <ids>]';
+const START_USAGE = 'subchat start <title> <task> [--project <name>] [--provider <id>] [--read <names>] [--know <names>] [--files <ids>]';
 const idsOf = (list: string | undefined): string[] => (list ?? '').split(',').map(s => s.trim()).filter(s => s !== '');
 const plain = makeScrub(s => s);
+
+type Option = 'project' | 'provider' | 'files' | 'read' | 'know';
+const OPEN_USAGE = 'subchat open <subchat> [--read <names>] [--know <names>]';
+
+function parse(args: readonly string[], known: readonly Option[]): {words: string[]; options: Partial<Record<Option, string>>} {
+	const words: string[] = [];
+	const options: Partial<Record<Option, string>> = {};
+	for (let i = 0; i < args.length; i++) {
+		const word = args[i]!;
+		if (word === '--') {
+			words.push(...args.slice(i + 1));
+			break;
+		}
+		const option = known.find(k => word === `--${k}`);
+		if (option) {
+			const value = args[++i];
+			if (value === undefined || value.startsWith('--')) throw usage(`${word} needs a value`);
+			options[option] = value;
+		} else if (/^--[a-z]/.test(word)) throw usage(`Unknown option "${plain(word).slice(0, 40)}"`);
+		else words.push(word);
+	}
+	return {words, options};
+}
+
+const grantsOf = ({read, know}: Partial<Record<Option, string>>): {read: string[]; know: string[]} => ({read: idsOf(read), know: idsOf(know)});
 
 type Here = {subs: Subchats; main: SubHeld; assistant: boolean; inSubchat: boolean};
 
@@ -48,29 +73,25 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 		return sub;
 	};
 
+	const openMore = async (args: readonly string[], ctx: CommandContext): Promise<void> => {
+		const {words, options} = parse(args, ['read', 'know']);
+		if (words.length !== 1 || (options.read === undefined && options.know === undefined)) throw usage(`Usage: ${OPEN_USAGE}`);
+		const h = here(ctx);
+		mayStart(h);
+		const sub = find(h, words[0]);
+		const more = await h.subs.open(h.main, sub, grantsOf(options));
+		ctx.print(more.length === 0 ? `${sub.name} saw all of that already.` : `Open to ${sub.name} from its next message (subchat send): ${more.map(f => plain(f)).join(', ')}`);
+	};
+
 	const start = async (args: readonly string[], ctx: CommandContext): Promise<void> => {
-		const words: string[] = [];
-		const options: {project?: string; provider?: string; files?: string} = {};
-		for (let i = 0; i < args.length; i++) {
-			const word = args[i]!;
-			if (word === '--') {
-				words.push(...args.slice(i + 1));
-				break;
-			}
-			if (word === '--project' || word === '--provider' || word === '--files') {
-				const value = args[++i];
-				if (value === undefined || value.startsWith('--')) throw usage(`${word} needs a value`);
-				options[word.slice(2) as 'project' | 'provider' | 'files'] = value;
-			} else if (/^--[a-z]/.test(word)) throw usage(`Unknown option "${plain(word).slice(0, 40)}"`);
-			else words.push(word);
-		}
+		const {words, options} = parse(args, ['project', 'provider', 'files', 'read', 'know']);
 		if (words.length !== 2) throw usage(`Usage: ${START_USAGE}. Quote the title and the task, one word each`);
 		const [title, task] = words.map(w => w.trim()) as [string, string];
 		if (title === '' || task === '') throw usage('The title and the task cannot be empty');
 		if (task.length > TASK_MAX) throw usage(`The task is longer than ${TASK_MAX} characters`);
 		const h = here(ctx);
 		mayStart(h);
-		const sub = await h.subs.start(h.main, {title, task, provider: options.provider === undefined ? h.main.provider : deps.provider(options.provider), ...(options.project !== undefined && {project: options.project}), files: idsOf(options.files)});
+		const sub = await h.subs.start(h.main, {title, task, provider: options.provider === undefined ? h.main.provider : deps.provider(options.provider), ...(options.project !== undefined && {project: options.project}), files: idsOf(options.files), ...grantsOf(options)});
 		const refused = h.main.followUps.refusal('report');
 		ctx.print(`Subchat ${sub.name} takes it: ${plain(sub.title)}${options.project === undefined ? ' (it writes no project files)' : ` (in a worktree of ${options.project} of its own)`}.`);
 		ctx.print(refused === undefined ? 'Its report comes to this chat by itself: do not wait for it or ask for it, end your turn or go on with other work.' : "Its report comes with the user's next message: this chat takes nothing by itself. Do not wait for it.");
@@ -105,13 +126,16 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 				options: [
 					{name: '--project', value: 'name', description: 'Isolated project to change: a worktree on a new branch is made, and it writes only there'},
 					{name: '--provider', value: 'id', description: "Chat provider to use (default: this chat's)"},
+					{name: '--read', value: 'names', description: 'Projects, or folders in them, it may read besides its own: shop,lib/docs'},
+					{name: '--know', value: 'names', description: 'Knowledge it gets: folders of the md hub, e.g. projects/app'},
 					{name: '--files', value: 'ids', description: 'Files to pass with the task: f1,f2 as "files list" shows them'},
 				],
-				notes: ['Without --project it writes no project files'],
+				notes: ['Without --project it writes no project files', 'It sees its own project only; other projects and all knowledge are closed unless you open them'],
 			},
 			{name: 'list', usage: 'subchat list', description: "This chat's subchats", agent: 'safe'},
 			{name: 'read', usage: 'subchat read <subchat>', description: 'The last report of a subchat', agent: 'safe', args: [name]},
 			{name: 'send', usage: 'subchat send <subchat> <message> [--files <ids>]', description: 'Write to a subchat', agent: 'confirm', args: [name, {name: 'message', description: 'The message, quoted'}], options: [{name: '--files', value: 'ids', description: 'Files to pass with it: f1,f2'}]},
+			{name: 'open', usage: OPEN_USAGE, description: 'Open more projects or knowledge to a subchat that has ended its turn', agent: 'confirm', args: [name], options: [{name: '--read', value: 'names', description: 'Projects, or folders in them'}, {name: '--know', value: 'names', description: 'Folders of the md hub'}]},
 			{name: 'accept', usage: 'subchat accept <subchat>', description: 'Its work is good: closes its chat', agent: 'safe', args: [name], notes: ['Its worktree and conversation stay; a message (subchat send) opens it again']},
 			{name: 'stop', usage: 'subchat stop <subchat>', description: 'Stop a subchat; its worktree and session stay', agent: 'safe', args: [name]},
 		],
@@ -140,6 +164,8 @@ export function createSubchatCommand(deps: {log: Logger; provider: (id: string) 
 					h.subs.send(to, rest[1]!.trim(), files);
 					return ctx.print(`Sent to ${to.name}. Its report comes to this chat.`);
 				}
+				case 'open':
+					return openMore(rest, ctx);
 				case 'accept': {
 					const h = here(ctx);
 					if (h.inSubchat && h.assistant) throw commandError('failed', 'Only the chat that has the subchats accepts their work');

@@ -1,4 +1,4 @@
-import {rowTier, spinnerFrame, stringCells, truncateCells, type SpanRow} from '../deps/core.js';
+import {asciiGlyphs, rowTier, spinnerFrame, stringCells, truncateCells, type SpanRow} from '../deps/core.js';
 import type {AgentBox, AgentsState} from './agents.js';
 import {toolOneLiner, type Scrub} from './present.js';
 
@@ -21,6 +21,8 @@ export type PanelLayout = {
 export const PANEL = {
 	minWidth: 12,
 	tinyHeight: 1,
+	/** What `hit` gives for the mark that folds the list. */
+	fold: ':fold',
 } as const;
 
 const EMPTY: PanelLayout = {height: 0, rows: [], ids: [], visibleIds: [], scroll: 0, maxScroll: 0, units: [], hit: () => undefined};
@@ -118,6 +120,45 @@ const maxScrollOf = (units: Unit[], budget: number): number => {
 
 const clampScroll = (scroll: number, max: number): number => Math.min(Math.max(0, Math.floor(scroll) || 0), max);
 
+// One agent is one row already.
+const canFold = (units: Unit[], width: number): boolean => units.length > 1 && width >= FOLD_COLUMNS;
+const FOLD_COLUMNS = 30;
+const foldMark = (open: boolean): string => (asciiGlyphs(process.env) ? (open ? 'v' : '>') : open ? '▾' : '▸');
+
+/** The whole list in one row: how many there are, and how many of them work. */
+function foldedRow(state: AgentsState, width: number, look: PanelLook): SpanRow {
+	const boxes = [...drawnOnly(state).boxes.values()];
+	const working = boxes.filter(b => b.status === 'running').length;
+	const failed = boxes.filter(b => b.status === 'failed').length;
+	const lead = working > 0 ? (look.spinner ?? spinnerFrame(0, {style: 'blink'})) : failed > 0 ? GLYPH.failed : GLYPH.completed;
+	const sums = [...(working > 0 ? [`${working} working`] : []), ...(failed > 0 ? [`${failed} failed`] : []), ...(working === 0 && failed === 0 ? ['none works'] : [])].join(' · ');
+	const row: SpanRow = [{text: `${lead} `, tone: 'dim'}, {text: `${boxes.length} agents`, bold: true}, {text: truncateCells(` · ${sums} · `, width - 16), tone: 'dim'}, {text: foldMark(false), tone: 'info'}];
+	const pad = width - row.reduce((n, s) => n + stringCells(s.text), 0);
+	if (pad > 0) row.push({text: ' '.repeat(pad)});
+	return look.pressed === PANEL.fold ? row.map(s => ({...s, inverse: true})) : row;
+}
+
+// The mark takes the last two cells of the first row.
+function withMark(row: SpanRow, width: number, pressed: boolean): SpanRow {
+	const out: SpanRow = [];
+	let left = width - 2;
+	for (const span of row) {
+		if (left <= 0) break;
+		const text = stringCells(span.text) <= left ? span.text : span.text.trim() === '' ? ' '.repeat(left) : truncateCells(span.text, left);
+		left -= stringCells(text);
+		out.push({...span, text});
+	}
+	const last = row.at(-1);
+	const like = {...(last?.fade !== undefined && {fade: last.fade}), ...((pressed || (last?.inverse === true && last.text.trim() === '')) && {inverse: true})};
+	return [...out, {text: ' '.repeat(Math.max(0, left) + 1), ...like}, {text: foldMark(true), tone: 'info', ...like}];
+}
+
+/** Folds or unfolds the list; what was selected in it is not any more. */
+export function foldAgents(state: AgentsState, folded: boolean): AgentsState {
+	const {folded: _, selected, ...rest} = state;
+	return folded ? {...rest, folded: true} : {...rest, ...(selected !== undefined && {selected})};
+}
+
 export function revealAgent(state: AgentsState, look: PanelLook): AgentsState {
 	const fit = fitUnits(state, look);
 	const target = state.open ?? state.selected;
@@ -135,6 +176,12 @@ export function layoutPanel(state: AgentsState, look: PanelLook): PanelLayout {
 	const fit = fitUnits(state, look);
 	if (!fit) return EMPTY;
 	const {units, budget, fits} = fit;
+	const width = Math.floor(look.columns) - 1;
+	const foldable = canFold(units, width);
+	if (state.folded === true && foldable) {
+		const ids = units.flatMap(u => u.places.map(p => p.id));
+		return {...EMPTY, height: 1, rows: [foldedRow(state, width, look)], units: units.map(u => ({places: u.places})), hit: (x, y) => (y === 0 && x >= 0 && x < width ? PANEL.fold : undefined), ...(state.open !== undefined && {ids})};
+	}
 	const ids = units.flatMap(u => u.places.map(p => p.id));
 
 	let scroll = 0;
@@ -169,6 +216,7 @@ export function layoutPanel(state: AgentsState, look: PanelLook): PanelLayout {
 		cells.push([]);
 	}
 	const capped = rows.slice(0, budget);
+	if (foldable && capped.length > 1) capped[0] = withMark(capped[0]!, width, look.pressed === PANEL.fold);
 	return {
 		height: capped.length,
 		rows: capped,
@@ -179,6 +227,7 @@ export function layoutPanel(state: AgentsState, look: PanelLook): PanelLayout {
 		units: units.map(u => ({places: u.places})),
 		hit: (x, y) => {
 			if (!Number.isInteger(x) || !Number.isInteger(y) || y < 0 || y >= capped.length) return undefined;
+			if (foldable && capped.length > 1 && y === 0 && x >= width - 2 && x < width) return PANEL.fold;
 			return cells[y]!.find(p => x >= p.x0 && x < p.x1)?.id;
 		},
 	};

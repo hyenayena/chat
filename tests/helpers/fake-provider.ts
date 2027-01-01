@@ -115,6 +115,7 @@ export function makeProvider(o: FakeOptions = {}): Fake {
 		modes: o.modes ?? ['default', 'plan'],
 		profiles: true,
 		workspaces: true,
+		closesReads: true,
 		redact: o.redact ?? (t => t),
 		admit: async origin => {
 			f.admits.push(origin);

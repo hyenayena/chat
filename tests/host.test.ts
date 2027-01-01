@@ -894,6 +894,39 @@ test('a console closed in the middle of a turn and opened again shows the turn f
 	}
 });
 
+test('the host keeps the times of the steps: a window that comes later has them, and they stand while no turn runs', async () => {
+	const t = await start();
+	try {
+		const first = await viewWindow(t);
+		first.listen();
+		const s = t.fake.sessions[0]!;
+		const steps = (a: 'in_progress' | 'completed', b: 'pending' | 'in_progress') => {
+			const items = [{id: '1', content: 'Read', status: a}, {id: '2', content: 'Write', status: b}];
+			(s as unknown as {plan: unknown}).plan = items;
+			s.emit(ui({kind: 'plan', items}));
+		};
+		begin(s, 'go');
+		steps('in_progress', 'pending');
+		await tick(120);
+		steps('completed', 'in_progress');
+		await tick(60);
+		const told = first.got.flatMap(e => (e.type === 'ui' && e.event.kind === 'plan' ? [e.event.items] : [])).at(-1)!;
+		assert.ok(told[0]!.ms! >= 100, JSON.stringify(told));
+		assert.ok(told.every(i => i.at === undefined), 'a clock of the host is not sent');
+		const second = await t.open({origin: 'user', fresh: false, resume: s.sessionId!});
+		const plan = second.session.plan!;
+		assert.ok(plan[0]!.ms! >= 100 && plan[1]!.ms! >= 40, JSON.stringify(plan));
+		finish(s);
+		await tick();
+		const a = (await t.open({origin: 'user', fresh: false, resume: s.sessionId!})).session.plan!;
+		await tick(60);
+		const b = (await t.open({origin: 'user', fresh: false, resume: s.sessionId!})).session.plan!;
+		assert.equal(a[1]!.ms, b[1]!.ms);
+	} finally {
+		await t.done();
+	}
+});
+
 test('work that ended while the console was closed is shown when it opens, then a new chat opens as before', async () => {
 	const t = await start();
 	try {

@@ -47,7 +47,6 @@ const planView: PlanView = {
 	],
 	running: true,
 	stale: false,
-	expanded: true,
 };
 
 function agentsState(): AgentsState {

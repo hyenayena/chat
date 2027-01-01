@@ -1,12 +1,20 @@
 import path from 'node:path';
 
-/** What a chat may write when that is less than the isolated projects: a subchat has its own worktree, or nothing. */
-export type Workspace = {write: readonly string[]};
+/**
+ * What a chat may touch when that is less than usual. `write`: a subchat has its own worktree, or nothing. `read`: of the
+ * projects and the hub's knowledge only these folders; without it, all of them.
+ */
+export type Workspace = {write: readonly string[]; read?: readonly string[]};
+
+/** What the one who gives work opens of it, by name: projects or folders in them, and folders of knowledge in the hub. */
+export type Grants = {read?: readonly string[]; know?: readonly string[]};
+
+export type Places = {read: string[]; know: string[]};
 
 type Access = {writable: string[]};
 type Reader<A extends Access> = {read(): Promise<A | undefined>; readSync?(): A | undefined};
 
-const within = (p: string, dir: string): boolean => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+export const within = (p: string, dir: string): boolean => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 
 /** Only what is writable anyway is kept: a workspace takes rights away and never gives any. */
 export function narrowAccess<A extends Access>(access: A, workspace: Workspace): A {
